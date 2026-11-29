@@ -38,19 +38,27 @@ limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/bui
 limactl shell demesne-builder bash -c 'cd /var/tmp/demesne && sudo timeout 600 expect /Users/shingi-mk/Projects/demesne/scripts/boot-test.exp --profile dev'
 ```
 
-## Run the desktop in a window on the Mac
+## Run the desktop on the Mac
 
 ```sh
-brew install qemu
-scripts/run-desktop-mac.sh          # add --fresh to start again from first boot
+brew install --cask utm
+scripts/run-desktop-mac.sh          # add --fresh to recreate the VM from the latest image
 ```
 
-It opens full screen with the picture scaled to fit (Cmd-F toggles full screen; in a window,
-drag the corner and the picture scales). `WINDOWED=1` starts in a window; `XRES`/`YRES` set the
-guest resolution (default 1664x1080, the MacBook Air screen shape).
+This makes a UTM virtual machine (`mkosi.output/Demesne.utm`) from
+`mkosi.output/demesne-desktop_0.1.0.raw` and starts it. UTM gives the guest GPU-accelerated
+OpenGL (virtio-gpu-gl, drawn with Metal); the VM has its own copy of the image, so rebuilding
+never disturbs it. `scripts/run-desktop-qemu.sh` boots the image with Homebrew QEMU instead:
+it has no GPU acceleration, so it is much slower.
 
-This boots `mkosi.output/demesne-desktop_0.1.0.raw` with HVF acceleration through a copy-on-write
-overlay, so the built image is never modified. Serial console log: `mkosi.output/desktop-serial.log`.
+Build the desktop image with `NO_COPY=1` (see `scripts/build.sh`) to keep it in the builder VM,
+and `scripts/screenshot-desktop.sh` there to boot it headless and save a screenshot (experimental).
+
+## Patched Fedora packages
+
+See [overrides/README.md](overrides/README.md): `scripts/build-overrides.sh` rebuilds Fedora
+packages that need a Demesne fix (today: COSMIC Initial Setup, screen reader off by default).
+Run it before building the desktop image.
 
 ## Continuous integration
 
@@ -67,4 +75,5 @@ pull request to `main`, and attaches each as a zstd-compressed artifact.
 | `packaging/demesne-release/` | os-release, issue, motd; replaces fedora-release |
 | `packaging/demesne-desktop/` | Desktop first boot: COSMIC Initial Setup creates the first account |
 | `lima/demesne-builder.yaml` | Build VM for macOS |
+| `overrides/` | Patches for Fedora packages Demesne rebuilds |
 | `scripts/` | Build, boot and test helpers |

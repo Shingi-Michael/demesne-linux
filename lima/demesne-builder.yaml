@@ -18,4 +18,4 @@ provision:
       set -eux
       dnf install -y mkosi qemu-system-aarch64-core qemu-img edk2-aarch64 \
         systemd-ukify systemd-repart dosfstools mtools erofs-utils git rsync expect \
-        rpm-build systemd-rpm-macros
+        rpm-build systemd-rpm-macros qemu-device-display-virtio-gpu-pci
