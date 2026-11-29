@@ -1,0 +1,19 @@
+# Charter for the local model agent: opencode talking to a model served on this
+# computer (demesne model). No internet at all: only the local model's port.
+[agent]
+title = "Local model (offline)"
+command = ["opencode"]
+install = "curl -fsSL https://opencode.ai/install | bash"
+install_hosts = ["opencode.ai", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
+# Start the local model server before the session (demesne model serve).
+needs_local_model = true
+
+[permissions]
+hosts = []
+# Ports on this computer the agent may reach (the local model's API).
+local_ports = [8080]
+paths_rw = []
+paths_ro = []
+allow_commands = []
+max_runtime = "8h"
+steward_tools = ["system_status", "list_snapshots", "recent_logs", "flatpak_list", "flatpak_search", "get_setting"]

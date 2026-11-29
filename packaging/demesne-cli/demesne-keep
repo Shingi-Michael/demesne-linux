@@ -406,7 +406,8 @@ def prepare_agent_home(agent_home, agent):
         shutil.copy(AGENTS_MD_DEFAULT, user_md)
     text = user_md.read_text() if user_md.exists() else ""
     targets = {"claude": [".claude/CLAUDE.md"], "codex": [".codex/AGENTS.md"],
-               "opencode": [".config/opencode/AGENTS.md"]}.get(agent, ["AGENTS.md"])
+               "opencode": [".config/opencode/AGENTS.md"],
+               "local": [".config/opencode/AGENTS.md"]}.get(agent, ["AGENTS.md"])
     for t in targets:
         f = agent_home / t
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -423,6 +424,19 @@ def prepare_agent_home(agent_home, agent):
             cur = f.read_text() if f.exists() else ""
             if "[mcp_servers.demesne-steward]" not in cur:
                 f.write_text(cur + f'\n[mcp_servers.demesne-steward]\ncommand = "{STEWARD_MCP}"\n')
+        elif agent == "local":
+            model = (USER_CHARTERS.parent / "local-model")
+            model = model.read_text().strip() if model.exists() else "ollama://qwen2.5-coder:1.5b"
+            name = model.split("://", 1)[-1]
+            f = agent_home / ".config/opencode/opencode.json"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            data = json.loads(f.read_text()) if f.exists() else {"$schema": "https://opencode.ai/config.json"}
+            data.setdefault("provider", {})["demesne-local"] = {
+                "npm": "@ai-sdk/openai-compatible", "name": "Local model (Demesne)",
+                "options": {"baseURL": "http://127.0.0.1:8080/v1"}, "models": {name: {"name": name}}}
+            data["model"] = f"demesne-local/{name}"
+            data.setdefault("mcp", {})["demesne-steward"] = {"type": "local", "command": [STEWARD_MCP], "enabled": True}
+            f.write_text(json.dumps(data, indent=2))
         elif agent == "opencode":
             f = agent_home / ".config/opencode/opencode.json"
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -431,6 +445,29 @@ def prepare_agent_home(agent_home, agent):
             f.write_text(json.dumps(data, indent=2))
     except (OSError, ValueError) as e:
         print(f"Keep: couldn't register the Steward for {agent}: {e}", file=sys.stderr)
+
+
+async def local_port_server(path, port):
+    """Host side of a charter local_ports entry: unix socket -> 127.0.0.1:<port>."""
+    async def handle(reader, writer):
+        try:
+            ur, uw = await asyncio.open_connection("127.0.0.1", port)
+        except OSError:
+            writer.close()
+            return
+        async def pipe(r, w):
+            try:
+                while data := await r.read(65536):
+                    w.write(data)
+                    await w.drain()
+            except Exception:
+                pass
+            finally:
+                w.close()
+        await asyncio.gather(pipe(reader, uw), pipe(ur, writer))
+    server = await asyncio.start_unix_server(handle, path=path)
+    async with server:
+        await server.serve_forever()
 
 
 # ------------------------------------------------------------------- journal
@@ -490,6 +527,7 @@ def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
         proxy = AllowlistProxy(hosts, log)
         steward = Steward(charter, agent, sid)
         steward_sock = os.path.join(sock_dir, "steward.sock")
+        local_ports = [int(p) for p in charter["permissions"].get("local_ports", [])]
         ready = os.pipe()
         pid = os.fork()
         if pid == 0:  # proxy process
@@ -498,6 +536,8 @@ def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
             async def main():
                 t = asyncio.ensure_future(proxy.serve(sock))
                 asyncio.ensure_future(steward.serve(steward_sock))
+                for p in local_ports:
+                    asyncio.ensure_future(local_port_server(os.path.join(sock_dir, f"port-{p}.sock"), p))
                 while not (os.path.exists(sock) and os.path.exists(steward_sock)):
                     await asyncio.sleep(0.02)
                 os.write(ready[1], b"1")
@@ -509,9 +549,10 @@ def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
         os.close(ready[1])
         os.read(ready[0], 1)
         me = os.path.realpath(__file__)
-        inner = (f'python3 {me} __forward {PROXY_PORT} /run/demesne-keep/proxy.sock & '
+        fwd = "".join(f'python3 {me} __forward {p} /run/demesne-keep/port-{p}.sock & ' for p in local_ports)
+        inner = (fwd + f'python3 {me} __forward {PROXY_PORT} /run/demesne-keep/proxy.sock & '
                  f'for i in $(seq 100); do (exec 3<>/dev/tcp/127.0.0.1/{PROXY_PORT}) 2>/dev/null && break; sleep 0.05; done; '
-                 '"$@"; rc=$?; kill %1 2>/dev/null; exit $rc')
+                 '"$@"; rc=$?; kill $(jobs -p) 2>/dev/null; exit $rc')
         args = bwrap_args(charter, agent_home, project, sock_dir) + ["--", "bash", "-c", inner, "keep"] + command
         if timeout:
             args = ["timeout", "--foreground", str(timeout)] + args
@@ -570,6 +611,9 @@ def cmd_run(agent, project, extra):
             die(f"install failed ({rc})")
 
     prepare_agent_home(agent_home, agent)
+    if a.get("needs_local_model"):
+        print("Keep: starting the local model (demesne model serve)...")
+        subprocess.run(["systemctl", "--user", "start", "demesne-model.service"], check=False)
     print(f"Keep: {agent} session {sid} in {project}")
     def demesne(*args):
         try:

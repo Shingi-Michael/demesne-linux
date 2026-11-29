@@ -1,0 +1,36 @@
+#!/usr/bin/bash
+# demesne model: local AI models with RamaLama (podman), served on this computer.
+#   demesne model list                 models you've downloaded
+#   demesne model pull [model]         download one (default: the suggested small model)
+#   demesne model use <model>          make it the model the "local" agent uses
+#   demesne model serve                serve it now (OpenAI-compatible API on 127.0.0.1:8080)
+#   demesne model stop                 stop serving
+#   demesne model status
+# Nothing leaves this computer. The "local" agent (demesne agent run local) talks to it.
+set -euo pipefail
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/demesne"
+SUGGESTED="ollama://qwen2.5-coder:1.5b"   # ~1 GB, fine on a laptop
+PORT="${DEMESNE_MODEL_PORT:-8080}"
+UNIT=demesne-model.service
+
+die() { echo "demesne: $*" >&2; exit 1; }
+command -v ramalama >/dev/null || die "RamaLama isn't installed (sudo dnf install ramalama)"
+current() { cat "$CONF/local-model" 2>/dev/null || echo "$SUGGESTED"; }
+
+case "${1:-status}" in
+    list)  ramalama list ;;
+    pull)  m="${2:-$SUGGESTED}"; echo "Downloading $m (one time)..."; ramalama pull "$m"
+           [[ -f "$CONF/local-model" ]] || { mkdir -p "$CONF"; echo "$m" > "$CONF/local-model"; } ;;
+    use)   [[ -n "${2:-}" ]] || die "usage: demesne model use <model>"
+           mkdir -p "$CONF"; echo "$2" > "$CONF/local-model"; echo "The local agent will use $2."
+           systemctl --user is-active -q "$UNIT" && systemctl --user restart "$UNIT" || true ;;
+    serve) systemctl --user start "$UNIT"
+           echo "Serving $(current) on http://127.0.0.1:$PORT/v1 (demesne model stop to stop)." ;;
+    __run) exec ramalama serve --host 127.0.0.1 --port "$PORT" "$(current)" ;;
+    stop)  systemctl --user stop "$UNIT" ;;
+    status)
+           echo "Local model: $(current)"
+           if systemctl --user is-active -q "$UNIT" 2>/dev/null; then echo "Serving on http://127.0.0.1:$PORT/v1"; else echo "Not serving (demesne model serve)"; fi ;;
+    help|-h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown: $1 (demesne model help)" ;;
+esac
