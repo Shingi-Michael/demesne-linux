@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Build Demesne's own RPMs into mkosi.packages/, which mkosi uses as a local repository.
+# Needs rpm-build (Fedora). In the Lima VM:  bash /Users/shingi-mk/Projects/demesne/scripts/build-packages.sh
+# In CI it runs inside a fedora:45 container.
+set -euo pipefail
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$SRC/mkosi.packages"
+TOP="$(mktemp -d)"
+trap 'rm -rf "$TOP"' EXIT
+mkdir -p "$OUT"
+for spec in "$SRC"/packaging/*/*.spec; do
+    dir="$(dirname "$spec")"
+    rpmbuild -bb --quiet \
+        --define "_topdir $TOP" \
+        --define "_sourcedir $dir" \
+        --define "_rpmdir $TOP/RPMS" \
+        "$spec"
+done
+find "$TOP/RPMS" -name '*.rpm' -exec cp -f {} "$OUT/" \;
+ls -1 "$OUT"

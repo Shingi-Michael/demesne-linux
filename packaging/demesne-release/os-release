@@ -1,0 +1,14 @@
+NAME="Demesne"
+VERSION="0.1 (Freehold)"
+ID=demesne
+ID_LIKE=fedora
+VERSION_ID=0.1
+VERSION_CODENAME=freehold
+PLATFORM_ID="platform:f45"
+PRETTY_NAME="Demesne 0.1 (Freehold)"
+ANSI_COLOR="0;38;2;31;90;69"
+LOGO=demesne-logo-icon
+CPE_NAME="cpe:/o:demesne:demesne:0.1"
+DEFAULT_HOSTNAME="demesne"
+HOME_URL="https://github.com/Shingi-Michael/demesne-linux"
+BUG_REPORT_URL="https://github.com/Shingi-Michael/demesne-linux/issues"

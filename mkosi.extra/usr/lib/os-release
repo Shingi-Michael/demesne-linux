@@ -1,9 +1,0 @@
-NAME="Demesne"
-PRETTY_NAME="Demesne 0.1 (Freehold)"
-ID=demesne
-ID_LIKE=fedora
-VERSION="0.1 (Freehold)"
-VERSION_ID=0.1
-VERSION_CODENAME=freehold
-ANSI_COLOR="0;32"
-HOME_URL="https://github.com/Shingi-Michael/demesne-linux"

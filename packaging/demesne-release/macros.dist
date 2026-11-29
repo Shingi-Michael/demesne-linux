@@ -1,0 +1,13 @@
+# dist macros. Demesne builds on Fedora 45 and keeps Fedora's dist tags so
+# Fedora packages and spec files keep working.
+
+%__bootstrap         ~bootstrap
+%fedora              45
+%fc45                1
+%demesne             0.1
+%distcore            .fc%{fedora}
+%dist                %{!?distprefix0:%{?distprefix}}%{expand:%{lua:for i=0,9999 do print("%{?distprefix" .. i .."}") end}}%{distcore}%{?with_bootstrap:%{__bootstrap}}%{?buildrelease:+build%{buildrelease}}
+%dist_vendor         Demesne
+%dist_name           Demesne
+%dist_home_url       https://github.com/Shingi-Michael/demesne-linux
+%dist_bug_report_url https://github.com/Shingi-Michael/demesne-linux/issues

@@ -30,6 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Build Demesne packages
+        run: |
+          docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 \
+            bash -c 'dnf install -y -q rpm-build && bash /src/scripts/build-packages.sh'
+
       - uses: systemd/mkosi@v26
 
       # The runner is Ubuntu; build everything with a Fedora tools tree so the
