@@ -1,0 +1,12 @@
+#!/usr/bin/python3
+# Pin Agents and Ledger in COSMIC's dock by default (system default config,
+# owned by cosmic-applets; re-run from an RPM trigger when that updates).
+import pathlib, re
+f = pathlib.Path("/usr/share/cosmic/com.system76.CosmicAppList/v1/favorites")
+if f.exists():
+    text = f.read_text()
+    items = re.findall(r'"([^"]+)"', text)
+    for app in ("org.demesne.Agents", "org.demesne.Ledger"):
+        if app not in items:
+            items.append(app)
+    f.write_text("[\n" + "".join(f'    "{i}",\n' for i in items) + "]")
