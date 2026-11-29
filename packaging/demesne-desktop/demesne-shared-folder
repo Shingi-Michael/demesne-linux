@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# Show the Mac's shared folder (UTM VirtFS share, mount tag "share") as ~/Shared
+# for the first regular user. The 9p share carries the Mac's file owners, so a
+# bindfs view maps everything to that user, letting them read and write normally.
+set -euo pipefail
+RAW=/mnt/macos
+modprobe -q 9pnet_virtio 2>/dev/null || true
+user="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1; exit }')"
+[[ -n "$user" ]] || { echo "No regular user yet; nothing to share into."; exit 0; }
+home="$(getent passwd "$user" | cut -d: -f6)"
+mkdir -p "$RAW"
+mountpoint -q "$RAW" || mount -t 9p -o trans=virtio,version=9p2000.L,msize=524288 share "$RAW"
+install -d -o "$user" -g "$user" "$home/Shared"
+mountpoint -q "$home/Shared" && umount "$home/Shared"
+exec bindfs -f -o allow_other --force-user="$user" --force-group="$user" \
+     --create-for-user=0 --create-for-group=0 "$RAW" "$home/Shared"
