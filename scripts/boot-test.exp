@@ -1,0 +1,21 @@
+#!/usr/bin/expect -f
+# Headless smoke test, run inside the builder VM:
+#   cd /var/tmp/demesne && sudo timeout 600 expect /Users/shingi-mk/Projects/demesne/scripts/boot-test.exp
+# Boots the last build, waits for the autologin root shell, prints os-release, powers off.
+# Console log: /var/tmp/boot-test.log
+set timeout 300
+log_file -noappend /var/tmp/boot-test.log
+set start [clock seconds]
+spawn mkosi --kvm=yes --cpus=2 --ram=2G vm
+expect {
+  -re {\[root@demesne [^\]]*\]# $} {}
+  timeout { send_user "\nBOOT-TEST: TIMEOUT waiting for shell\n"; exit 2 }
+  eof     { send_user "\nBOOT-TEST: VM exited early\n"; exit 3 }
+}
+send_user "\nBOOT-TEST: shell after [expr {[clock seconds] - $start}]s\n"
+send "cat /etc/os-release; uname -r; locale; systemctl is-system-running\r"
+expect -re {\[root@demesne [^\]]*\]# $}
+send "systemctl poweroff\r"
+set timeout 120
+expect eof
+send_user "\nBOOT-TEST: done after [expr {[clock seconds] - $start}]s\n"
