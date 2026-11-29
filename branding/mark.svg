@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<clipPath id="m-tile"><rect width="512" height="512" rx="56"/></clipPath>
+<g clip-path="url(#m-tile)">
+  <rect width="512" height="512" fill="#F2EBDD"/>
+  <polygon points="0,500.3669609541522 256.0,244.3669609541522 512,500.3669609541522 512,512 0,512" fill="#1F5A45"/>
+  <polygon points="0,435.2 256.0,179.2 512,435.2 512,500.3669609541522 256.0,244.3669609541522 0,500.3669609541522" fill="#C9A247"/>
+  <polygon points="256.0,43.519999999999996 289.28,89.6 256.0,135.68 222.72,89.6" fill="#C9A247"/>
+</g>
+</svg>

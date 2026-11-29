@@ -7,6 +7,7 @@
 #                                  id restores the files it changed in /home
 #   demesne agent run <agent> [dir] run an AI agent sandboxed in the Keep (agent list)
 #   demesne charter show|edit|revoke <agent>   what an agent may do
+#   demesne theme list|set <name>  change the look (Heraldic Dark / Light)
 #   demesne version                show the Demesne release and the update channel
 set -euo pipefail
 
@@ -125,8 +126,9 @@ case "${1:-help}" in
     snapshots) undo_list ;;
     session)   shift; cmd_session "$@" ;;
     agent|charter) exec /usr/libexec/demesne-keep "$@" ;;
+    theme)     shift; exec /usr/libexec/demesne-theme "$@" ;;
     version)   cmd_version ;;
     help|-h|--help)
-        sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: demesne help)" ;;
 esac

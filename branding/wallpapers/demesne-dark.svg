@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+<rect width="3840" height="2160" fill="#16181C"/>
+<polygon points="1350,2160 3840,180 3840,2160" fill="#1E3557"/>
+<polygon points="580,2560 2480,1180 4380,2560" fill="#1F5A45"/>
+<path d="M580,2490 L2480,1110 L4380,2490" fill="none" stroke="#C9A247" stroke-width="7"/>
+<g transform="translate(150 1860) scale(0.292969)" opacity="0.3"><mask id="wm-cut">
+  <rect width="512" height="512" rx="56" fill="#fff"/>
+  <polygon points="0,435.2 256.0,179.2 512,435.2 512,500.3669609541522 256.0,244.3669609541522 0,500.3669609541522" fill="#000"/>
+  <polygon points="256.0,43.519999999999996 289.28,89.6 256.0,135.68 222.72,89.6" fill="#000"/>
+</mask>
+<rect width="512" height="512" rx="56" fill="#F2EBDD" mask="url(#wm-cut)"/></g>
+</svg>

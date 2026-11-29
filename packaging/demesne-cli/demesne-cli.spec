@@ -1,12 +1,13 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        2
+Release:        3
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
 Source0:        demesne
 Source1:        demesne-keep
+Source2:        demesne-theme
 
 Requires:       dnf5
 Requires:       util-linux
@@ -33,17 +34,22 @@ Fedora and from Demesne's own repository.
 %install
 install -Dm0755 %{SOURCE0} %{buildroot}%{_bindir}/demesne
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-keep
+install -Dm0755 %{SOURCE2} %{buildroot}%{_libexecdir}/demesne-theme
 install -d %{buildroot}%{_sysconfdir}/demesne/charters
 install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/charters/
 
 %files
 %{_bindir}/demesne
 %{_libexecdir}/demesne-keep
+%{_libexecdir}/demesne-theme
 %dir %{_sysconfdir}/demesne
 %dir %{_sysconfdir}/demesne/charters
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.1-3
+- demesne theme list|current|set
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-2
 - demesne agent run: AI agents sandboxed in the Keep (bubblewrap + host
   allowlist proxy), governed by charters in /etc/demesne/charters
