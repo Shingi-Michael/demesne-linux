@@ -1,16 +1,19 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        4
+Release:        5
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
+BuildRequires:  systemd-rpm-macros
 Source0:        demesne
 Source1:        demesne-keep
 Source2:        demesne-theme
 Source3:        demesne-ledger
 Source4:        demesne-steward-mcp
 Source5:        AGENTS.md
+Source6:        demesne-model
+Source7:        demesne-model.service
 
 Requires:       dnf5
 Requires:       util-linux
@@ -19,6 +22,7 @@ Requires:       bubblewrap
 Requires:       curl
 Recommends:     btrfs-progs
 Recommends:     snapper
+Recommends:     ramalama
 
 %description
 The Keep runs AI agent CLIs (Claude Code, Codex, opencode) sandboxed: only
@@ -41,6 +45,8 @@ install -Dm0755 %{SOURCE2} %{buildroot}%{_libexecdir}/demesne-theme
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-ledger
 install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-steward-mcp
 install -Dm0644 %{SOURCE5} %{buildroot}%{_datadir}/demesne/AGENTS.md
+install -Dm0755 %{SOURCE6} %{buildroot}%{_libexecdir}/demesne-model
+install -Dm0644 %{SOURCE7} %{buildroot}%{_userunitdir}/demesne-model.service
 install -d %{buildroot}%{_sysconfdir}/demesne/charters
 install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/charters/
 
@@ -52,11 +58,16 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %{_libexecdir}/demesne-steward-mcp
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/AGENTS.md
+%{_libexecdir}/demesne-model
+%{_userunitdir}/demesne-model.service
 %dir %{_sysconfdir}/demesne
 %dir %{_sysconfdir}/demesne/charters
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.1-5
+- demesne model (RamaLama), local agent charter, Keep local_ports; agent ps/stop/pause/resume
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-4
 - demesne ledger; Steward MCP server (charter steward_tools); shared AGENTS.md
   and Steward registration for claude, codex and opencode in the Keep

@@ -1,0 +1,6 @@
+[Unit]
+Description=Demesne local model (RamaLama, OpenAI-compatible API on 127.0.0.1:8080)
+
+[Service]
+ExecStart=/usr/libexec/demesne-model __run
+Restart=on-failure
