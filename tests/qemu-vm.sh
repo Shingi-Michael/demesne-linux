@@ -23,7 +23,7 @@ start)
         -drive if=pflash,format=raw,file="$STATE/$port-vars.fd" \
         -drive if=virtio,format=qcow2,file="$STATE/$port.qcow2" \
         -device virtio-gpu-pci -display none -nic user,model=virtio-net-pci \
-        "${share_args[@]}" \
+        ${share_args[@]+"${share_args[@]}"} \
         -serial "tcp:127.0.0.1:$port,server=on,wait=off" \
         -pidfile "$STATE/$port.pid" -daemonize
     echo "started test VM (serial 127.0.0.1:$port)"

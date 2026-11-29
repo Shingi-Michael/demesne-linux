@@ -1,0 +1,18 @@
+# Charter for OpenAI Codex CLI in the Demesne Keep.
+[agent]
+title = "Codex CLI (OpenAI)"
+command = ["codex"]
+install = """
+set -e
+arch=$(uname -m); mkdir -p ~/.local/bin
+curl -fsSL "https://github.com/openai/codex/releases/latest/download/codex-${arch}-unknown-linux-musl.tar.gz" | tar -xz -C ~/.local/bin
+mv ~/.local/bin/codex-${arch}-unknown-linux-musl ~/.local/bin/codex
+"""
+install_hosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
+
+[permissions]
+hosts = ["api.openai.com", "auth.openai.com", "chatgpt.com", "ab.chatgpt.com"]
+paths_rw = []
+paths_ro = []
+allow_commands = []
+max_runtime = "8h"

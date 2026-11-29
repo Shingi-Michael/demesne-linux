@@ -13,6 +13,7 @@ expect {
   -re {Password: $} { send "demesne\r"; exp_continue }
   -re {# $} {}
   timeout { puts "vm-run: no shell on port $port"; exit 99 }
+  eof { puts "vm-run: nothing listening on port $port"; exit 99 }
 }
 send "stty -echo cols 250; export SYSTEMD_COLORS=0 SYSTEMD_PAGER= PAGER=cat TERM=dumb\r"
 expect -re {# $}

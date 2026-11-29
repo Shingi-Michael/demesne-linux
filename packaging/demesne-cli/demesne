@@ -1,45 +1,115 @@
 #!/usr/bin/bash
 # demesne: one command for looking after a Demesne system.
-#   demesne update        snapshot the system (btrfs), then upgrade all packages
-#   demesne snapshots     list update snapshots
-#   demesne version       show the Demesne release and the update channel
+#   demesne update [dnf options]   snapshot the system, then upgrade all packages
+#   demesne undo --list            list what can be undone (updates, agent sessions)
+#   demesne undo <id>              undo it: an update number rolls the system back
+#                                  (takes effect after a restart); an agent session
+#                                  id restores the files it changed in /home
+#   demesne agent run <agent> [dir] run an AI agent sandboxed in the Keep (agent list)
+#   demesne charter show|edit|revoke <agent>   what an agent may do
+#   demesne version                show the Demesne release and the update channel
 set -euo pipefail
-
-SNAPDIR=/.snapshots
-KEEP="${DEMESNE_KEEP_SNAPSHOTS:-5}"
 
 die() { echo "demesne: $*" >&2; exit 1; }
 need_root() { [[ $EUID -eq 0 ]] || exec sudo -- "$0" "$@"; }
+have_snapper() { command -v snapper >/dev/null && snapper -c "$1" list >/dev/null 2>&1; }
 
-root_is_btrfs() { [[ "$(findmnt -no FSTYPE /)" == btrfs ]]; }
-
-snapshot() {
-    local name="$SNAPDIR/pre-update-$(date +%Y%m%d-%H%M%S)"
-    if ! root_is_btrfs; then
-        echo "Note: / is not btrfs, so no snapshot is taken before updating."
-        return 0
-    fi
-    mkdir -p "$SNAPDIR"
-    btrfs subvolume snapshot -r / "$name" >/dev/null
-    echo "Snapshot: $name"
-    # Keep the newest $KEEP update snapshots.
-    ls -1d "$SNAPDIR"/pre-update-* 2>/dev/null | sort | head -n -"$KEEP" | while read -r old; do
-        btrfs subvolume delete "$old" >/dev/null && echo "Removed old snapshot: $old"
-    done
-}
-
+# ---------------------------------------------------------------- update
 cmd_update() {
     need_root update "$@"
-    snapshot
-    dnf upgrade --refresh "$@"
-    if command -v needs-restarting >/dev/null && ! needs-restarting -r >/dev/null 2>&1; then
-        echo "A restart is needed to finish this update."
+    local pre=""
+    if have_snapper root; then
+        pre="$(snapper -c root create --type pre --print-number --cleanup-algorithm number \
+               --description "demesne update" --userdata "demesne=update")"
+        echo "Snapshot $pre taken (undo with: demesne undo $pre)."
+    elif [[ "$(findmnt -no FSTYPE /)" == btrfs ]]; then
+        mkdir -p /.snapshots
+        local name="/.snapshots/pre-update-$(date +%Y%m%d-%H%M%S)"
+        btrfs subvolume snapshot -r / "$name" >/dev/null
+        echo "Snapshot: $name"
+    else
+        echo "Note: / is not btrfs, so no snapshot is taken before updating."
+    fi
+    local rc=0
+    dnf upgrade --refresh "$@" || rc=$?
+    if [[ -n "$pre" ]]; then
+        snapper -c root create --type post --pre-number "$pre" --cleanup-algorithm number \
+            --description "demesne update" --userdata "demesne=update" >/dev/null
+    fi
+    return $rc
+}
+
+# ------------------------------------------------------------------ undo
+# Snapper userdata used by Demesne:
+#   demesne=update                     system update (root config)
+#   demesne=agent,session=<id>,agent=<name>   agent session (home config)
+undo_list() {
+    if have_snapper root; then
+        echo "System updates (demesne undo <number>; needs a restart):"
+        { snapper --csvout --separator '|' -c root list --type pre-post \
+            --columns number,post-number,date,description 2>/dev/null || true; } |
+            awk -F'|' 'NR > 1 && $4 ~ /demesne update/ { printf "  %-6s %s\n", $1, $3 }'
+    else
+        echo "System updates: snapper is not set up on this system."
+    fi
+    if have_snapper home; then
+        echo "Agent sessions (demesne undo <session>; restores files in /home):"
+        { snapper --csvout --separator '|' -c home list --columns number,type,date,userdata 2>/dev/null || true; } |
+            awk -F'|' 'NR > 1 && $2 == "pre" && $4 ~ /demesne=agent/ {
+                s = $4; sub(/.*session=/, "", s); sub(/,.*/, "", s)
+                a = $4; sub(/.*agent=/, "", a); sub(/,.*/, "", a)
+                printf "  %-12s %-10s %s\n", s, a, $3 }'
     fi
 }
 
-cmd_snapshots() {
-    root_is_btrfs || { echo "/ is not btrfs: no snapshots."; return 0; }
-    ls -1d "$SNAPDIR"/pre-update-* 2>/dev/null || echo "No update snapshots yet."
+session_pair() {   # prints "<pre> <post-or-0>" for an agent session id
+    local sid="$1"
+    snapper --csvout --separator '|' -c home list --columns number,type,pre-number,userdata 2>/dev/null |
+        awk -F'|' -v s="session=$sid" '
+            NR > 1 && $4 ~ s && $2 == "pre"  { pre = $1 }
+            NR > 1 && $4 ~ s && $2 == "post" { post = $1 }
+            END { if (pre) print pre, (post ? post : 0) }'
+}
+
+cmd_undo() {
+    case "${1:-}" in
+        ""|--list|-l) undo_list; return ;;
+    esac
+    local id="$1"
+    if have_snapper home && [[ -n "$(session_pair "$id")" ]]; then
+        read -r pre post <<<"$(session_pair "$id")"
+        echo "Restoring files changed by agent session $id (snapshots $pre..$post)..."
+        snapper -c home undochange "$pre..$post"
+        echo "Done."
+        return
+    fi
+    [[ "$id" =~ ^[0-9]+$ ]] || die "no agent session or update called '$id' (see: demesne undo --list)"
+    need_root undo "$id"
+    have_snapper root || die "snapper is not set up for the system"
+    snapper -c root --ambit classic rollback --description "demesne undo $id" "$id"
+    echo "The system will be back to snapshot $id after a restart."
+}
+
+# --------------------------------------------- agent session hooks (internal)
+# demesne session begin <id> <agent> / demesne session end <id> <agent>
+cmd_session() {
+    local what="$1" sid="$2" agent="$3"
+    have_snapper home || { echo "demesne: no snapper config for /home; session $sid not snapshotted" >&2; return 0; }
+    case "$what" in
+        begin)
+            snapper -c home create --type pre --print-number --cleanup-algorithm number \
+                --description "agent $agent session $sid" \
+                --userdata "demesne=agent,session=$sid,agent=$agent" ;;
+        end)
+            local pre; pre="$(session_pair "$sid" | cut -d' ' -f1)"
+            [[ -n "$pre" ]] || return 0
+            local post
+            post="$(snapper -c home create --type post --pre-number "$pre" --print-number \
+                    --cleanup-algorithm number --description "agent $agent session $sid" \
+                    --userdata "demesne=agent,session=$sid,agent=$agent")"
+            snapper -c home status "$pre..$post" 2>/dev/null ;;
+        *) die "session begin|end <id> <agent>" ;;
+    esac
 }
 
 cmd_version() {
@@ -51,9 +121,12 @@ cmd_version() {
 
 case "${1:-help}" in
     update)    shift; cmd_update "$@" ;;
-    snapshots) cmd_snapshots ;;
+    undo)      shift; cmd_undo "$@" ;;
+    snapshots) undo_list ;;
+    session)   shift; cmd_session "$@" ;;
+    agent|charter) exec /usr/libexec/demesne-keep "$@" ;;
     version)   cmd_version ;;
     help|-h|--help)
-        sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: demesne help)" ;;
 esac
