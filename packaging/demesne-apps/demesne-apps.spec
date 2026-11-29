@@ -26,7 +26,7 @@ button and what each agent's charter allows.
 %install
 S=%{_sourcedir}
 install -Dm0644 $S/demesne_ui.py %{buildroot}%{_datadir}/demesne/py/demesne_ui.py
-for app in welcome; do
+for app in welcome ledger-app; do
     install -Dm0755 $S/demesne-$app %{buildroot}%{_bindir}/demesne-$app
 done
 for d in $S/org.demesne.*.desktop; do

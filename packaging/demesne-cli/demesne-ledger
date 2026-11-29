@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""demesne ledger: what agents did, from the journal.
+
+    demesne ledger [--agent NAME] [--since WHEN] [--json]
+    demesne ledger --session ID [--json]
+
+WHEN is anything journalctl --since accepts ("today", "2 days ago", "2026-11-29").
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+
+def entries(since=None, agent=None, session=None):
+    base = ["-o", "json", "--no-pager", "SYSLOG_IDENTIFIER=demesne-keep"]
+    if since:
+        base += ["--since", since]
+    if agent:
+        base += [f"DEMESNE_AGENT={agent}"]
+    if session:
+        base += [f"DEMESNE_SESSION={session}"]
+    seen, out = set(), []
+    # The system journal (readable by wheel/adm), filtered to this user, then the user journal.
+    for cmd in (["journalctl", f"_UID={os.getuid()}"] + base, ["journalctl", "--user"] + base):
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            break
+        for line in p.stdout.splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            key = (e.get("__REALTIME_TIMESTAMP"), e.get("MESSAGE"))
+            if key not in seen:
+                seen.add(key)
+                out.append(e)
+    out.sort(key=lambda e: int(e.get("__REALTIME_TIMESTAMP", 0)))
+    return out
+
+
+def sessions(es):
+    by = {}
+    for e in es:
+        sid = e.get("DEMESNE_SESSION")
+        if not sid or sid.endswith("-install"):
+            continue
+        s = by.setdefault(sid, {"session": sid, "agent": e.get("DEMESNE_AGENT"), "start": None, "end": None,
+                                "project": None, "exit": None, "files": [], "allowed": {}, "blocked": {}})
+        ts = int(e.get("__REALTIME_TIMESTAMP", 0)) // 1_000_000
+        ev = e.get("DEMESNE_EVENT")
+        if ev == "start":
+            s["start"], s["project"] = ts, e.get("DEMESNE_PROJECT")
+        elif ev == "stop":
+            s["end"] = ts
+            s["exit"] = e.get("DEMESNE_EXIT")
+            s["files"] = [f for f in (e.get("DEMESNE_CHANGED_FILES") or "").split() if f]
+        elif ev == "network":
+            msg = e.get("MESSAGE", "")            # "network allowed host:443" / "network blocked host:443"
+            parts = msg.split()
+            if len(parts) >= 3:
+                bucket = s["allowed"] if parts[1] == "allowed" else s["blocked"]
+                host = parts[2].rsplit(":", 1)[0]
+                bucket[host] = bucket.get(host, 0) + 1
+        if s["start"] is None:
+            s["start"] = ts
+    return sorted(by.values(), key=lambda s: s["start"] or 0, reverse=True)
+
+
+def human(s):
+    import datetime
+    start = datetime.datetime.fromtimestamp(s["start"]).strftime("%Y-%m-%d %H:%M") if s["start"] else "?"
+    if s["end"] and s["start"]:
+        mins = max(1, (s["end"] - s["start"]) // 60)
+        dur = f"{mins} min"
+    else:
+        dur = "running"
+    nets = f"{len(s['allowed'])} sites"
+    if s["blocked"]:
+        nets += f", {len(s['blocked'])} blocked"
+    return (f"{start}  {s['agent'] or '?':9} {dur:>8}  {len(s['files']):3} files  {nets:20}  "
+            f"{s['project'] or ''}  [{s['session']}]")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="demesne ledger", description="What agents did.")
+    ap.add_argument("--agent")
+    ap.add_argument("--since")
+    ap.add_argument("--session")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    ss = sessions(entries(a.since, a.agent, a.session))
+    if a.json:
+        json.dump(ss, sys.stdout, indent=1)
+        print()
+        return
+    if not ss:
+        print("No agent sessions yet.")
+        return
+    if a.session:
+        s = ss[0]
+        print(human(s))
+        print("\nFiles changed:" if s["files"] else "\nNo files changed.")
+        for f in s["files"]:
+            print(f"  {f}")
+        for label, d in (("Sites reached", s["allowed"]), ("Sites blocked", s["blocked"])):
+            if d:
+                print(f"\n{label}:")
+                for h, n in sorted(d.items()):
+                    print(f"  {h} ({n})")
+        print(f"\nUndo: demesne undo {s['session']}")
+        return
+    for s in ss:
+        print(human(s))
+
+
+if __name__ == "__main__":
+    main()
