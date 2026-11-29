@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Demesne
+Description=Sable background, the Demesne mark and an Or progress bar
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/demesne
+ScriptFile=/usr/share/plymouth/themes/demesne/demesne.script

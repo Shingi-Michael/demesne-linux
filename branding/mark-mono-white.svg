@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<mask id="mm-cut">
+  <rect width="512" height="512" rx="56" fill="#fff"/>
+  <polygon points="0,435.2 256.0,179.2 512,435.2 512,500.3669609541522 256.0,244.3669609541522 0,500.3669609541522" fill="#000"/>
+  <polygon points="256.0,43.519999999999996 289.28,89.6 256.0,135.68 222.72,89.6" fill="#000"/>
+</mask>
+<rect width="512" height="512" rx="56" fill="#FFFFFF" mask="url(#mm-cut)"/>
+</svg>
