@@ -4,6 +4,8 @@
     demesne agent run <agent> [project-dir] [-- agent args...]
     demesne agent                      # your default agent, in the current folder
     demesne agent default [<agent>|none]
+    demesne agent ps [--json]          # running sessions
+    demesne agent stop|pause|resume <session>
     demesne agent list
     demesne charter show|edit|revoke|restore <agent>
 
@@ -41,6 +43,51 @@ USER_CHARTERS = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")
 AGENTS_HOME = pathlib.Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "demesne" / "agents"
 PROXY_PORT = 3128
 DEFAULT_AGENT = USER_CHARTERS.parent / "default-agent"
+SESSIONS = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "sessions"
+
+
+def have_user_systemd():
+    try:
+        return subprocess.run(["systemctl", "--user", "is-system-running"], capture_output=True,
+                              timeout=5).returncode in (0, 1) and bool(os.environ.get("XDG_RUNTIME_DIR"))
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def scope_unit(sid):
+    return f"demesne-agent-{sid}.scope"
+
+
+def running_sessions():
+    out = []
+    if SESSIONS.is_dir():
+        for f in sorted(SESSIONS.glob("*.json")):
+            try:
+                s = json.loads(f.read_text())
+            except ValueError:
+                continue
+            try:
+                os.kill(s["pid"], 0)
+            except (OSError, KeyError):
+                f.unlink(missing_ok=True)   # stale
+                continue
+            out.append(s)
+    return out
+
+
+def control(sid, action):
+    s = next((x for x in running_sessions() if x["session"] == sid), None)
+    if not s:
+        die(f"no running session {sid} (see: demesne agent ps)")
+    unit = s.get("unit")
+    if unit:
+        verb = {"stop": "stop", "pause": "freeze", "resume": "thaw"}[action]
+        subprocess.run(["systemctl", "--user", verb, unit], check=False)
+    else:
+        sig = {"stop": signal.SIGTERM, "pause": signal.SIGSTOP, "resume": signal.SIGCONT}[action]
+        os.killpg(os.getpgid(s["pid"]), sig)
+    journal(sid, s["agent"], f"agent {s['agent']} session {sid} {action} by owner", DEMESNE_EVENT=action)
+    print(f"Session {sid}: {action}")
 SETTINGS = USER_CHARTERS.parent / "settings.toml"
 
 
@@ -468,9 +515,25 @@ def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
         args = bwrap_args(charter, agent_home, project, sock_dir) + ["--", "bash", "-c", inner, "keep"] + command
         if timeout:
             args = ["timeout", "--foreground", str(timeout)] + args
+        unit = None
+        if have_user_systemd() and not sid.endswith("-install"):
+            unit = scope_unit(sid)
+            args = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}",
+                    f"--description=Demesne Keep: {agent} ({sid})"] + args
+        state = SESSIONS / f"{sid}.json"
         try:
-            rc = subprocess.call(args)
+            child = subprocess.Popen(args)
+            if not sid.endswith("-install"):
+                SESSIONS.mkdir(parents=True, exist_ok=True)
+                perms = charter["permissions"]
+                state.write_text(json.dumps({
+                    "session": sid, "agent": agent, "project": str(project), "pid": child.pid,
+                    "unit": unit, "started": int(datetime.datetime.now().timestamp()),
+                    "hosts": hosts, "steward_tools": perms.get("steward_tools", READ_ONLY_TOOLS),
+                    "max_runtime": perms.get("max_runtime")}))
+            rc = child.wait()
         finally:
+            state.unlink(missing_ok=True)
             os.kill(pid, signal.SIGTERM)
             os.waitpid(pid, 0)
         return rc
@@ -598,6 +661,19 @@ def main(argv):
             i = rest.index("--")
             rest, extra = rest[:i], rest[i + 1:]
         sys.exit(cmd_run(rest[0], rest[1] if len(rest) > 1 else None, extra))
+    if len(argv) >= 2 and argv[:2] == ["agent", "ps"]:
+        ss = running_sessions()
+        if "--json" in argv:
+            print(json.dumps(ss))
+            return
+        if not ss:
+            print("No agents running.")
+        for x in ss:
+            since = datetime.datetime.fromtimestamp(x["started"]).strftime("%H:%M")
+            print(f"{x['session']}  {x['agent']:9} since {since}  {x['project']}")
+        return
+    if len(argv) == 3 and argv[0] == "agent" and argv[1] in ("stop", "pause", "resume"):
+        return control(argv[2], argv[1])
     if len(argv) >= 2 and argv[0] == "agent" and argv[1] == "list":
         for name in list_agents():
             c = load_charter(name)

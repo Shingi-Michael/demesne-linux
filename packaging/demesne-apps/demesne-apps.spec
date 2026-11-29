@@ -26,15 +26,20 @@ button and what each agent's charter allows.
 %install
 S=%{_sourcedir}
 install -Dm0644 $S/demesne_ui.py %{buildroot}%{_datadir}/demesne/py/demesne_ui.py
-for app in welcome ledger-app; do
+for app in welcome ledger-app agents agent-launch; do
     install -Dm0755 $S/demesne-$app %{buildroot}%{_bindir}/demesne-$app
 done
 for d in $S/org.demesne.*.desktop; do
     install -Dm0644 $d %{buildroot}%{_datadir}/applications/$(basename $d)
 done
 install -Dm0644 $S/demesne-welcome-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-welcome.desktop
+install -Dm0644 $S/cosmic-shortcuts-custom %{buildroot}%{_datadir}/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom
+install -Dm0755 $S/demesne-apply-cosmic-panel %{buildroot}%{_libexecdir}/demesne-apply-cosmic-panel
 install -d %{buildroot}%{_datadir}/demesne/badges
 install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
+
+%triggerin -- cosmic-applets
+%{_libexecdir}/demesne-apply-cosmic-panel || :
 
 %files
 %{_datadir}/demesne/py
@@ -42,7 +47,10 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_bindir}/demesne-*
 %{_datadir}/applications/org.demesne.*.desktop
 %{_sysconfdir}/xdg/autostart/demesne-welcome.desktop
+%{_datadir}/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom
+%{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
 * Sun Nov 29 2026 Demesne Developers - 0.2-1
+- Agents app (running sessions, pause/stop, charters), Super+A, dock pins
 - Welcome ("Claim your demesne"), agent badges

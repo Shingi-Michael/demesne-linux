@@ -1,0 +1,147 @@
+#!/usr/bin/python3
+"""Agents: what's running in the Keep right now, what each agent may do, and a
+kill switch. Start an agent in a folder, pick your default, open the Ledger."""
+import datetime
+import json
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/share/demesne/py")
+import demesne_ui as ui  # noqa: E402
+from demesne_ui import Adw, GLib, Gtk  # noqa: E402
+
+
+class Agents(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Agents")
+        self.set_default_size(760, 680)
+        self.toasts = Adw.ToastOverlay()
+        header = Adw.HeaderBar()
+        ledger = Gtk.Button(label="Ledger")
+        ledger.connect("clicked", lambda *_: subprocess.Popen(["demesne-ledger-app"]))
+        header.pack_end(ledger)
+        stop_all = Gtk.Button(label="Stop all", tooltip_text="Kill switch: stop every running agent")
+        stop_all.add_css_class("destructive-action")
+        stop_all.connect("clicked", lambda *_: self.stop_all())
+        header.pack_start(stop_all)
+        self.running = Adw.PreferencesGroup(title="Running now")
+        self.available = Adw.PreferencesGroup(title="Agents", description="What each agent's charter allows. "
+                                              "Change it with “demesne charter edit <agent>”.")
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
+                       margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
+        page.append(self.running)
+        page.append(self.available)
+        scroller = Gtk.ScrolledWindow(vexpand=True)
+        scroller.set_child(Adw.Clamp(maximum_size=860, child=page))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(header)
+        box.append(scroller)
+        self.toasts.set_child(box)
+        self.set_content(self.toasts)
+        self.running_rows, self.agent_rows = [], []
+        self.refresh()
+        self.load_agents()
+        GLib.timeout_add_seconds(2, self.refresh)
+
+    # -- running sessions -----------------------------------------------------
+    def refresh(self):
+        for r in self.running_rows:
+            self.running.remove(r)
+        self.running_rows = []
+        rc, out = ui.run("demesne", "agent", "ps", "--json")
+        try:
+            sessions = json.loads(out) if rc == 0 else []
+        except ValueError:
+            sessions = []
+        if not sessions:
+            r = Adw.ActionRow(title="No agents running", subtitle="Press Super+A to start your default agent.")
+            self.running.add(r)
+            self.running_rows.append(r)
+        for s in sessions:
+            since = datetime.datetime.fromtimestamp(s["started"]).strftime("%H:%M")
+            hosts = ", ".join(s["hosts"]) if s["hosts"] else "no network"
+            r = Adw.ActionRow(title=f"{ui.AGENTS.get(s['agent'], (s['agent'],))[0]} · since {since}",
+                              subtitle=f"{s['project']}\nCan reach: {hosts}")
+            r.add_prefix(ui.badge(s["agent"], 36))
+            pause = Gtk.ToggleButton(icon_name="media-playback-pause-symbolic", valign=Gtk.Align.CENTER,
+                                     tooltip_text="Pause / resume")
+            pause.connect("toggled", lambda b, sid=s["session"]: ui.run(
+                "demesne", "agent", "pause" if b.get_active() else "resume", sid))
+            stop = Gtk.Button(icon_name="process-stop-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Stop")
+            stop.add_css_class("destructive-action")
+            stop.connect("clicked", lambda *_, sid=s["session"]: self.stop(sid))
+            r.add_suffix(pause)
+            r.add_suffix(stop)
+            self.running.add(r)
+            self.running_rows.append(r)
+        return True
+
+    def stop(self, sid):
+        ui.run("demesne", "agent", "stop", sid)
+        self.toasts.add_toast(Adw.Toast(title="Agent stopped. Its changes are in the Ledger, with an Undo."))
+        self.refresh()
+
+    def stop_all(self):
+        rc, out = ui.run("demesne", "agent", "ps", "--json")
+        try:
+            sessions = json.loads(out) if rc == 0 else []
+        except ValueError:
+            sessions = []
+        for s in sessions:
+            ui.run("demesne", "agent", "stop", s["session"])
+        self.toasts.add_toast(Adw.Toast(title=f"Stopped {len(sessions)} agent(s)."))
+        self.refresh()
+
+    # -- available agents -----------------------------------------------------
+    def load_agents(self):
+        rc, default = ui.run("demesne", "agent", "default")
+        default = default.strip()
+        rc, out = ui.run("demesne", "agent", "list")
+        names = [line.split()[0] for line in out.splitlines() if line.strip()] or list(ui.AGENTS)[1:]
+        for name in names:
+            rc, charter = ui.run("demesne", "charter", "show", name)
+            hosts = next((l.split("=", 1)[1].strip() for l in charter.splitlines() if l.startswith("hosts")), "[]")
+            title = ui.AGENTS.get(name, (name,))[0] + ("  (default)" if name == default else "")
+            row = Adw.ExpanderRow(title=title, subtitle="revoked" if "revoked = true" in charter else
+                                  f"Can reach: {hosts.strip('[]') or 'nothing'}")
+            row.add_prefix(ui.badge(name, 36))
+            start = Gtk.Button(label="Start…", valign=Gtk.Align.CENTER)
+            start.connect("clicked", lambda *_, n=name: self.start(n))
+            row.add_suffix(start)
+            for line in charter.splitlines()[1:]:
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    r = Adw.ActionRow(title=k.strip(), subtitle=GLib.markup_escape_text(v.strip()))
+                    row.add_row(r)
+            make_default = Adw.ActionRow(title="Make this my default agent (Super+A)")
+            b = Gtk.Button(label="Make default", valign=Gtk.Align.CENTER)
+            b.connect("clicked", lambda *_, n=name: (ui.run("demesne", "agent", "default", n),
+                                                     self.toasts.add_toast(Adw.Toast(title=f"{n} is now your default."))))
+            make_default.add_suffix(b)
+            row.add_row(make_default)
+            self.available.add(row)
+
+    def start(self, name):
+        dialog = Gtk.FileDialog(title=f"Choose a folder for {name}")
+        dialog.select_folder(self, None, lambda d, res: self.started(d, res, name))
+
+    def started(self, dialog, res, name):
+        try:
+            folder = dialog.select_folder_finish(res)
+        except GLib.Error:
+            return
+        if not ui.spawn_terminal("demesne", "agent", "run", name, folder.get_path()):
+            self.toasts.add_toast(Adw.Toast(title="No terminal found to run the agent in."))
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.demesne.Agents")
+
+    def do_activate(self):
+        ui.install_css()
+        (self.get_active_window() or Agents(self)).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

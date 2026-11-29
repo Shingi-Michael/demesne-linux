@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Agents
+Comment=Agents running in the Keep, their charters, and a kill switch
+Exec=demesne-agents
+Icon=demesne-logo-icon
+Categories=System;Utility;
+Keywords=ai;agent;claude;codex;opencode;keep;charter;
+StartupNotify=true
+Actions=default;stopall;
+
+[Desktop Action default]
+Name=Start my default agent
+Exec=demesne-agent-launch
+
+[Desktop Action stopall]
+Name=Stop all agents
+Exec=sh -c 'for s in $(demesne agent ps --json | python3 -c "import json,sys;print(\" \".join(x[\"session\"] for x in json.load(sys.stdin)))"); do demesne agent stop $s; done'
