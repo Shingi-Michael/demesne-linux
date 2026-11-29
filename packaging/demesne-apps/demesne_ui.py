@@ -47,6 +47,12 @@ def install_css():
     t = theme_colors()
     c = t["colors"]
     css = f"""
+    :root {{ --accent-bg-color: {c['accent']}; --accent-color: {c['accent']};
+             --accent-fg-color: {c['background']};
+             --destructive-bg-color: {c['destructive']}; --destructive-color: {c['destructive']};
+             --window-bg-color: {c['background']}; --view-bg-color: {c['background']};
+             --headerbar-bg-color: {c['background']}; --card-bg-color: {c['surface']};
+             --window-fg-color: {c['foreground']}; --view-fg-color: {c['foreground']}; }}
     @define-color accent_bg_color {c['accent']};
     @define-color accent_color {c['accent']};
     @define-color destructive_bg_color {c['destructive']};

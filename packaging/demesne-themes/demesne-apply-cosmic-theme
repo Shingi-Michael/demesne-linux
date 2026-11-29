@@ -1,16 +1,50 @@
 #!/usr/bin/sh
-# Set Demesne's palette as COSMIC's system-default theme builder values.
-# These files belong to cosmic-settings, so demesne-themes re-runs this from
-# an RPM trigger whenever cosmic-settings is installed or updated.
-set -eu
+# Set Demesne's Heraldic look as COSMIC's system defaults (theme builder
+# colours and default wallpaper). These files belong to cosmic-settings and
+# cosmic-bg, so demesne-themes re-runs this from an RPM trigger whenever those
+# are installed or updated.
+set -u
 D=/usr/share/cosmic
-[ -d "$D/com.system76.CosmicTheme.Dark.Builder/v2" ] || exit 0
+T=/usr/share/demesne/themes
+
+# The packaged files are often hard links to one shared file (they all start
+# as "None"), so remove each one before writing, or every key gets the last value.
+put() { rm -f "$1"; printf '%s' "$2" > "$1"; }
 
 # Dark: Sable background, Or accent.     Light: Parchment background, Vert accent.
 # Destructive actions use Gules in both.
-printf '%s' 'Some((red: 0.788, green: 0.635, blue: 0.278))'            > "$D/com.system76.CosmicTheme.Dark.Builder/v2/accent"
-printf '%s' 'Some((red: 0.086, green: 0.094, blue: 0.110, alpha: 1.0))' > "$D/com.system76.CosmicTheme.Dark.Builder/v2/bg_color"
-printf '%s' 'Some((red: 0.549, green: 0.184, blue: 0.169))'            > "$D/com.system76.CosmicTheme.Dark.Builder/v2/destructive"
-printf '%s' 'Some((red: 0.122, green: 0.353, blue: 0.271))'            > "$D/com.system76.CosmicTheme.Light.Builder/v2/accent"
-printf '%s' 'Some((red: 0.949, green: 0.922, blue: 0.867, alpha: 1.0))' > "$D/com.system76.CosmicTheme.Light.Builder/v2/bg_color"
-printf '%s' 'Some((red: 0.549, green: 0.184, blue: 0.169))'            > "$D/com.system76.CosmicTheme.Light.Builder/v2/destructive"
+B="$D/com.system76.CosmicTheme.Dark.Builder/v2"
+if [ -d "$B" ]; then
+    put "$B/accent" 'Some((red: 0.788, green: 0.635, blue: 0.278))'
+    put "$B/bg_color" 'Some((red: 0.086, green: 0.094, blue: 0.110, alpha: 1.0))'
+    put "$B/destructive" 'Some((red: 0.549, green: 0.184, blue: 0.169))'
+fi
+B="$D/com.system76.CosmicTheme.Light.Builder/v2"
+if [ -d "$B" ]; then
+    put "$B/accent" 'Some((red: 0.122, green: 0.353, blue: 0.271))'
+    put "$B/bg_color" 'Some((red: 0.949, green: 0.922, blue: 0.867, alpha: 1.0))'
+    put "$B/destructive" 'Some((red: 0.549, green: 0.184, blue: 0.169))'
+fi
+
+# Default wallpaper for the desktop and the greeter. COSMIC's greeter can't
+# decode the .jxl defaults, so point the system default at the PNGs.
+for v in "com.system76.CosmicBackground:heraldic-dark" \
+         "com.system76.CosmicBackground.Dark:heraldic-dark" \
+         "com.system76.CosmicBackground.Light:heraldic-light"; do
+    comp="${v%%:*}"; theme="${v#*:}"
+    [ -d "$D/$comp/v1" ] || continue
+    rm -f "$D/$comp/v1/all"
+    cat > "$D/$comp/v1/all" <<RON
+(
+    output: "all",
+    source: Path("$T/$theme/wallpaper.png"),
+    filter_by_theme: false,
+    rotation_frequency: 3600,
+    transition_duration: 500,
+    filter_method: Lanczos,
+    scaling_mode: Zoom,
+    sampling_method: Alphanumeric,
+)
+RON
+done
+exit 0

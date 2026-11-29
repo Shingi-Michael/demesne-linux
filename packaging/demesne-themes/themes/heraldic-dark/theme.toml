@@ -38,7 +38,7 @@ bright_cyan    = "#76B3AD"
 bright_white   = "#F2EBDD"
 
 [wallpaper]
-file = "wallpaper.jxl"
+file = "wallpaper.png"
 
 [plymouth]
 theme = "demesne-heraldic-dark"
