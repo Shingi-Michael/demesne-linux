@@ -1,0 +1,12 @@
+# Demesne's own packages (release files, desktop integration, patched Fedora
+# packages), published by GitHub Actions to GitHub Pages. Everything else
+# comes from Fedora's repositories as usual.
+[demesne]
+name=Demesne $releasever - $basearch
+baseurl=https://shingi-michael.github.io/demesne-linux/rpm/fedora/$releasever/$basearch/
+enabled=1
+metadata_expire=6h
+# Development builds are not signed yet (see .github/workflows/publish-rpms.yml).
+gpgcheck=0
+repo_gpgcheck=0
+skip_if_unavailable=True

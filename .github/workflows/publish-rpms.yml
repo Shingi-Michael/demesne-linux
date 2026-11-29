@@ -1,0 +1,86 @@
+name: Publish packages
+
+# Builds Demesne's own RPMs (packaging/) and the patched Fedora packages
+# (overrides/) for x86_64 and aarch64, and publishes them as a dnf repository
+# on GitHub Pages:
+#   https://shingi-michael.github.io/demesne-linux/rpm/fedora/45/<arch>/
+# Installed systems get it via /etc/yum.repos.d/demesne.repo (demesne-release),
+# so `demesne update` picks up new builds without reinstalling.
+#
+# Packages are not signed yet: add a signing key (repository secret) before
+# Demesne is used by anyone else, then switch gpgcheck on in demesne.repo.
+
+on:
+  push:
+    branches: [main]
+    paths: [packaging/**, overrides/**, scripts/build-packages.sh, scripts/build-overrides.sh, .github/workflows/publish-rpms.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish-rpms
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Packages (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build RPMs in Fedora 45
+        run: |
+          docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 bash -euxc '
+            dnf install -y -q rpm-build systemd-rpm-macros dnf-plugins-core cpio createrepo_c
+            bash /src/scripts/build-packages.sh
+            bash /src/scripts/build-overrides.sh
+            mkdir -p /src/repo/rpm/fedora/45/${{ matrix.arch }}
+            cp /src/mkosi.packages/*.rpm /src/repo/rpm/fedora/45/${{ matrix.arch }}/
+            createrepo_c --quiet /src/repo/rpm/fedora/45/${{ matrix.arch }}
+            chown -R '"$(id -u):$(id -g)"' /src/repo /src/mkosi.packages
+          '
+          ls -la repo/rpm/fedora/45/${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repo-${{ matrix.arch }}
+          path: repo/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: repo-*
+          merge-multiple: true
+          path: site/
+      - name: Index page
+        run: |
+          cat > site/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>Demesne packages</title>
+          <h1>Demesne package repository</h1>
+          <p>dnf repository for Demesne's own packages:
+          <code>rpm/fedora/45/x86_64/</code> and <code>rpm/fedora/45/aarch64/</code>.
+          Source: <a href="https://github.com/Shingi-Michael/demesne-linux">demesne-linux</a>.</p>
+          HTML
+          find site -maxdepth 5 | sort
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/
+      - id: deploy
+        uses: actions/deploy-pages@v4
