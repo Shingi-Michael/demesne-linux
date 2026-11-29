@@ -12,6 +12,15 @@ IMAGE="${IMAGE:-$OUT/demesne-desktop_0.1.0.raw}"
 OVERLAY="$OUT/desktop-overlay.qcow2"
 VARS="$OUT/desktop-efivars.fd"
 SHARE="$(brew --prefix qemu)/share/qemu"
+# The VM opens full screen and the picture is scaled to fit, so the desktop is
+# a comfortable size on a Retina MacBook (QEMU otherwise draws one guest pixel
+# per Retina pixel, which looks tiny). The default size matches the MacBook Air
+# screen shape. Cmd-F leaves/enters full screen; in a window, drag the corner
+# to resize and the picture scales with it. Set WINDOWED=1 to start in a window.
+XRES="${XRES:-1664}"
+YRES="${YRES:-1080}"
+FULLSCREEN=on
+[[ -n "${WINDOWED:-}" ]] && FULLSCREEN=off
 
 [[ -f "$IMAGE" ]] || { echo "No image at $IMAGE; build it with: build.sh --profile desktop" >&2; exit 1; }
 if [[ "${1:-}" == "--fresh" ]]; then rm -f "$OVERLAY" "$VARS"; fi
@@ -24,8 +33,8 @@ exec qemu-system-aarch64 \
   -drive if=pflash,format=raw,readonly=on,file="$SHARE/edk2-aarch64-code.fd" \
   -drive if=pflash,format=raw,file="$VARS" \
   -drive if=virtio,format=qcow2,file="$OVERLAY" \
-  -device virtio-gpu-pci \
-  -display cocoa \
+  -device virtio-gpu-pci,xres="$XRES",yres="$YRES" \
+  -display cocoa,full-screen="$FULLSCREEN",zoom-to-fit=on,zoom-interpolation=on \
   -device qemu-xhci -device usb-kbd -device usb-tablet \
   -nic user,model=virtio-net-pci \
   -serial file:"$OUT/desktop-serial.log"

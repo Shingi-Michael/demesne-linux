@@ -45,6 +45,10 @@ brew install qemu
 scripts/run-desktop-mac.sh          # add --fresh to start again from first boot
 ```
 
+It opens full screen with the picture scaled to fit (Cmd-F toggles full screen; in a window,
+drag the corner and the picture scales). `WINDOWED=1` starts in a window; `XRES`/`YRES` set the
+guest resolution (default 1664x1080, the MacBook Air screen shape).
+
 This boots `mkosi.output/demesne-desktop_0.1.0.raw` with HVF acceleration through a copy-on-write
 overlay, so the built image is never modified. Serial console log: `mkosi.output/desktop-serial.log`.
 
