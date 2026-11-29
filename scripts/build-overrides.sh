@@ -5,6 +5,7 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$SRC/mkosi.packages"
 mkdir -p "$OUT"
+SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
 cd "$SRC/overrides"
 pkgs=("$@")
 [[ ${#pkgs[@]} -gt 0 ]] || mapfile -t pkgs < <(find . -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
@@ -26,7 +27,7 @@ for pkg in "${pkgs[@]}"; do
     done
     rel="$(rpm -q --qf '%{RELEASE}\n' --specfile "$spec" 2>/dev/null | head -1 || true)"
     sed -i "s/^Release:.*/Release: ${rel:-1}.demesne1/" "$spec"
-    sudo dnf builddep -y -q "$spec" >/dev/null
+    $SUDO dnf builddep -y -q "$spec" >/dev/null
     # Fedora's Rust flags (codegen-units=1, full debuginfo, linker-plugin LTO)
     # need more RAM than the 6 GiB builder has; build leaner, without debuginfo.
     CARGO_BUILD_JOBS=3 \
