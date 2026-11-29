@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run inside the demesne-builder VM:  bash ~/Projects/demesne/scripts/build.sh [--profile desktop]
+# Run inside the demesne-builder VM:  bash /Users/shingi-mk/Projects/demesne/scripts/build.sh [--profile desktop]
 # Builds on the VM's own disk (faster, avoids shared-folder permission issues),
 # then copies the image back to the shared folder.
 set -euo pipefail

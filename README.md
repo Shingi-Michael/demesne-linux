@@ -12,8 +12,8 @@ Status: 0.1 "Freehold", development builds only.
 ```sh
 brew install lima
 limactl start --name=demesne-builder lima/demesne-builder.yaml
-limactl shell demesne-builder bash ~/Projects/demesne/scripts/build.sh
-limactl shell demesne-builder bash ~/Projects/demesne/scripts/boot.sh
+limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/build.sh
+limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/boot.sh
 ```
 
 Add `--profile desktop` to both scripts for the desktop image.
