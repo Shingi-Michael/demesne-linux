@@ -1,0 +1,3 @@
+#Type Name                 ID GECOS                  Home directory                  Shell
+u     cosmic-initial-setup -  "COSMIC Initial Setup" /var/lib/cosmic-initial-setup  -
+m     cosmic-initial-setup video

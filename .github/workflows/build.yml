@@ -33,7 +33,7 @@ jobs:
       - name: Build Demesne packages
         run: |
           docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 \
-            bash -c 'dnf install -y -q rpm-build && bash /src/scripts/build-packages.sh'
+            bash -c 'dnf install -y -q rpm-build systemd-rpm-macros && bash /src/scripts/build-packages.sh'
 
       - uses: systemd/mkosi@v26
 

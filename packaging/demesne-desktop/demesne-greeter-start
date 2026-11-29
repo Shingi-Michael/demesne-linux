@@ -1,0 +1,8 @@
+#!/usr/bin/sh
+# Started by cosmic-greeter.service (see the drop-in). Until a regular user
+# exists, run COSMIC Initial Setup as the cosmic-initial-setup system user so
+# the first boot creates an account; afterwards run the normal COSMIC greeter.
+if getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }'; then
+    exec greetd --config /etc/greetd/cosmic-greeter.toml
+fi
+exec greetd --config /usr/share/demesne/greetd-initial-setup.toml
