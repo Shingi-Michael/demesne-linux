@@ -16,7 +16,19 @@ limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/bui
 limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/boot.sh
 ```
 
-Add `--profile desktop` to both scripts for the desktop image.
+Add `--profile desktop` to both scripts for the desktop image (written as
+`mkosi.output/demesne-desktop_0.1.0.raw`; the base image is `demesne_0.1.0.raw`).
+
+The Lima VM mounts this folder at the same path as on macOS
+(`/Users/shingi-mk/Projects/demesne`); adjust the paths above if your checkout lives elsewhere.
+
+Headless smoke test (boots the base image, checks the autologin shell and os-release, powers off):
+
+```sh
+limactl shell demesne-builder bash -c 'cd /var/tmp/demesne && sudo timeout 600 expect /Users/shingi-mk/Projects/demesne/scripts/boot-test.exp'
+```
+
+The builder needs `expect` for the smoke test; it is installed by the Lima provisioning script.
 
 Test login: `root` / `demesne` (development builds only).
 
