@@ -54,6 +54,6 @@ case "${1:-help}" in
     snapshots) cmd_snapshots ;;
     version)   cmd_version ;;
     help|-h|--help)
-        sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: demesne help)" ;;
 esac
