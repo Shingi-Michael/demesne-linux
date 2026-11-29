@@ -1,0 +1,48 @@
+# Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
+Name:           demesne-apps
+Version:        0.2
+Release:        1
+Summary:        Demesne desktop apps: Welcome, Ledger and Agents
+License:        MIT
+URL:            https://github.com/Shingi-Michael/demesne-linux
+BuildArch:      noarch
+
+Requires:       python3-gobject
+Requires:       gtk4
+Requires:       libadwaita
+Requires:       demesne-cli
+Requires:       demesne-logos
+
+%description
+The Welcome app ("Claim your demesne") runs once after the first login to pick
+an agent (or none), privacy defaults and light or dark. Ledger shows what agents
+did, with an Undo per session. Agents shows running Keep sessions with a stop
+button and what each agent's charter allows.
+
+%prep
+
+%build
+
+%install
+S=%{_sourcedir}
+install -Dm0644 $S/demesne_ui.py %{buildroot}%{_datadir}/demesne/py/demesne_ui.py
+for app in welcome; do
+    install -Dm0755 $S/demesne-$app %{buildroot}%{_bindir}/demesne-$app
+done
+for d in $S/org.demesne.*.desktop; do
+    install -Dm0644 $d %{buildroot}%{_datadir}/applications/$(basename $d)
+done
+install -Dm0644 $S/demesne-welcome-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-welcome.desktop
+install -d %{buildroot}%{_datadir}/demesne/badges
+install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
+
+%files
+%{_datadir}/demesne/py
+%{_datadir}/demesne/badges
+%{_bindir}/demesne-*
+%{_datadir}/applications/org.demesne.*.desktop
+%{_sysconfdir}/xdg/autostart/demesne-welcome.desktop
+
+%changelog
+* Sun Nov 29 2026 Demesne Developers - 0.2-1
+- Welcome ("Claim your demesne"), agent badges

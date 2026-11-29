@@ -152,6 +152,31 @@ def wallpaper_svg(dark):
 <g transform="translate(150 {H - 150 - m}) scale({m / T:.6f})" opacity="{mark_opacity}">{mark}</g>""")
 
 
+# ---------------------------------------------------------- agent badges
+# Each agent gets a tile in one tincture with one simple charge, so agents can
+# be told apart at a glance in the Agents app and the Ledger.
+BADGES = {
+    "claude":   (OR, "pale", SABLE),        # Or, a pale Sable
+    "codex":    (AZURE, "bend", PARCHMENT),  # Azure, a bend Parchment
+    "opencode": (VERT, "chevron", OR),       # Vert, a chevronel Or
+    "local":    (SABLE, "roundel", PARCHMENT),  # Sable, a roundel Parchment
+    "default":  (STONE, "fess", PARCHMENT),  # Stone, a fess Parchment (any other agent)
+}
+
+
+def badge_svg(field, charge, color):
+    s = 128
+    shapes = {
+        "pale": f'<rect x="{s*0.38}" y="0" width="{s*0.24}" height="{s}" fill="{color}"/>',
+        "bend": f'<polygon points="0,{s*0.22} {s*0.22},0 {s},{s*0.78} {s*0.78},{s}" fill="{color}"/>',
+        "chevron": f'<polygon points="0,{s*0.80} {s/2},{s*0.36} {s},{s*0.80} {s},{s*0.98} {s/2},{s*0.54} 0,{s*0.98}" fill="{color}"/>',
+        "roundel": f'<circle cx="{s/2}" cy="{s/2}" r="{s*0.24}" fill="{color}"/>',
+        "fess": f'<rect x="0" y="{s*0.38}" width="{s}" height="{s*0.24}" fill="{color}"/>',
+    }
+    return svg(s, s, f"""<clipPath id="b"><rect width="{s}" height="{s}" rx="{s*0.22}"/></clipPath>
+<g clip-path="url(#b)"><rect width="{s}" height="{s}" fill="{field}"/>{shapes[charge]}</g>""")
+
+
 # --------------------------------------------------------------- plymouth
 def plymouth_assets():
     PLY.mkdir(exist_ok=True)
@@ -197,6 +222,12 @@ def main():
         subprocess.run(["cjxl", "-q", "100", "--quiet", str(WALL / f"{name}.png"), str(WALL / f"{name}.jxl")], check=True)
 
     plymouth_assets()
+
+    bdir = HERE / "badges"
+    bdir.mkdir(exist_ok=True)
+    for name, (field, charge, color) in BADGES.items():
+        (bdir / f"{name}.svg").write_text(badge_svg(field, charge, color))
+        render(bdir / f"{name}.svg", bdir / f"{name}-64.png", 64, 64)
     print("generated into", HERE)
 
 
