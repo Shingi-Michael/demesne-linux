@@ -1,0 +1,127 @@
+#!/usr/bin/python3
+"""Ledger: a timeline of what agents did on this computer, with Undo per session."""
+import datetime
+import json
+import sys
+
+sys.path.insert(0, "/usr/share/demesne/py")
+import demesne_ui as ui  # noqa: E402
+from demesne_ui import Adw, GLib, Gtk  # noqa: E402
+
+
+def when(ts):
+    if not ts:
+        return "?"
+    d = datetime.datetime.fromtimestamp(ts)
+    today = datetime.date.today()
+    if d.date() == today:
+        return d.strftime("Today %H:%M")
+    if (today - d.date()).days == 1:
+        return d.strftime("Yesterday %H:%M")
+    return d.strftime("%a %d %b %H:%M")
+
+
+class Ledger(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Ledger")
+        self.set_default_size(820, 640)
+        self.toasts = Adw.ToastOverlay()
+        header = Adw.HeaderBar()
+        refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Refresh")
+        refresh.connect("clicked", lambda *_: self.load())
+        header.pack_start(refresh)
+        self.filter = Gtk.DropDown.new_from_strings(["All agents"] + list(ui.AGENTS)[1:])
+        self.filter.connect("notify::selected", lambda *_: self.load())
+        header.pack_end(self.filter)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                            margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
+        scroller = Gtk.ScrolledWindow(vexpand=True)
+        scroller.set_child(Adw.Clamp(maximum_size=900, child=self.list))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(header)
+        box.append(scroller)
+        self.toasts.set_child(box)
+        self.set_content(self.toasts)
+        self.load()
+
+    def load(self):
+        while (c := self.list.get_first_child()):
+            self.list.remove(c)
+        sel = self.filter.get_selected()
+        args = ["demesne", "ledger", "--json", "--since", "30 days ago"]
+        if sel > 0:
+            args += ["--agent", list(ui.AGENTS)[sel]]
+        rc, out = ui.run(*args)
+        try:
+            sessions = json.loads(out) if rc == 0 else []
+        except ValueError:
+            sessions = []
+        if not sessions:
+            status = Adw.StatusPage(icon_name="document-open-recent-symbolic", title="Nothing yet",
+                                    description="When an agent works in the Keep, its sessions appear here: "
+                                                "files it changed, sites it reached, and an Undo for each.")
+            self.list.append(status)
+            return
+        group = Adw.PreferencesGroup(title="Agent sessions", description="Last 30 days, newest first")
+        for s in sessions:
+            group.add(self.row(s))
+        self.list.append(group)
+
+    def row(self, s):
+        files, allowed, blocked = s["files"], s["allowed"], s["blocked"]
+        title = f"{ui.AGENTS.get(s['agent'], (s['agent'],))[0]} · {when(s['start'])}"
+        bits = [f"{len(files)} files changed", f"{len(allowed)} sites reached"]
+        if blocked:
+            bits.append(f"{len(blocked)} blocked")
+        if not s["end"]:
+            bits.append("running")
+        row = Adw.ExpanderRow(title=title, subtitle=f"{s['project'] or ''}\n" + " · ".join(bits))
+        row.add_prefix(ui.badge(s["agent"] or "default", 36))
+        if files:
+            undo = Gtk.Button(label="Undo", valign=Gtk.Align.CENTER)
+            undo.add_css_class("destructive-action")
+            undo.connect("clicked", lambda *_: self.confirm_undo(s))
+            row.add_suffix(undo)
+        for f in files[:200]:
+            r = Adw.ActionRow(title=GLib.markup_escape_text(f), subtitle="changed")
+            r.add_css_class("demesne-mono")
+            row.add_row(r)
+        for h, n in sorted(allowed.items()):
+            r = Adw.ActionRow(title=h, subtitle=f"reached ({n} connections)")
+            r.add_prefix(Gtk.Image(icon_name="emblem-ok-symbolic", css_classes=["demesne-allowed"]))
+            row.add_row(r)
+        for h, n in sorted(blocked.items()):
+            r = Adw.ActionRow(title=h, subtitle=f"blocked by the charter ({n} tries)")
+            r.add_prefix(Gtk.Image(icon_name="action-unavailable-symbolic", css_classes=["demesne-blocked"]))
+            row.add_row(r)
+        r = Adw.ActionRow(title="Session", subtitle=s["session"])
+        row.add_row(r)
+        return row
+
+    def confirm_undo(self, s):
+        d = Adw.AlertDialog(heading="Undo this session?",
+                            body=f"The {len(s['files'])} files this agent changed go back to how they were "
+                                 f"before the session started. Other changes made since are kept.")
+        d.add_response("cancel", "Cancel")
+        d.add_response("undo", "Undo")
+        d.set_response_appearance("undo", Adw.ResponseAppearance.DESTRUCTIVE)
+        d.connect("response", lambda _d, r: r == "undo" and self.undo(s))
+        d.present(self)
+
+    def undo(self, s):
+        rc, out = ui.run("demesne", "undo", s["session"])
+        self.toasts.add_toast(Adw.Toast(title="Session undone." if rc == 0 else "Undo failed; see the terminal."))
+        self.load()
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.demesne.Ledger")
+
+    def do_activate(self):
+        ui.install_css()
+        (self.get_active_window() or Ledger(self)).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

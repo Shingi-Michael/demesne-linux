@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ledger
+Comment=What agents did on this computer, with Undo
+Exec=demesne-ledger-app
+Icon=document-open-recent
+Categories=System;Security;
+Keywords=agent;undo;history;log;
+StartupNotify=true

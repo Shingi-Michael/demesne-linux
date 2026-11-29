@@ -8,6 +8,7 @@ BuildArch:      noarch
 Source0:        demesne
 Source1:        demesne-keep
 Source2:        demesne-theme
+Source3:        demesne-ledger
 
 Requires:       dnf5
 Requires:       util-linux
@@ -35,6 +36,7 @@ Fedora and from Demesne's own repository.
 install -Dm0755 %{SOURCE0} %{buildroot}%{_bindir}/demesne
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-keep
 install -Dm0755 %{SOURCE2} %{buildroot}%{_libexecdir}/demesne-theme
+install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-ledger
 install -d %{buildroot}%{_sysconfdir}/demesne/charters
 install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/charters/
 
@@ -42,6 +44,7 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %{_bindir}/demesne
 %{_libexecdir}/demesne-keep
 %{_libexecdir}/demesne-theme
+%{_libexecdir}/demesne-ledger
 %dir %{_sysconfdir}/demesne
 %dir %{_sysconfdir}/demesne/charters
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
