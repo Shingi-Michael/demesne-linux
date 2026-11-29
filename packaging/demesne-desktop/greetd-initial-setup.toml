@@ -1,5 +1,5 @@
 # greetd config for Demesne's first boot: run COSMIC Initial Setup to create
-# the first user. demesne-greeter-start switches back to the normal greeter
+# the first user. demesne-greeter-select switches back to the normal greeter
 # once a regular user exists.
 [terminal]
 vt = "1"
