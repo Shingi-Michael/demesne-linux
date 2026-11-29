@@ -21,6 +21,10 @@ layout=uki
 initrd_generator=dracut
 uki_generator=ukify
 CONF
+# dracut-config-rescue (pulled in on the desktop) only knows the GRUB/BLS
+# layout and fails with UKIs; Demesne's rollback will come from snapshots.
+mkdir -p /etc/kernel/install.d
+ln -sf /dev/null /etc/kernel/install.d/51-dracut-rescue.install
 mkdir -p /etc/dracut.conf.d
 echo 'hostonly="no"' > /etc/dracut.conf.d/50-demesne-asahi.conf
 
