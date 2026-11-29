@@ -1,6 +1,8 @@
 # Lima VM used to build Demesne on Apple Silicon.
 # Start: limactl start --name=demesne-builder lima/demesne-builder.yaml
-base: template:fedora
+# Image only: skip Lima's default read-only mount of ~, which would
+# otherwise be mounted over (and hide) the writable project mount below.
+base: template:_images/fedora
 vmType: vz
 nestedVirtualization: true   # M3 + macOS 15 or newer; lets `mkosi vm` use KVM
 cpus: 4
