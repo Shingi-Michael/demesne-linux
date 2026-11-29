@@ -1,0 +1,25 @@
+#!/bin/bash
+# Desktop: mount the btrfs subvolumes (repart/10-root.conf) and set up snapper.
+set -euo pipefail
+mkdir -p /.snapshots
+cat > /etc/fstab <<FSTAB
+# / is found by systemd-gpt-auto and mounted from the btrfs default subvolume.
+/dev/gpt-auto-root  /home        btrfs  subvol=/@home       0 0
+/dev/gpt-auto-root  /.snapshots  btrfs  subvol=/@snapshots  0 0
+FSTAB
+
+tmpl=/usr/share/snapper/config-templates/default
+mkdir -p /etc/snapper/configs
+for cfg in root:/ home:/home; do
+    name="${cfg%%:*}"; subvol="${cfg#*:}"
+    sed -e "s|^SUBVOLUME=.*|SUBVOLUME=\"$subvol\"|" \
+        -e 's|^TIMELINE_CREATE=.*|TIMELINE_CREATE="no"|' \
+        -e 's|^NUMBER_LIMIT=.*|NUMBER_LIMIT="20"|' \
+        -e 's|^NUMBER_LIMIT_IMPORTANT=.*|NUMBER_LIMIT_IMPORTANT="10"|' \
+        "$tmpl" > "/etc/snapper/configs/$name"
+done
+# People in wheel (the admin account made at first boot) may snapshot and
+# restore /home without sudo; that's what agent sessions and demesne undo use.
+sed -i -e 's|^ALLOW_GROUPS=.*|ALLOW_GROUPS="wheel"|' -e 's|^SYNC_ACL=.*|SYNC_ACL="yes"|' /etc/snapper/configs/home
+echo 'SNAPPER_CONFIGS="root home"' > /etc/sysconfig/snapper
+systemctl enable snapper-cleanup.timer

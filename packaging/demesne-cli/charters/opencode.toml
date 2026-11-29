@@ -1,0 +1,13 @@
+# Charter for opencode in the Demesne Keep. Add your model provider's API host to hosts.
+[agent]
+title = "opencode"
+command = ["opencode"]
+install = "curl -fsSL https://opencode.ai/install | bash"
+install_hosts = ["opencode.ai", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
+
+[permissions]
+hosts = ["opencode.ai", "models.dev", "api.anthropic.com", "api.openai.com"]
+paths_rw = []
+paths_ro = []
+allow_commands = []
+max_runtime = "8h"

@@ -1,17 +1,27 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        1
-Summary:        The demesne command: update, snapshots, version
+Release:        2
+Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
 Source0:        demesne
+Source1:        demesne-keep
 
 Requires:       dnf5
 Requires:       util-linux
+Requires:       python3 >= 3.11
+Requires:       bubblewrap
+Requires:       curl
 Recommends:     btrfs-progs
+Recommends:     snapper
 
 %description
+The Keep runs AI agent CLIs (Claude Code, Codex, opencode) sandboxed: only
+the project folder is writable, the rest of your home is hidden, sudo can't
+work and only the hosts in the agent's charter are reachable. Every session
+is snapshotted and can be undone.
+
 One command for looking after a Demesne system. "demesne update" takes a
 read-only btrfs snapshot of the system and then upgrades every package, from
 Fedora and from Demesne's own repository.
@@ -22,10 +32,23 @@ Fedora and from Demesne's own repository.
 
 %install
 install -Dm0755 %{SOURCE0} %{buildroot}%{_bindir}/demesne
+install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-keep
+install -d %{buildroot}%{_sysconfdir}/demesne/charters
+install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/charters/
 
 %files
 %{_bindir}/demesne
+%{_libexecdir}/demesne-keep
+%dir %{_sysconfdir}/demesne
+%dir %{_sysconfdir}/demesne/charters
+%config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.1-2
+- demesne agent run: AI agents sandboxed in the Keep (bubblewrap + host
+  allowlist proxy), governed by charters in /etc/demesne/charters
+- demesne update uses snapper pre/post snapshots; demesne undo rolls back
+  updates (snapper rollback) and agent sessions (snapper undochange in /home)
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-1
 - demesne update / snapshots / version

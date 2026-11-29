@@ -1,0 +1,403 @@
+#!/usr/bin/python3
+"""Demesne Keep: run an AI agent CLI in a sandbox governed by its charter.
+
+    demesne agent run <agent> [project-dir] [-- agent args...]
+    demesne agent list
+    demesne charter show|edit|revoke|restore <agent>
+
+The agent runs as you, inside bubblewrap:
+  * the project directory (default: the current one) is writable;
+  * the agent gets its own home (~/.local/share/demesne/agents/<agent>), where
+    its config and the agent program itself live; the rest of your home is hidden;
+  * /usr and /etc are read-only, and no-new-privileges means sudo can't work;
+  * there is no network except an HTTP(S) proxy that only lets through the
+    hosts in the charter.
+Before the agent starts, /home is snapshotted (snapper); afterwards the changed
+files are listed and logged to the journal (DEMESNE_AGENT=, DEMESNE_SESSION=),
+and `demesne undo <session>` puts them back.
+
+Charters are TOML: /etc/demesne/charters/<agent>.toml (shipped defaults),
+overridden key by key by ~/.config/demesne/charters/<agent>.toml.
+"""
+import asyncio
+import datetime
+import os
+import pathlib
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+SYSTEM_CHARTERS = pathlib.Path(os.environ.get("DEMESNE_CHARTER_DIR", "/etc/demesne/charters"))
+HOME = pathlib.Path.home()
+USER_CHARTERS = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "demesne" / "charters"
+AGENTS_HOME = pathlib.Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "demesne" / "agents"
+PROXY_PORT = 3128
+
+
+def die(msg, code=1):
+    print(f"demesne: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ------------------------------------------------------------------ charters
+def merge(base, over):
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_charter(agent):
+    sys_file = SYSTEM_CHARTERS / f"{agent}.toml"
+    user_file = USER_CHARTERS / f"{agent}.toml"
+    if not sys_file.exists() and not user_file.exists():
+        die(f"no charter for '{agent}' (see: demesne agent list)")
+    charter = {}
+    for f in (sys_file, user_file):
+        if f.exists():
+            with open(f, "rb") as fh:
+                charter = merge(charter, tomllib.load(fh))
+    charter.setdefault("agent", {})
+    charter.setdefault("permissions", {})
+    return charter
+
+
+def list_agents():
+    names = set()
+    for d in (SYSTEM_CHARTERS, USER_CHARTERS):
+        if d.is_dir():
+            names |= {p.stem for p in d.glob("*.toml")}
+    return sorted(names)
+
+
+def parse_duration(s):
+    if not s:
+        return None
+    s = str(s).strip()
+    units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    if s[-1] in units:
+        return int(float(s[:-1]) * units[s[-1]])
+    return int(s)
+
+
+# --------------------------------------------------------------- the proxy
+class AllowlistProxy:
+    """HTTP proxy on a unix socket. CONNECT host:port and plain http:// requests
+    are allowed only for hosts in the allowlist (exact names, or *.domain)."""
+
+    def __init__(self, hosts, log):
+        self.hosts = [h.lower() for h in hosts]
+        self.log = log
+
+    def allowed(self, host):
+        host = host.lower().rstrip(".")
+        for h in self.hosts:
+            if h.startswith("*.") and (host == h[2:] or host.endswith(h[1:])):
+                return True
+            if host == h:
+                return True
+        return False
+
+    async def pipe(self, r, w):
+        try:
+            while data := await r.read(65536):
+                w.write(data)
+                await w.drain()
+        except (ConnectionError, asyncio.CancelledError):
+            pass
+        finally:
+            try:
+                w.close()
+            except Exception:
+                pass
+
+    async def handle(self, reader, writer):
+        try:
+            head = await reader.readuntil(b"\r\n\r\n")
+        except Exception:
+            writer.close()
+            return
+        line = head.split(b"\r\n", 1)[0].decode("latin-1")
+        try:
+            method, target, _ = line.split(" ", 2)
+        except ValueError:
+            writer.close()
+            return
+        if method.upper() == "CONNECT":
+            host, _, port = target.rpartition(":")
+            port = int(port or 443)
+            rest = b""
+        else:
+            # absolute-form http://host[:port]/path
+            if not target.startswith("http://"):
+                writer.write(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                writer.close()
+                return
+            hostport = target[7:].split("/", 1)[0]
+            host, _, port = hostport.partition(":")
+            port = int(port or 80)
+            path = "/" + target[7:].split("/", 1)[1] if "/" in target[7:] else "/"
+            rest = head.replace(target.encode(), path.encode(), 1)
+        host = host.strip("[]")
+        if not self.allowed(host):
+            self.log(f"blocked {host}:{port}")
+            writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+                         b"")
+            await writer.drain()
+            writer.close()
+            return
+        try:
+            ur, uw = await asyncio.wait_for(asyncio.open_connection(host, port), 20)
+        except Exception as e:
+            writer.write(f"HTTP/1.1 502 Bad Gateway\r\n\r\n{e}".encode())
+            writer.close()
+            return
+        self.log(f"allowed {host}:{port}")
+        if method.upper() == "CONNECT":
+            writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            await writer.drain()
+        else:
+            uw.write(rest)
+        await asyncio.gather(self.pipe(reader, uw), self.pipe(ur, writer))
+
+    async def serve(self, path):
+        server = await asyncio.start_unix_server(self.handle, path=path)
+        async with server:
+            await server.serve_forever()
+
+
+async def forward(listen_port, sock_path):
+    """Inside the sandbox: 127.0.0.1:<port> -> the proxy's unix socket."""
+    async def handle(reader, writer):
+        try:
+            ur, uw = await asyncio.open_unix_connection(sock_path)
+        except Exception:
+            writer.close()
+            return
+        async def pipe(r, w):
+            try:
+                while data := await r.read(65536):
+                    w.write(data)
+                    await w.drain()
+            except Exception:
+                pass
+            finally:
+                w.close()
+        await asyncio.gather(pipe(reader, uw), pipe(ur, writer))
+    server = await asyncio.start_server(handle, "127.0.0.1", listen_port)
+    async with server:
+        await server.serve_forever()
+
+
+# ------------------------------------------------------------------- journal
+def journal(sid, agent, message, **fields):
+    lines = [f"MESSAGE={message}", f"DEMESNE_AGENT={agent}", f"DEMESNE_SESSION={sid}",
+             "SYSLOG_IDENTIFIER=demesne-keep"]
+    lines += [f"{k.upper()}={v}" for k, v in fields.items()]
+    try:
+        subprocess.run(["logger", "--journald"], input="\n".join(lines) + "\n", text=True, check=False)
+    except FileNotFoundError:
+        pass
+
+
+# ------------------------------------------------------------------- sandbox
+def bwrap_args(charter, agent_home, project, sock_dir):
+    perms = charter["permissions"]
+    a = ["bwrap", "--die-with-parent", "--unshare-all",
+         "--ro-bind", "/usr", "/usr",
+         "--symlink", "usr/bin", "/bin", "--symlink", "usr/sbin", "/sbin",
+         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+         "--ro-bind", "/etc", "/etc",
+         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run",
+         "--tmpfs", "/home", "--tmpfs", "/var", "--dir", "/var/tmp",
+         "--bind", str(agent_home), str(agent_home),
+         "--bind", str(project), str(project),
+         "--ro-bind", str(sock_dir), "/run/demesne-keep",
+         "--setenv", "HOME", str(agent_home),
+         "--setenv", "USER", os.environ.get("USER", ""),
+         "--setenv", "PATH", f"{agent_home}/.local/bin:{agent_home}/bin:/usr/local/bin:/usr/bin",
+         "--setenv", "HTTPS_PROXY", f"http://127.0.0.1:{PROXY_PORT}",
+         "--setenv", "HTTP_PROXY", f"http://127.0.0.1:{PROXY_PORT}",
+         "--setenv", "https_proxy", f"http://127.0.0.1:{PROXY_PORT}",
+         "--setenv", "http_proxy", f"http://127.0.0.1:{PROXY_PORT}",
+         "--setenv", "NO_PROXY", "localhost,127.0.0.1",
+         "--setenv", "DEMESNE_KEEP", "1",
+         "--setenv", "REAL_HOME", str(HOME),
+         "--chdir", str(project)]
+    for p in perms.get("paths_ro", []):
+        p = os.path.expanduser(p)
+        if os.path.exists(p):
+            a += ["--ro-bind", p, p]
+    for p in perms.get("paths_rw", []):
+        p = os.path.expanduser(p)
+        if os.path.exists(p):
+            a += ["--bind", p, p]
+    if os.environ.get("TERM"):
+        a += ["--setenv", "TERM", os.environ["TERM"]]
+    return a
+
+
+def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
+    agent_home = AGENTS_HOME / agent
+    agent_home.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="demesne-keep-") as sock_dir:
+        sock = os.path.join(sock_dir, "proxy.sock")
+        log = lambda m: journal(sid, agent, f"network {m}", DEMESNE_EVENT="network")
+        proxy = AllowlistProxy(hosts, log)
+        ready = os.pipe()
+        pid = os.fork()
+        if pid == 0:  # proxy process
+            os.close(ready[0])
+            loop = asyncio.new_event_loop()
+            async def main():
+                t = asyncio.ensure_future(proxy.serve(sock))
+                while not os.path.exists(sock):
+                    await asyncio.sleep(0.02)
+                os.write(ready[1], b"1")
+                await t
+            try:
+                loop.run_until_complete(main())
+            finally:
+                os._exit(0)
+        os.close(ready[1])
+        os.read(ready[0], 1)
+        me = os.path.realpath(__file__)
+        inner = (f'python3 {me} __forward {PROXY_PORT} /run/demesne-keep/proxy.sock & '
+                 f'for i in $(seq 100); do (exec 3<>/dev/tcp/127.0.0.1/{PROXY_PORT}) 2>/dev/null && break; sleep 0.05; done; '
+                 '"$@"; rc=$?; kill %1 2>/dev/null; exit $rc')
+        args = bwrap_args(charter, agent_home, project, sock_dir) + ["--", "bash", "-c", inner, "keep"] + command
+        if timeout:
+            args = ["timeout", "--foreground", str(timeout)] + args
+        try:
+            rc = subprocess.call(args)
+        finally:
+            os.kill(pid, signal.SIGTERM)
+            os.waitpid(pid, 0)
+        return rc
+
+
+# ----------------------------------------------------------------- commands
+def cmd_run(agent, project, extra):
+    charter = load_charter(agent)
+    if charter.get("revoked"):
+        die(f"the charter for '{agent}' is revoked (demesne charter restore {agent})")
+    a, perms = charter["agent"], charter["permissions"]
+    project = pathlib.Path(project or os.getcwd()).resolve()
+    if not project.is_dir():
+        die(f"{project} is not a directory")
+    if project in (HOME, pathlib.Path("/")) or HOME.is_relative_to(project):
+        die("give the agent a project folder, not your whole home")
+    sid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+    agent_home = AGENTS_HOME / agent
+    agent_home.mkdir(parents=True, exist_ok=True)
+
+    command = list(a.get("command", [agent])) + list(extra)
+    exe = command[0]
+    if not any((agent_home / d / exe).exists() for d in (".local/bin", "bin")) and not shutil.which(exe, path="/usr/bin:/usr/local/bin"):
+        install = a.get("install")
+        if not install:
+            die(f"'{exe}' is not installed and the charter has no install command")
+        print(f"{a.get('title', agent)} isn't installed yet. Install it now from the internet?")
+        print(f"  {install}")
+        if input("[y/N] ").strip().lower() not in ("y", "yes"):
+            die("not installed", 2)
+        hosts = list(perms.get("hosts", [])) + list(a.get("install_hosts", []))
+        rc = run_in_keep(charter, agent, agent_home, ["bash", "-c", install], sid + "-install", hosts)
+        if rc != 0:
+            die(f"install failed ({rc})")
+
+    print(f"Keep: {agent} session {sid} in {project}")
+    def demesne(*args):
+        try:
+            return subprocess.run(["demesne", *args], capture_output=True, text=True).stdout
+        except FileNotFoundError:
+            return ""
+    demesne("session", "begin", sid, agent)
+    journal(sid, agent, f"agent {agent} session {sid} started in {project}",
+            DEMESNE_EVENT="start", DEMESNE_PROJECT=str(project))
+    rc = run_in_keep(charter, agent, project, command, sid, perms.get("hosts", []),
+                     parse_duration(perms.get("max_runtime")))
+    changed = demesne("session", "end", sid, agent).strip()
+    files = [l for l in changed.splitlines() if l.strip()]
+    journal(sid, agent, f"agent {agent} session {sid} ended ({rc}), {len(files)} files changed",
+            DEMESNE_EVENT="stop", DEMESNE_EXIT=rc, DEMESNE_CHANGED_FILES=" ".join(
+                l.split(None, 1)[-1] for l in files)[:8000])
+    print(f"Keep: session {sid} ended; {len(files)} files changed.")
+    for l in files[:20]:
+        print("  " + l)
+    if files:
+        print(f"Undo with: demesne undo {sid}")
+    return rc
+
+
+def cmd_charter(action, agent):
+    user_file = USER_CHARTERS / f"{agent}.toml"
+    if action == "show":
+        charter = load_charter(agent)
+        src = [str(f) for f in (SYSTEM_CHARTERS / f"{agent}.toml", user_file) if f.exists()]
+        print(f"# effective charter for {agent} (from {', '.join(src)})")
+        a, p = charter["agent"], charter["permissions"]
+        if charter.get("revoked"):
+            print("revoked = true")
+        print(f"command      = {a.get('command')}")
+        print(f"hosts        = {p.get('hosts', [])}")
+        print(f"paths_rw     = {p.get('paths_rw', [])}  (plus the project folder)")
+        print(f"paths_ro     = {p.get('paths_ro', [])}")
+        print(f"allow_commands = {p.get('allow_commands', [])}")
+        print(f"max_runtime  = {p.get('max_runtime', 'none')}")
+    elif action == "edit":
+        load_charter(agent)
+        user_file.parent.mkdir(parents=True, exist_ok=True)
+        if not user_file.exists():
+            sys_file = SYSTEM_CHARTERS / f"{agent}.toml"
+            user_file.write_text(f"# Your changes to {sys_file}; keys here override it.\n\n"
+                                 + (sys_file.read_text() if sys_file.exists() else ""))
+        os.execvp(os.environ.get("EDITOR", "vi"), [os.environ.get("EDITOR", "vi"), str(user_file)])
+    elif action == "revoke":
+        load_charter(agent)
+        user_file.parent.mkdir(parents=True, exist_ok=True)
+        text = user_file.read_text() if user_file.exists() else ""
+        if "revoked" not in text:
+            user_file.write_text("revoked = true\n" + text)
+        print(f"{agent} may no longer run in the Keep (undo: demesne charter restore {agent}).")
+    elif action == "restore":
+        if user_file.exists():
+            lines = [l for l in user_file.read_text().splitlines() if not l.startswith("revoked")]
+            user_file.write_text("\n".join(lines) + "\n")
+        print(f"{agent} may run again.")
+    else:
+        die("usage: demesne charter show|edit|revoke|restore <agent>")
+
+
+def main(argv):
+    if len(argv) == 3 and argv[0] == "__forward":
+        asyncio.run(forward(int(argv[1]), argv[2]))
+        return
+    if len(argv) >= 2 and argv[0] == "agent" and argv[1] == "run":
+        rest = argv[2:]
+        if not rest:
+            die("usage: demesne agent run <agent> [project-dir] [-- args]")
+        extra = []
+        if "--" in rest:
+            i = rest.index("--")
+            rest, extra = rest[:i], rest[i + 1:]
+        sys.exit(cmd_run(rest[0], rest[1] if len(rest) > 1 else None, extra))
+    if len(argv) >= 2 and argv[0] == "agent" and argv[1] == "list":
+        for name in list_agents():
+            c = load_charter(name)
+            flag = " (revoked)" if c.get("revoked") else ""
+            print(f"{name:10} {c['agent'].get('title', '')}{flag}")
+        return
+    if len(argv) == 3 and argv[0] == "charter":
+        return cmd_charter(argv[1], argv[2])
+    print(__doc__.strip().split("\n\n")[1])
+    sys.exit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
