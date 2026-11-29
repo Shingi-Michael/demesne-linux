@@ -48,7 +48,8 @@ def sessions(es):
         if not sid or sid.endswith("-install"):
             continue
         s = by.setdefault(sid, {"session": sid, "agent": e.get("DEMESNE_AGENT"), "start": None, "end": None,
-                                "project": None, "exit": None, "files": [], "allowed": {}, "blocked": {}})
+                                "project": None, "exit": None, "files": [], "allowed": {}, "blocked": {},
+                                "tools": []})
         ts = int(e.get("__REALTIME_TIMESTAMP", 0)) // 1_000_000
         ev = e.get("DEMESNE_EVENT")
         if ev == "start":
@@ -64,6 +65,9 @@ def sessions(es):
                 bucket = s["allowed"] if parts[1] == "allowed" else s["blocked"]
                 host = parts[2].rsplit(":", 1)[0]
                 bucket[host] = bucket.get(host, 0) + 1
+        elif ev == "steward":
+            s["tools"].append({"tool": e.get("DEMESNE_TOOL"), "allowed": e.get("DEMESNE_ALLOWED") == "yes",
+                               "time": ts})
         if s["start"] is None:
             s["start"] = ts
     return sorted(by.values(), key=lambda s: s["start"] or 0, reverse=True)
@@ -110,6 +114,10 @@ def main():
                 print(f"\n{label}:")
                 for h, n in sorted(d.items()):
                     print(f"  {h} ({n})")
+        if s["tools"]:
+            print("\nSteward tools:")
+            for t in s["tools"]:
+                print(f"  {t['tool']} ({'done' if t['allowed'] else 'refused by charter'})")
         print(f"\nUndo: demesne undo {s['session']}")
         return
     for s in ss:

@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""Demesne Steward MCP server (stdio).
+
+Runs inside the Keep, started by the agent. Each tool call is forwarded to the
+Steward on the host (a unix socket the Keep provides), which checks the agent's
+charter (`steward_tools`), records the call in the Ledger and does the work.
+Outside the Keep there's no Steward, and every call fails safely.
+"""
+import json
+import os
+import socket
+import sys
+
+SOCK = os.environ.get("DEMESNE_STEWARD_SOCK", "/run/demesne-keep/steward.sock")
+PROTOCOL = "2025-06-18"
+
+TOOLS = [
+    {"name": "system_status", "description": "Demesne version, uptime, load, memory, disk and battery.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_snapshots", "description": "Updates and agent sessions that can be undone.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "recent_logs", "description": "Recent warnings and errors from the system journal.",
+     "inputSchema": {"type": "object", "properties": {"lines": {"type": "integer", "minimum": 1, "maximum": 300}}}},
+    {"name": "flatpak_list", "description": "Installed Flatpak apps.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "flatpak_search", "description": "Search Flathub for an app.",
+     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+    {"name": "flatpak_install", "description": "Install a Flatpak app from Flathub for this user (e.g. org.mozilla.firefox).",
+     "inputSchema": {"type": "object", "properties": {"app_id": {"type": "string"}}, "required": ["app_id"]}},
+    {"name": "flatpak_remove", "description": "Remove a Flatpak app for this user.",
+     "inputSchema": {"type": "object", "properties": {"app_id": {"type": "string"}}, "required": ["app_id"]}},
+    {"name": "get_setting", "description": "Read a desktop setting: theme, dark_mode, wallpaper or night_light.",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string",
+                     "enum": ["theme", "dark_mode", "wallpaper", "night_light"]}}, "required": ["name"]}},
+    {"name": "set_setting", "description": "Change a desktop setting: theme (heraldic-dark|heraldic-light), "
+                                           "dark_mode (true|false), wallpaper (a path) or night_light (true|false).",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string",
+                     "enum": ["theme", "dark_mode", "wallpaper", "night_light"]}, "value": {"type": "string"}},
+                     "required": ["name", "value"]}},
+]
+
+
+def call_steward(tool, args):
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(SOCK)
+        s.sendall(json.dumps({"tool": tool, "args": args}).encode() + b"\n")
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+        s.close()
+        return json.loads(data or b'{"ok": false, "text": "no answer from the Steward"}')
+    except OSError as e:
+        return {"ok": False, "text": f"The Demesne Steward isn't reachable ({e}). It only works inside the Keep."}
+
+
+def reply(id_, result=None, error=None):
+    msg = {"jsonrpc": "2.0", "id": id_}
+    if error:
+        msg["error"] = error
+    else:
+        msg["result"] = result
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+
+def main():
+    for line in sys.stdin:
+        try:
+            req = json.loads(line)
+        except ValueError:
+            continue
+        method, id_ = req.get("method"), req.get("id")
+        if id_ is None:  # notification
+            continue
+        if method == "initialize":
+            reply(id_, {"protocolVersion": req.get("params", {}).get("protocolVersion", PROTOCOL),
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "demesne-steward", "version": "0.2"},
+                        "instructions": "Tools to look after this Demesne computer. Each call is checked "
+                                        "against your charter and recorded in the owner's Ledger."})
+        elif method == "ping":
+            reply(id_, {})
+        elif method == "tools/list":
+            reply(id_, {"tools": TOOLS})
+        elif method == "tools/call":
+            p = req.get("params", {})
+            r = call_steward(p.get("name"), p.get("arguments") or {})
+            reply(id_, {"content": [{"type": "text", "text": r.get("text", "")}], "isError": not r.get("ok")})
+        else:
+            reply(id_, error={"code": -32601, "message": f"unknown method {method}"})
+
+
+if __name__ == "__main__":
+    main()

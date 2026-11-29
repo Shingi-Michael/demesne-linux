@@ -94,6 +94,11 @@ class Ledger(Adw.ApplicationWindow):
             r = Adw.ActionRow(title=h, subtitle=f"blocked by the charter ({n} tries)")
             r.add_prefix(Gtk.Image(icon_name="action-unavailable-symbolic", css_classes=["demesne-blocked"]))
             row.add_row(r)
+        for t in s.get("tools", []):
+            r = Adw.ActionRow(title=f"Steward: {t['tool']}", subtitle="done" if t["allowed"] else "refused by the charter")
+            r.add_prefix(Gtk.Image(icon_name="applications-system-symbolic",
+                                   css_classes=["demesne-allowed" if t["allowed"] else "demesne-blocked"]))
+            row.add_row(r)
         r = Adw.ActionRow(title="Session", subtitle=s["session"])
         row.add_row(r)
         return row
