@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs inside the image after packages are installed.
+set -euo pipefail
+
+if [[ " ${PROFILES:-} " == *" desktop "* ]]; then
+    # Test-only desktop account (graphical greeters don't offer root).
+    # Replace with a first-boot setup flow before any public build.
+    if ! id demesne &>/dev/null; then
+        useradd --create-home --groups wheel --comment "Demesne Tester" demesne
+    fi
+    echo "demesne:demesne" | chpasswd
+fi

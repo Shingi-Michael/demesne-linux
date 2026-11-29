@@ -30,7 +30,18 @@ limactl shell demesne-builder bash -c 'cd /var/tmp/demesne && sudo timeout 600 e
 
 The builder needs `expect` for the smoke test; it is installed by the Lima provisioning script.
 
-Test login: `root` / `demesne` (development builds only).
+Test logins (development builds only): `root` / `demesne` on the console;
+the desktop image also has `demesne` / `demesne` ("Demesne Tester", in `wheel`) for the COSMIC login screen.
+
+## Run the desktop in a window on the Mac
+
+```sh
+brew install qemu
+scripts/run-desktop-mac.sh          # add --fresh to discard changes made inside the VM
+```
+
+This boots `mkosi.output/demesne-desktop_0.1.0.raw` with HVF acceleration through a copy-on-write
+overlay, so the built image is never modified. Serial console log: `mkosi.output/desktop-serial.log`.
 
 ## Layout
 
@@ -41,4 +52,5 @@ Test login: `root` / `demesne` (development builds only).
 | `mkosi.profiles/desktop/` | Optional desktop profile |
 | `mkosi.extra/` | Files copied into the image (branding) |
 | `lima/demesne-builder.yaml` | Build VM for macOS |
+| `mkosi.postinst.chroot` | Post-install step (desktop test user) |
 | `scripts/` | Build and boot helpers |
