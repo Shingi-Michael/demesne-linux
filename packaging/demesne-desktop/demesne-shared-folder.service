@@ -1,0 +1,17 @@
+[Unit]
+Description=Demesne: show the Mac's shared folder in ~/Shared
+Documentation=https://github.com/Shingi-Michael/demesne-linux
+ConditionVirtualization=vm
+After=local-fs.target systemd-user-sessions.service
+Before=display-manager.service
+
+[Service]
+Type=exec
+ExecCondition=/usr/libexec/demesne-shared-folder-check
+ExecStart=/usr/libexec/demesne-shared-folder
+ExecStopPost=-/usr/bin/umount /mnt/macos
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

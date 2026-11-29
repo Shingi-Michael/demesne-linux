@@ -1,0 +1,30 @@
+#!/usr/bin/expect -f
+# Run a shell command as root on a test VM's serial console (dev profile:
+# root autologin). Usage: vm-run.exp <port> <command> [timeout]
+# Prints the command's output between markers; exits with its status.
+set port [lindex $argv 0]
+set cmd [lindex $argv 1]
+set timeout [expr {[llength $argv] > 2 ? [lindex $argv 2] : 120}]
+log_user 0
+spawn nc 127.0.0.1 $port
+send "\r"
+expect {
+  -re {login: $} { send "root\r"; exp_continue }
+  -re {Password: $} { send "demesne\r"; exp_continue }
+  -re {# $} {}
+  timeout { puts "vm-run: no shell on port $port"; exit 99 }
+}
+send "stty -echo cols 250; export SYSTEMD_COLORS=0 SYSTEMD_PAGER= PAGER=cat TERM=dumb\r"
+expect -re {# $}
+# Markers are printed with octal escapes so the echoed command line can't match them.
+send "printf '\\100S\\100\\n'; ( $cmd ) 2>&1; printf '\\100E\\100%s\\n' \$?\r"
+set rc 98
+expect {
+  -re {@S@\r*\n(.*)@E@([0-9]+)} {
+    puts -nonewline [string map {"\r" ""} $expect_out(1,string)]
+    set rc $expect_out(2,string)
+  }
+  timeout { puts "vm-run: command timed out" }
+}
+send "exit\r"
+exit $rc

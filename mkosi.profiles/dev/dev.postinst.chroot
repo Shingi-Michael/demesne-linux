@@ -1,0 +1,6 @@
+#!/bin/bash
+# Test-only: a regular user (tester / demesne), so the desktop skips first-boot
+# setup and tests can exercise per-user features (~/Shared, agent sessions).
+set -euo pipefail
+id tester &>/dev/null || useradd --create-home --uid 1000 --groups wheel --comment "Demesne Tester" tester
+echo "tester:demesne" | chpasswd

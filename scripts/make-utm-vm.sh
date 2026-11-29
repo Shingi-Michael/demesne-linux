@@ -18,6 +18,7 @@ IMAGE="${1:-$OUT/demesne-desktop_0.1.0.raw}"
 NAME="${UTM_NAME:-Demesne}"
 BUNDLE="$OUT/$NAME.utm"
 CPUS="${CPUS:-4}"
+# SERIAL_PORT=4555 adds a serial console on that local TCP port (for automated tests).
 MEM_MIB="${MEM_MIB:-4096}"
 QEMU_IMG=/Applications/UTM.app/Contents/Frameworks/qemu-img.framework/Versions/A/qemu-img
 command -v qemu-img >/dev/null && QEMU_IMG="$(command -v qemu-img)"
@@ -30,8 +31,12 @@ if command -v utmctl >/dev/null && utmctl status "$NAME" 2>/dev/null | grep -qv 
     exit 1
 fi
 
+# Keep the shared folder's contents if the VM is being recreated.
+if [[ -d "$BUNDLE/Shared" ]]; then mv "$BUNDLE/Shared" "$OUT/.$NAME-Shared.keep"; fi
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Data"
+if [[ -d "$OUT/.$NAME-Shared.keep" ]]; then mv "$OUT/.$NAME-Shared.keep" "$BUNDLE/Shared"; else mkdir -p "$BUNDLE/Shared"; fi
+ln -sfn "$BUNDLE/Shared" "$HOME/${NAME}Shared"
 echo "Copying image into $BUNDLE (sparse qcow2)..."
 "$QEMU_IMG" convert -p -O qcow2 -f raw "$IMAGE" "$BUNDLE/Data/demesne.qcow2"
 "$QEMU_IMG" resize -q "$BUNDLE/Data/demesne.qcow2" 32G
@@ -77,7 +82,16 @@ cat > "$BUNDLE/config.plist" <<PLIST
 		<key>TSO</key><false/>
 		<key>RTCLocalTime</key><false/>
 		<key>PS2Controller</key><false/>
-		<key>AdditionalArguments</key><array/>
+		<key>AdditionalArguments</key>
+		<array>
+			<!-- Shared folder: mkosi.output/$NAME.utm/Shared on the Mac (also linked as
+			     ~/DemesneShared) appears as ~/Shared in Demesne (demesne-shared-folder.service).
+			     Kept inside the bundle because UTM's sandbox can reach it there. -->
+			<string>-fsdev</string>
+			<string>local,id=demesneshare,path=$BUNDLE/Shared,security_model=mapped-xattr</string>
+			<string>-device</string>
+			<string>virtio-9p-pci,fsdev=demesneshare,mount_tag=share</string>
+		</array>
 	</dict>
 	<key>Input</key>
 	<dict>
@@ -122,10 +136,23 @@ cat > "$BUNDLE/config.plist" <<PLIST
 			<key>PortForward</key><array/>
 		</dict>
 	</array>
-	<key>Serial</key><array/>
+	<key>Serial</key>
+$(if [[ -n "${SERIAL_PORT:-}" ]]; then cat <<SERIAL
+	<array>
+		<!-- Test VMs only: serial console on 127.0.0.1:$SERIAL_PORT (SERIAL_PORT=...). -->
+		<dict>
+			<key>Mode</key><string>TcpServer</string>
+			<key>Target</key><string>Auto</string>
+			<key>TcpPort</key><integer>$SERIAL_PORT</integer>
+			<key>WaitForConnection</key><false/>
+			<key>RemoteConnectionAllowed</key><false/>
+		</dict>
+	</array>
+SERIAL
+else echo "	<array/>"; fi)
 	<key>Sound</key><array/>
 </dict>
 </plist>
 PLIST
 plutil -lint "$BUNDLE/config.plist" >/dev/null
-echo "Created $BUNDLE"
+echo "Created $BUNDLE (shared folder: ~/${NAME}Shared <-> ~/Shared in Demesne)"
