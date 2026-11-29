@@ -2,14 +2,16 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.2
-Release:        1
+Release:        3
 Summary:        Demesne themes: Heraldic Dark and Heraldic Light
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
+BuildRequires:  systemd-rpm-macros
 
 Source0:        plymouth.script.in
 Source1:        demesne-apply-cosmic-theme
+Source2:        demesne-greeter-wallpaper.tmpfiles
 
 Requires:       plymouth-plugin-script
 Requires(post): plymouth-scripts
@@ -70,11 +72,12 @@ mk_ply demesne-heraldic-dark  "0.086, 0.094, 0.110" "0.95, 0.92, 0.87" bar.png
 mk_ply demesne-heraldic-light "0.949, 0.922, 0.867" "0.09, 0.09, 0.11" bar-vert.png
 
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
+install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %post
 plymouth-set-default-theme demesne-heraldic-dark || :
 
-%triggerin -- cosmic-settings
+%triggerin -- cosmic-settings cosmic-bg
 %{_libexecdir}/demesne-apply-cosmic-theme || :
 
 %files
@@ -87,7 +90,14 @@ plymouth-set-default-theme demesne-heraldic-dark || :
 %{_datadir}/plymouth/themes/demesne-heraldic-dark
 %{_datadir}/plymouth/themes/demesne-heraldic-light
 %{_libexecdir}/demesne-apply-cosmic-theme
+%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.2-3
+- Don't write through hard-linked COSMIC defaults (all keys became Gules)
+
+* Sun Nov 29 2026 Demesne Developers - 0.2-2
+- Greeter and desktop default wallpaper: Heraldic PNGs (the greeter can't read .jxl)
+
 * Sun Nov 29 2026 Demesne Developers - 0.2-1
 - Heraldic Dark and Heraldic Light themes, wallpapers and boot splashes

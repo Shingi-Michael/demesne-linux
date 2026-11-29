@@ -59,7 +59,9 @@ def srgba(hexstr):
 def write(component, version, key, value):
     d = COSMIC / component / version
     d.mkdir(parents=True, exist_ok=True)
-    (d / key).write_text(value)
+    f = d / key
+    f.unlink(missing_ok=True)   # never write through a hard link
+    f.write_text(value)
 
 
 def apply_cosmic(tdir, theme):
@@ -76,7 +78,7 @@ def apply_cosmic(tdir, theme):
     write(builder, "v2", "neutral_tint", srgb(c["muted"]))
     write("com.system76.CosmicTheme.Mode", "v1", "is_dark", "true" if dark else "false")
     write("com.system76.CosmicTheme.Mode", "v1", "auto_switch", "false")
-    wp = tdir / theme.get("wallpaper", {}).get("file", "wallpaper.jxl")
+    wp = tdir / theme.get("wallpaper", {}).get("file", "wallpaper.png")
     if wp.exists():
         entry = (f'(\n    output: "all",\n    source: Path("{wp}"),\n    filter_by_theme: false,\n'
                  f'    rotation_frequency: 3600,\n    transition_duration: 300,\n    filter_method: Lanczos,\n'

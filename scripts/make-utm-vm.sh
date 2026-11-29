@@ -15,7 +15,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/mkosi.output"
 IMAGE="${1:-$OUT/demesne-desktop}"
-NAME="${UTM_NAME:-Demesne}"
+NAME="${UTM_NAME:-Demesne}"          # bundle and shared-folder name (no spaces)
+TITLE="${UTM_TITLE:-$NAME}"          # name shown in UTM
 BUNDLE="$OUT/$NAME.utm"
 CPUS="${CPUS:-4}"
 # SERIAL_PORT=4555 adds a serial console on that local TCP port (for automated tests).
@@ -26,7 +27,7 @@ command -v qemu-img >/dev/null && QEMU_IMG="$(command -v qemu-img)"
 [[ -f "$IMAGE" ]] || { echo "No image at $IMAGE" >&2; exit 1; }
 [[ -d /Applications/UTM.app ]] || { echo "Install UTM first: brew install --cask utm" >&2; exit 1; }
 
-if command -v utmctl >/dev/null && utmctl status "$NAME" 2>/dev/null | grep -qv stopped; then
+if command -v utmctl >/dev/null && utmctl status "$TITLE" 2>/dev/null | grep -qx started; then
     echo "$NAME is running in UTM; stop it first (utmctl stop $NAME)." >&2
     exit 1
 fi
@@ -38,7 +39,11 @@ mkdir -p "$BUNDLE/Data"
 if [[ -d "$OUT/.$NAME-Shared.keep" ]]; then mv "$OUT/.$NAME-Shared.keep" "$BUNDLE/Shared"; else mkdir -p "$BUNDLE/Shared"; fi
 ln -sfn "$BUNDLE/Shared" "$HOME/${NAME}Shared"
 echo "Copying image into $BUNDLE (sparse qcow2)..."
-"$QEMU_IMG" convert -p -O qcow2 -f raw "$IMAGE" "$BUNDLE/Data/demesne.qcow2"
+if [[ "$IMAGE" == *.qcow2 ]]; then
+    cp -c "$IMAGE" "$BUNDLE/Data/demesne.qcow2" 2>/dev/null || cp "$IMAGE" "$BUNDLE/Data/demesne.qcow2"   # APFS clone: no extra space
+else
+    "$QEMU_IMG" convert -p -O qcow2 -f raw "$IMAGE" "$BUNDLE/Data/demesne.qcow2"
+fi
 "$QEMU_IMG" resize -q "$BUNDLE/Data/demesne.qcow2" 32G
 
 uuid() { uuidgen | tr '[:lower:]' '[:upper:]'; }
@@ -53,7 +58,7 @@ cat > "$BUNDLE/config.plist" <<PLIST
 	<key>ConfigurationVersion</key><integer>4</integer>
 	<key>Information</key>
 	<dict>
-		<key>Name</key><string>$NAME</string>
+		<key>Name</key><string>$TITLE</string>
 		<key>UUID</key><string>$(uuid)</string>
 		<key>Icon</key><string>linux</string>
 		<key>IconCustom</key><false/>
