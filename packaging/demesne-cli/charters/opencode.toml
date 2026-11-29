@@ -11,3 +11,6 @@ paths_rw = []
 paths_ro = []
 allow_commands = []
 max_runtime = "8h"
+# Demesne Steward tools this agent may call (MCP server "demesne-steward").
+# Read-only by default; add flatpak_install, flatpak_remove or set_setting to let it change things.
+steward_tools = ["system_status", "list_snapshots", "recent_logs", "flatpak_list", "flatpak_search", "get_setting"]

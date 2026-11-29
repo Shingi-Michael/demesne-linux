@@ -6,6 +6,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 sudo install -Dm755 "$ROOT/packaging/demesne-cli/demesne-keep" /usr/libexec/demesne-keep
+sudo install -Dm755 "$ROOT/packaging/demesne-cli/demesne-steward-mcp" /usr/libexec/demesne-steward-mcp
 sudo install -d /etc/demesne/charters
 sudo tee /etc/demesne/charters/probe.toml >/dev/null <<'TOML'
 [agent]
@@ -14,6 +15,7 @@ command = ["/usr/local/bin/keep-probe"]
 [permissions]
 hosts = ["example.com"]
 max_runtime = "5m"
+steward_tools = ["system_status"]
 TOML
 sudo tee /usr/local/bin/keep-probe >/dev/null <<'PROBE'
 #!/usr/bin/env bash
@@ -26,6 +28,9 @@ r write_usr "touch /usr/keep-probe-test"
 r allowed_host "curl -sS --max-time 20 -o /dev/null https://example.com/"
 r blocked_host "curl -sS --max-time 20 -o /dev/null https://www.wikipedia.org/"
 r direct_net "curl -sS --max-time 10 --noproxy '*' -o /dev/null https://example.com/"
+mcp() { printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":{}}}" | /usr/libexec/demesne-steward-mcp | tail -1; }
+r steward_allowed 'mcp system_status | grep -q "\"isError\": false"'
+r steward_refused 'mcp flatpak_install | grep -q "doesn.t allow"'
 PROBE
 sudo chmod 755 /usr/local/bin/keep-probe
 mkdir -p ~/.ssh ~/keep-project
@@ -42,6 +47,8 @@ expect write_usr no "agent can't write /usr"
 expect allowed_host yes "agent reaches an allowed host"
 expect blocked_host no "agent can't reach other hosts"
 expect direct_net no "agent has no direct network"
+expect steward_allowed yes "Steward runs a tool the charter allows"
+expect steward_refused yes "Steward refuses a tool the charter doesn't list"
 grep -q changed ~/keep-project/notes.txt && echo "PASS project file changed" || { echo "FAIL project file changed"; fails=$((fails+1)); }
 echo "RESULT failures=$fails"
 exit $(( fails > 0 ))

@@ -23,6 +23,7 @@ overridden key by key by ~/.config/demesne/charters/<agent>.toml.
 """
 import asyncio
 import datetime
+import json
 import os
 import pathlib
 import secrets
@@ -214,6 +215,177 @@ async def forward(listen_port, sock_path):
         await server.serve_forever()
 
 
+# ------------------------------------------------------------------- steward
+READ_ONLY_TOOLS = ["system_status", "list_snapshots", "recent_logs", "flatpak_list", "flatpak_search", "get_setting"]
+
+
+def sh(*cmd, timeout=120):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode == 0, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+
+
+class Steward:
+    """Host side of the Steward MCP tools: charter check, Ledger entry, action."""
+
+    def __init__(self, charter, agent, sid):
+        self.allowed = set(charter["permissions"].get("steward_tools", READ_ONLY_TOOLS))
+        self.agent, self.sid = agent, sid
+
+    def handle(self, tool, args):
+        if tool not in self.allowed:
+            journal(self.sid, self.agent, f"steward {tool} refused by charter",
+                    DEMESNE_EVENT="steward", DEMESNE_TOOL=tool, DEMESNE_ALLOWED="no")
+            return {"ok": False, "text": f"The charter for {self.agent} doesn't allow '{tool}'. "
+                                         f"The owner can add it to steward_tools (demesne charter edit {self.agent})."}
+        ok, text = getattr(self, "t_" + tool, lambda a: (False, "unknown tool"))(args)
+        journal(self.sid, self.agent, f"steward {tool} {'done' if ok else 'failed'}",
+                DEMESNE_EVENT="steward", DEMESNE_TOOL=tool, DEMESNE_ALLOWED="yes",
+                DEMESNE_ARGS=json.dumps(args)[:500])
+        return {"ok": ok, "text": text[:20000]}
+
+    def t_system_status(self, a):
+        parts = []
+        for label, cmd in (("Release", ["sh", "-c", ". /etc/os-release; echo $PRETTY_NAME"]),
+                           ("Uptime", ["uptime", "-p"]), ("Load", ["cat", "/proc/loadavg"]),
+                           ("Memory", ["free", "-h"]), ("Disk", ["df", "-h", "/", "/home"]),
+                           ("Battery", ["sh", "-c", "cat /sys/class/power_supply/BAT*/capacity 2>/dev/null || echo n/a"])):
+            parts.append(f"{label}:\n{sh(*cmd)[1]}")
+        return True, "\n\n".join(parts)
+
+    def t_list_snapshots(self, a):
+        return sh("demesne", "undo", "--list")
+
+    def t_recent_logs(self, a):
+        n = str(max(1, min(int(a.get("lines", 80)), 300)))
+        return sh("journalctl", "-b", "-p", "warning", "-n", n, "--no-pager", "-o", "short-iso")
+
+    def t_flatpak_list(self, a):
+        return sh("flatpak", "list", "--app", "--columns=application,name,version")
+
+    def t_flatpak_search(self, a):
+        return sh("flatpak", "search", "--columns=application,name,description", str(a.get("query", ""))[:80])
+
+    def _app_id(self, a):
+        app = str(a.get("app_id", ""))
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,120}", app) or app.count(".") < 2:
+            raise ValueError(f"'{app}' isn't a Flatpak app id")
+        return app
+
+    def t_flatpak_install(self, a):
+        try:
+            app = self._app_id(a)
+        except ValueError as e:
+            return False, str(e)
+        sh("flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
+           "https://dl.flathub.org/repo/flathub.flatpakrepo")
+        return sh("flatpak", "install", "--user", "--noninteractive", "-y", "flathub", app, timeout=1800)
+
+    def t_flatpak_remove(self, a):
+        try:
+            app = self._app_id(a)
+        except ValueError as e:
+            return False, str(e)
+        return sh("flatpak", "uninstall", "--user", "--noninteractive", "-y", app, timeout=600)
+
+    def t_get_setting(self, a):
+        name = a.get("name")
+        cosmic = HOME / ".config/cosmic"
+        if name == "theme":
+            return sh("demesne", "theme", "current")
+        if name == "dark_mode":
+            f = cosmic / "com.system76.CosmicTheme.Mode/v1/is_dark"
+            return True, f.read_text().strip() if f.exists() else "true"
+        if name == "wallpaper":
+            f = cosmic / "com.system76.CosmicBackground/v1/all"
+            return True, f.read_text() if f.exists() else "default"
+        if name == "night_light":
+            return False, "Night light isn't available through the Steward yet."
+        return False, f"unknown setting {name}"
+
+    def t_set_setting(self, a):
+        name, value = a.get("name"), str(a.get("value", ""))
+        if name == "theme":
+            return sh("demesne", "theme", "set", value)
+        if name == "dark_mode":
+            want = value.lower() in ("1", "true", "yes", "on", "dark")
+            return sh("demesne", "theme", "set", "heraldic-dark" if want else "heraldic-light")
+        if name == "wallpaper":
+            p = pathlib.Path(value).expanduser()
+            if not p.is_file() or not (p.is_relative_to(HOME / "Pictures") or p.is_relative_to("/usr/share/backgrounds")
+                                       or p.is_relative_to("/usr/share/demesne")):
+                return False, "Wallpapers must be a file in ~/Pictures or /usr/share/backgrounds."
+            d = HOME / ".config/cosmic/com.system76.CosmicBackground/v1"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "all").write_text(f'(\n    output: "all",\n    source: Path("{p}"),\n    filter_by_theme: false,\n'
+                                   f'    rotation_frequency: 3600,\n    transition_duration: 300,\n'
+                                   f'    filter_method: Lanczos,\n    scaling_mode: Zoom,\n'
+                                   f'    sampling_method: Alphanumeric,\n)')
+            return True, f"Wallpaper set to {p}."
+        if name == "night_light":
+            return False, "Night light isn't available through the Steward yet."
+        return False, f"unknown setting {name}"
+
+    async def serve(self, path):
+        loop = asyncio.get_running_loop()
+
+        async def handle(reader, writer):
+            try:
+                req = json.loads(await reader.readline())
+                res = await loop.run_in_executor(None, self.handle, req.get("tool"), req.get("args") or {})
+            except Exception as e:  # never let a bad request kill the Steward
+                res = {"ok": False, "text": f"Steward error: {e}"}
+            writer.write(json.dumps(res).encode() + b"\n")
+            await writer.drain()
+            writer.close()
+        server = await asyncio.start_unix_server(handle, path=path)
+        async with server:
+            await server.serve_forever()
+
+
+# ------------------------------------------------------- agent home set-up
+AGENTS_MD_DEFAULT = pathlib.Path("/usr/share/demesne/AGENTS.md")
+STEWARD_MCP = "/usr/libexec/demesne-steward-mcp"
+
+
+def prepare_agent_home(agent_home, agent):
+    """Shared instructions (AGENTS.md) and the Steward MCP server, for each agent."""
+    user_md = USER_CHARTERS.parent / "AGENTS.md"
+    if not user_md.exists() and AGENTS_MD_DEFAULT.exists():
+        user_md.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(AGENTS_MD_DEFAULT, user_md)
+    text = user_md.read_text() if user_md.exists() else ""
+    targets = {"claude": [".claude/CLAUDE.md"], "codex": [".codex/AGENTS.md"],
+               "opencode": [".config/opencode/AGENTS.md"]}.get(agent, ["AGENTS.md"])
+    for t in targets:
+        f = agent_home / t
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    try:
+        if agent == "claude":
+            f = agent_home / ".claude.json"
+            data = json.loads(f.read_text()) if f.exists() else {}
+            data.setdefault("mcpServers", {})["demesne-steward"] = {"type": "stdio", "command": STEWARD_MCP, "args": []}
+            f.write_text(json.dumps(data, indent=2))
+        elif agent == "codex":
+            f = agent_home / ".codex/config.toml"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            cur = f.read_text() if f.exists() else ""
+            if "[mcp_servers.demesne-steward]" not in cur:
+                f.write_text(cur + f'\n[mcp_servers.demesne-steward]\ncommand = "{STEWARD_MCP}"\n')
+        elif agent == "opencode":
+            f = agent_home / ".config/opencode/opencode.json"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            data = json.loads(f.read_text()) if f.exists() else {"$schema": "https://opencode.ai/config.json"}
+            data.setdefault("mcp", {})["demesne-steward"] = {"type": "local", "command": [STEWARD_MCP], "enabled": True}
+            f.write_text(json.dumps(data, indent=2))
+    except (OSError, ValueError) as e:
+        print(f"Keep: couldn't register the Steward for {agent}: {e}", file=sys.stderr)
+
+
 # ------------------------------------------------------------------- journal
 def journal(sid, agent, message, **fields):
     lines = [f"MESSAGE={message}", f"DEMESNE_AGENT={agent}", f"DEMESNE_SESSION={sid}",
@@ -269,6 +441,8 @@ def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
         sock = os.path.join(sock_dir, "proxy.sock")
         log = lambda m: journal(sid, agent, f"network {m}", DEMESNE_EVENT="network")
         proxy = AllowlistProxy(hosts, log)
+        steward = Steward(charter, agent, sid)
+        steward_sock = os.path.join(sock_dir, "steward.sock")
         ready = os.pipe()
         pid = os.fork()
         if pid == 0:  # proxy process
@@ -276,7 +450,8 @@ def run_in_keep(charter, agent, project, command, sid, hosts, timeout=None):
             loop = asyncio.new_event_loop()
             async def main():
                 t = asyncio.ensure_future(proxy.serve(sock))
-                while not os.path.exists(sock):
+                asyncio.ensure_future(steward.serve(steward_sock))
+                while not (os.path.exists(sock) and os.path.exists(steward_sock)):
                     await asyncio.sleep(0.02)
                 os.write(ready[1], b"1")
                 await t
@@ -331,6 +506,7 @@ def cmd_run(agent, project, extra):
         if rc != 0:
             die(f"install failed ({rc})")
 
+    prepare_agent_home(agent_home, agent)
     print(f"Keep: {agent} session {sid} in {project}")
     def demesne(*args):
         try:
