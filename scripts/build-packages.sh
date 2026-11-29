@@ -9,11 +9,11 @@ TOP="$(mktemp -d)"
 trap 'rm -rf "$TOP"' EXIT
 mkdir -p "$OUT"
 for spec in "$SRC"/packaging/*/*.spec; do
-    # Each package's sources, plus the shared brand assets under branding/.
+    # Each package's sources, plus shared brand assets under branding/ if present.
     srcdir="$TOP/SOURCES/$(basename "$spec" .spec)"
     mkdir -p "$srcdir"
     cp -a "$(dirname "$spec")"/. "$srcdir"/
-    cp -a "$SRC/branding" "$srcdir/branding"
+    if [[ -d "$SRC/branding" ]]; then cp -a "$SRC/branding" "$srcdir/branding"; fi
     rpmbuild -bb --quiet \
         --define "_topdir $TOP" \
         --define "_sourcedir $srcdir" \

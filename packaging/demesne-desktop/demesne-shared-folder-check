@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# ExecCondition: only run when the VM has a VirtFS share tagged "share".
+modprobe -q 9pnet_virtio 2>/dev/null
+grep -qsx share /sys/bus/virtio/drivers/9pnet_virtio/*/mount_tag

@@ -159,9 +159,11 @@ def plymouth_assets():
     render(PLY / "mark.svg", PLY / "mark.png", 160, 160)
     (PLY / "bar.svg").write_text(svg(8, 8, f'<rect width="8" height="8" fill="{OR}"/>'))
     render(PLY / "bar.svg", PLY / "bar.png", 8, 8)
+    (PLY / "bar-vert.svg").write_text(svg(8, 8, f'<rect width="8" height="8" fill="{VERT}"/>'))
+    render(PLY / "bar-vert.svg", PLY / "bar-vert.png", 8, 8)
     (PLY / "track.svg").write_text(svg(8, 8, f'<rect width="8" height="8" fill="{STONE}" opacity="0.35"/>'))
     render(PLY / "track.svg", PLY / "track.png", 8, 8)
-    for f in ("mark.svg", "bar.svg", "track.svg"):
+    for f in ("mark.svg", "bar.svg", "bar-vert.svg", "track.svg"):
         (PLY / f).unlink()
 
 

@@ -57,3 +57,17 @@ jobs:
           path: mkosi.output/demesne_*.raw.zst
           compression-level: 0
           retention-days: 14
+
+  keep-tests:
+    name: Keep sandbox tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          # Ubuntu 24.04 blocks unprivileged user namespaces by default; bwrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run Keep tests
+        run: tests/keep-ci.sh

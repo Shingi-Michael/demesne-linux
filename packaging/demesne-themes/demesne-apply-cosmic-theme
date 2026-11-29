@@ -1,6 +1,6 @@
 #!/usr/bin/sh
 # Set Demesne's palette as COSMIC's system-default theme builder values.
-# These files belong to cosmic-settings, so demesne-desktop re-runs this from
+# These files belong to cosmic-settings, so demesne-themes re-runs this from
 # an RPM trigger whenever cosmic-settings is installed or updated.
 set -eu
 D=/usr/share/cosmic

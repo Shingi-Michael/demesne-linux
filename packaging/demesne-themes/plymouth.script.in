@@ -1,7 +1,7 @@
-# Demesne boot splash: Sable (#16181C) background, the mark centred,
-# a thin Or progress bar on a faint Stone track below it.
-Window.SetBackgroundTopColor(0.086, 0.094, 0.110);
-Window.SetBackgroundBottomColor(0.086, 0.094, 0.110);
+# Demesne boot splash (generated from a Demesne theme): plain background,
+# the mark centred, a thin accent-coloured progress bar below it.
+Window.SetBackgroundTopColor(@BG@);
+Window.SetBackgroundBottomColor(@BG@);
 
 cx = Window.GetX() + Window.GetWidth() / 2;
 cy = Window.GetY() + Window.GetHeight() / 2;
@@ -36,7 +36,7 @@ fun display_normal_callback() { prompt.sprite.SetOpacity(0); }
 fun display_password_callback(text, bullets) {
     s = text + "  ";
     for (i = 0; i < bullets; i++) s += "*";
-    prompt.sprite.SetImage(Image.Text(s, 0.95, 0.92, 0.87));
+    prompt.sprite.SetImage(Image.Text(s, @FG@));
     prompt.sprite.SetPosition(cx - prompt.sprite.GetImage().GetWidth() / 2, bar_y + 28, 3);
     prompt.sprite.SetOpacity(1);
 }

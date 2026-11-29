@@ -1,0 +1,19 @@
+# Charter for Claude Code in the Demesne Keep.
+# Override any key in ~/.config/demesne/charters/claude.toml (demesne charter edit claude).
+[agent]
+title = "Claude Code (Anthropic)"
+command = ["claude"]
+# Installed on first use, inside the Keep, into the agent's own home.
+install = "curl -fsSL https://claude.ai/install.sh | bash"
+install_hosts = ["claude.ai", "storage.googleapis.com", "downloads.claude.ai"]
+
+[permissions]
+# Hosts the agent may reach (through the Keep's proxy). "*.example.com" matches subdomains.
+hosts = ["api.anthropic.com", "claude.ai", "console.anthropic.com", "platform.claude.com",
+         "statsig.anthropic.com", "statsig.com", "sentry.io", "downloads.claude.ai"]
+# Extra folders, beyond the project folder (which is always writable).
+paths_rw = []
+paths_ro = []
+# Commands the agent is expected to use (advisory; recorded in the journal).
+allow_commands = []
+max_runtime = "8h"

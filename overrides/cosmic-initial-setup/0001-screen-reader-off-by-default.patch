@@ -1,0 +1,17 @@
+From: Demesne Developers
+Subject: [PATCH] Initial setup: leave the screen reader off by default
+
+Upstream switches the screen reader on as soon as the accessibility page
+starts, so the toggle is always on at first boot. Demesne keeps it off and
+lets people turn it on from the same toggle (or Super+Alt+S in a session).
+
+--- a/src/page/a11y.rs
++++ b/src/page/a11y.rs
+@@ -271,7 +271,6 @@
+                 a11y_bus::Response::Init(enabled, tx) => {
+                     self.reader_enabled = enabled;
+                     self.screen_reader_dbus_sender = Some(tx);
+-                    return cosmic::Task::done(Message::ScreenReaderEnabled(true).into());
+                 }
+             },
+             Message::Display(entity) => self.set_active_display(entity),

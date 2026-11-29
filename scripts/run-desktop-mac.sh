@@ -1,31 +1,18 @@
 #!/usr/bin/env bash
-# Boot the Demesne desktop image in a window on an Apple Silicon Mac (runs on macOS, not in Lima).
-#   brew install qemu
-#   scripts/run-desktop-mac.sh            # reuse the overlay (keeps changes made in the VM)
-#   scripts/run-desktop-mac.sh --fresh    # throw away the overlay and start clean
-# The built image is never modified: the VM writes to a copy-on-write qcow2 overlay.
-# The serial console is logged to mkosi.output/desktop-serial.log.
+# Run the Demesne desktop on an Apple Silicon Mac with GPU acceleration, in UTM.
+#   brew install --cask utm
+#   scripts/run-desktop-mac.sh            # create the VM on first use, then start it
+#   scripts/run-desktop-mac.sh --fresh    # recreate the VM from the latest image (first boot again)
+# Homebrew's QEMU has no GPU support, so scripts/run-desktop-qemu.sh draws the
+# whole desktop on the CPU; UTM's QEMU hands OpenGL to the Mac's GPU (Metal).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/mkosi.output"
-IMAGE="${IMAGE:-$OUT/demesne-desktop_0.1.0.raw}"
-OVERLAY="$OUT/desktop-overlay.qcow2"
-VARS="$OUT/desktop-efivars.fd"
-SHARE="$(brew --prefix qemu)/share/qemu"
-
-[[ -f "$IMAGE" ]] || { echo "No image at $IMAGE; build it with: build.sh --profile desktop" >&2; exit 1; }
-if [[ "${1:-}" == "--fresh" ]]; then rm -f "$OVERLAY" "$VARS"; fi
-[[ -f "$OVERLAY" ]] || qemu-img create -q -f qcow2 -b "$IMAGE" -F raw "$OVERLAY" 20G
-[[ -f "$VARS" ]] || cp "$SHARE/edk2-arm-vars.fd" "$VARS"
-
-exec qemu-system-aarch64 \
-  -name Demesne \
-  -machine virt -accel hvf -cpu host -smp 4 -m 4G \
-  -drive if=pflash,format=raw,readonly=on,file="$SHARE/edk2-aarch64-code.fd" \
-  -drive if=pflash,format=raw,file="$VARS" \
-  -drive if=virtio,format=qcow2,file="$OVERLAY" \
-  -device virtio-gpu-pci \
-  -display cocoa \
-  -device qemu-xhci -device usb-kbd -device usb-tablet \
-  -nic user,model=virtio-net-pci \
-  -serial file:"$OUT/desktop-serial.log"
+BUNDLE="$ROOT/mkosi.output/Demesne.utm"
+[[ -d /Applications/UTM.app ]] || { echo "Install UTM first: brew install --cask utm" >&2; exit 1; }
+if [[ "${1:-}" == "--fresh" || ! -d "$BUNDLE" ]]; then
+    "$ROOT/scripts/make-utm-vm.sh"
+fi
+open -a UTM "$BUNDLE"
+sleep 3
+open "utm://start?name=Demesne"
+echo "Started Demesne in UTM. (First time only: close UTM's \"What's New\" sheet, then press ▶ if it hasn't started.)"
