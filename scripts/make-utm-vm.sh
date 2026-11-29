@@ -14,7 +14,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/mkosi.output"
-IMAGE="${1:-$OUT/demesne-desktop_0.1.0.raw}"
+IMAGE="${1:-$OUT/demesne-desktop}"
 NAME="${UTM_NAME:-Demesne}"
 BUNDLE="$OUT/$NAME.utm"
 CPUS="${CPUS:-4}"

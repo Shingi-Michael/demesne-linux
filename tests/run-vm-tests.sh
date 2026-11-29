@@ -4,7 +4,7 @@
 #   tests/run-vm-tests.sh [image.raw]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-IMG="${1:-$ROOT/mkosi.output/demesne-desktop-test_0.1.0.raw}"
+IMG="${1:-$ROOT/mkosi.output/demesne-desktop-test}"
 PORT=4561
 SHARE="$(mktemp -d)"
 cp "$ROOT/tests/in-vm/keep-and-undo.sh" "$SHARE/"
