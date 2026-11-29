@@ -6,7 +6,7 @@
 
 Name:           demesne-release
 Version:        0.1
-Release:        1
+Release:        2
 Summary:        Demesne release files
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -18,6 +18,7 @@ Source2:        issue.net
 Source3:        motd
 Source4:        macros.dist
 Source5:        20-demesne-defaults.conf
+Source6:        demesne.repo
 
 Provides:       system-release
 Provides:       system-release(%{fedora_release})
@@ -67,6 +68,7 @@ install -Dm0644 %{SOURCE3} %{buildroot}%{_datadir}/misc/motd
 
 install -Dm0644 %{SOURCE4} %{buildroot}%{_prefix}/lib/rpm/macros.d/macros.dist
 install -Dm0644 %{SOURCE5} %{buildroot}%{_datadir}/dnf5/libdnf.conf.d/20-demesne-defaults.conf
+install -Dm0644 %{SOURCE6} %{buildroot}%{_sysconfdir}/yum.repos.d/demesne.repo
 
 %files
 %{_prefix}/lib/os-release
@@ -86,7 +88,11 @@ install -Dm0644 %{SOURCE5} %{buildroot}%{_datadir}/dnf5/libdnf.conf.d/20-demesne
 %{_datadir}/misc/motd
 %{_prefix}/lib/rpm/macros.d/macros.dist
 %{_datadir}/dnf5/libdnf.conf.d/20-demesne-defaults.conf
+%config(noreplace) %{_sysconfdir}/yum.repos.d/demesne.repo
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.1-2
+- Add the Demesne package repository (updates for Demesne's own packages)
+
 * Sat Nov 28 2026 Demesne Developers - 0.1-1
 - Initial release package for Demesne 0.1 "Freehold"
