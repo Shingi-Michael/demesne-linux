@@ -1,0 +1,54 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base-image:
+    name: Base image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: systemd/mkosi@v26
+
+      # The runner is Ubuntu; build everything with a Fedora tools tree so the
+      # result matches a build in the Lima VM.
+      - name: Build
+        run: |
+          sudo mkosi \
+            --tools-tree=default \
+            --tools-tree-distribution=fedora \
+            --tools-tree-release=45 \
+            --compress-output=zstd \
+            -f build
+
+      - name: Summarize
+        run: ls -la mkosi.output/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demesne-base-${{ matrix.arch }}
+          path: mkosi.output/demesne_*.raw.zst
+          compression-level: 0
+          retention-days: 14
