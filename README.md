@@ -54,6 +54,11 @@ it has no GPU acceleration, so it is much slower.
 Build the desktop image with `NO_COPY=1` (see `scripts/build.sh`) to keep it in the builder VM,
 and `scripts/screenshot-desktop.sh` there to boot it headless and save a screenshot (experimental).
 
+## Apple Silicon (native)
+
+The `asahi` profile builds Demesne to run directly on an Apple Silicon Mac next to macOS,
+packaged for the Asahi installer. See [asahi/README.md](asahi/README.md).
+
 ## Patched Fedora packages
 
 See [overrides/README.md](overrides/README.md): `scripts/build-overrides.sh` rebuilds Fedora
@@ -71,9 +76,11 @@ pull request to `main`, and attaches each as a zstd-compressed artifact.
 | --- | --- |
 | `mkosi.conf` | Base image definition |
 | `mkosi.conf.d/10-release.conf` | Fedora release to build from |
-| `mkosi.profiles/desktop/`, `mkosi.profiles/dev/` | Optional profiles |
+| `mkosi.profiles/desktop/`, `mkosi.profiles/dev/`, `mkosi.profiles/asahi/` | Optional profiles |
+| `mkosi.conf.d/20-kernel.conf` | Generic kernel (all editions except Apple Silicon) |
 | `packaging/demesne-release/` | os-release, issue, motd; replaces fedora-release |
 | `packaging/demesne-desktop/` | Desktop first boot: COSMIC Initial Setup creates the first account |
 | `lima/demesne-builder.yaml` | Build VM for macOS |
 | `overrides/` | Patches for Fedora packages Demesne rebuilds |
+| `asahi/` | Apple Silicon edition docs |
 | `scripts/` | Build, boot and test helpers |

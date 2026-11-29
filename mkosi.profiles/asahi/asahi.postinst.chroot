@@ -1,0 +1,55 @@
+#!/bin/bash
+# Apple Silicon edition: install the boot chain into /boot/efi (the ESP).
+set -euo pipefail
+
+ESP=/boot/efi
+# The Asahi installer formats the ESP with this volume ID (see
+# scripts/package-asahi.sh), so fstab can name it.
+ESP_UUID=4445-4D45
+
+cmdline="root=LABEL=demesne-root rw"
+if [[ " ${PROFILES:-} " == *" desktop "* ]]; then
+    cmdline+=" quiet systemd.firstboot=no"
+fi
+mkdir -p /etc/kernel
+echo "$cmdline" > /etc/kernel/cmdline
+echo demesne > /etc/kernel/entry-token
+cat > /etc/kernel/install.conf <<CONF
+# Kernels are installed as unified kernel images on the ESP, with a dracut
+# initrd (dracut-asahi loads the Mac's firmware from the ESP at boot).
+layout=uki
+initrd_generator=dracut
+uki_generator=ukify
+CONF
+mkdir -p /etc/dracut.conf.d
+echo 'hostonly="no"' > /etc/dracut.conf.d/50-demesne-asahi.conf
+
+cat > /etc/fstab <<FSTAB
+LABEL=demesne-root  /          btrfs  defaults,x-systemd.growfs  0 0
+UUID=$ESP_UUID      $ESP  vfat   umask=0077,shortname=winnt,nofail   0 2
+FSTAB
+
+# update-m1n1 normally finds device trees via grubby's /boot/dtb symlink;
+# point it at the newest installed kernel instead.
+cat > /etc/sysconfig/update-m1n1 <<'CONF'
+M1N1="/usr/lib64/m1n1/m1n1.bin"
+U_BOOT="/usr/share/uboot/apple_m1/u-boot-nodtb.bin"
+DTBS="$(ls -d /usr/lib/modules/*/dtb 2>/dev/null | sort -V | tail -n1)"
+CONF
+
+# /boot/efi is a plain directory here (repart turns it into the ESP later).
+export SYSTEMD_RELAX_ESP_CHECKS=1
+mkdir -p "$ESP"
+bootctl install --esp-path="$ESP" --no-variables --graceful
+
+for kdir in /usr/lib/modules/*/; do
+    kver="$(basename "$kdir")"
+    [[ -e "$kdir/vmlinuz" ]] || continue
+    # The m1n1 plugin needs the Mac's device tree to find the ESP; build it
+    # explicitly below instead.
+    KERNEL_INSTALL_BYPASS=0 M1N1_UPDATE_DISABLED=1 BOOT_ROOT="$ESP" kernel-install add "$kver" "$kdir/vmlinuz"
+done
+
+mkdir -p "$ESP/m1n1"
+update-m1n1 "$ESP/m1n1/boot.bin"
+ls -la "$ESP" "$ESP/EFI/Linux" "$ESP/m1n1"
