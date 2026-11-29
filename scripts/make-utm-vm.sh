@@ -37,7 +37,7 @@ echo "Copying image into $BUNDLE (sparse qcow2)..."
 "$QEMU_IMG" resize -q "$BUNDLE/Data/demesne.qcow2" 32G
 
 uuid() { uuidgen | tr '[:lower:]' '[:upper:]'; }
-mac="52:54:00:$(od -An -N3 -tx1 /dev/urandom | awk '{print $1":"$2":"$3}' | tr '[:lower:]' '[:upper:]')"
+mac="$(printf '52:54:00:%02X:%02X:%02X' $((RANDOM % 256)) $((RANDOM % 256)) $((RANDOM % 256)))"
 
 cat > "$BUNDLE/config.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
