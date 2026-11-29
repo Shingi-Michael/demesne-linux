@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to Demesne
+Comment=Claim your demesne: choose agents, privacy and look
+Exec=demesne-welcome
+Icon=demesne-logo-icon
+Categories=System;Settings;
+StartupNotify=true

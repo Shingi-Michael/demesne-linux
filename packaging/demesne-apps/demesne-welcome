@@ -1,0 +1,183 @@
+#!/usr/bin/python3
+"""Claim your demesne: Demesne's welcome, run once after the first login.
+
+Choose an agent (none is a real choice), privacy defaults and light or dark.
+Writes ~/.config/demesne/{settings.toml,default-agent,welcome-done}.
+"""
+import sys
+
+sys.path.insert(0, "/usr/share/demesne/py")
+import demesne_ui as ui  # noqa: E402
+from demesne_ui import Adw, Gtk  # noqa: E402
+
+DONE = ui.CONFIG / "welcome-done"
+
+
+class Welcome(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Welcome to Demesne")
+        self.set_default_size(720, 620)
+        self.choice = {"agent": "none", "theme": ui.current_theme()}
+        self.privacy = {"offline": False, "ledger": True, "snapshots": True, "telemetry": False}
+
+        self.carousel = Adw.Carousel(allow_scroll_wheel=False, allow_mouse_drag=False,
+                                     allow_long_swipes=False, vexpand=True)
+        for page in (self.page_intro(), self.page_agents(), self.page_privacy(),
+                     self.page_look(), self.page_done()):
+            self.carousel.append(page)
+        dots = Adw.CarouselIndicatorDots(carousel=self.carousel)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(Adw.HeaderBar(show_title=False))
+        box.append(self.carousel)
+        box.append(dots)
+        self.set_content(box)
+
+    # -- helpers ------------------------------------------------------------
+    def page(self, title, subtitle, body, next_label="Continue", on_next=None):
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                        margin_top=24, margin_bottom=24, margin_start=48, margin_end=48)
+        t = Gtk.Label(label=title, xalign=0)
+        t.add_css_class("title-1")
+        s = Gtk.Label(label=subtitle, xalign=0, wrap=True)
+        s.add_css_class("demesne-muted")
+        outer.append(t)
+        outer.append(s)
+        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroller.set_child(body)
+        outer.append(scroller)
+        btn = Gtk.Button(label=next_label, halign=Gtk.Align.END)
+        btn.add_css_class("suggested-action")
+        btn.add_css_class("pill")
+        btn.connect("clicked", lambda *_: (on_next or self.next)())
+        outer.append(btn)
+        return outer
+
+    def next(self):
+        i = int(self.carousel.get_position())
+        self.carousel.scroll_to(self.carousel.get_nth_page(min(i + 1, self.carousel.get_n_pages() - 1)), True)
+
+    # -- pages --------------------------------------------------------------
+    def page_intro(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, valign=Gtk.Align.CENTER,
+                      halign=Gtk.Align.CENTER, vexpand=True)
+        box.append(ui.mark(128))
+        w = Gtk.Label(label="DEMESNE")
+        w.add_css_class("demesne-wordmark")
+        box.append(w)
+        t = Gtk.Label(label="Claim your demesne")
+        t.add_css_class("title-1")
+        box.append(t)
+        s = Gtk.Label(label="Your machine. Your estate.\nAgents can work for you here, inside walls you set.\n"
+                            "Everything they do is written down, and anything can be undone.",
+                      justify=Gtk.Justification.CENTER)
+        s.add_css_class("demesne-muted")
+        box.append(s)
+        btn = Gtk.Button(label="Begin", halign=Gtk.Align.CENTER)
+        btn.add_css_class("suggested-action")
+        btn.add_css_class("pill")
+        btn.connect("clicked", lambda *_: self.next())
+        box.append(btn)
+        return box
+
+    def page_agents(self):
+        group = Adw.PreferencesGroup()
+        first = None
+        for key, (name, desc) in ui.AGENTS.items():
+            row = Adw.ActionRow(title=name, subtitle=desc)
+            row.add_prefix(ui.badge(key if key != "none" else "default", 32))
+            radio = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+            if first is None:
+                first = radio
+                radio.set_active(True)
+            else:
+                radio.set_group(first)
+            radio.connect("toggled", lambda r, k=key: r.get_active() and self.choice.__setitem__("agent", k))
+            row.add_suffix(radio)
+            row.set_activatable_widget(radio)
+            group.add(row)
+        note = Gtk.Label(label="Agents run in the Keep: they can change only the folder you give them, "
+                               "reach only the sites their charter lists, and every session can be undone. "
+                               "Nothing is downloaded until you first use an agent.",
+                         wrap=True, xalign=0, margin_top=12)
+        note.add_css_class("demesne-muted")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(group)
+        box.append(note)
+        return self.page("Choose your agent", "Pick one to start with, or none at all.", box)
+
+    def page_privacy(self):
+        group = Adw.PreferencesGroup()
+        rows = [
+            ("offline", "Offline mode", "Agents get no network at all, even for their own service. "
+                                        "Only a local model will work."),
+            ("snapshots", "Snapshot before every agent session", "Lets you undo anything an agent changed."),
+            ("ledger", "Keep a ledger of agent activity", "A record of sessions, files changed and sites reached, "
+                                                         "kept only on this computer."),
+            ("telemetry", "Share anonymous usage data", "Off. Demesne doesn't collect anything; this switch "
+                                                        "only exists so you know."),
+        ]
+        for key, title, sub in rows:
+            row = Adw.SwitchRow(title=title, subtitle=sub, active=self.privacy[key])
+            if key == "telemetry":
+                row.set_sensitive(False)
+            row.connect("notify::active", lambda r, _p, k=key: self.privacy.__setitem__(k, r.get_active()))
+            group.add(row)
+        return self.page("Privacy", "Private by default. Change any of this later with `demesne charter`.", group)
+
+    def page_look(self):
+        box = Gtk.Box(spacing=24, halign=Gtk.Align.CENTER, margin_top=12)
+        first = None
+        for name, label in (("heraldic-dark", "Dark"), ("heraldic-light", "Light")):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            pic = Gtk.Picture.new_for_filename(str(ui.THEMES / name / "wallpaper.png"))
+            pic.set_size_request(260, 146)
+            pic.set_content_fit(Gtk.ContentFit.COVER)
+            card.append(pic)
+            radio = Gtk.CheckButton(label=label, halign=Gtk.Align.CENTER)
+            if first is None:
+                first = radio
+            else:
+                radio.set_group(first)
+            radio.set_active(name == self.choice["theme"])
+            radio.connect("toggled", lambda r, n=name: r.get_active() and self.set_theme(n))
+            card.append(radio)
+            box.append(card)
+        return self.page("Light or dark", "Heraldic colours either way. `demesne theme` changes it later.", box)
+
+    def set_theme(self, name):
+        self.choice["theme"] = name
+        ui.run("demesne", "theme", "set", name)
+
+    def page_done(self):
+        tips = Gtk.Label(wrap=True, xalign=0, use_markup=True, label=(
+            "<b>Super + A</b>  opens your agent in the Keep\n"
+            "<b>Agents</b>  shows what's running and what each agent may do\n"
+            "<b>Ledger</b>  shows everything agents did, with an Undo for each session\n"
+            "<b>demesne undo</b>  rolls back an update or an agent session\n"
+            "<b>~/Shared</b>  is your Mac's DemesneShared folder (in the VM)"))
+        return self.page("Your demesne is ready", "A few things to know:", tips,
+                         next_label="Start using Demesne", on_next=self.finish)
+
+    def finish(self):
+        settings = ui.settings()
+        settings.update(self.privacy)
+        settings["default_agent"] = self.choice["agent"]
+        ui.save_settings(settings)
+        (ui.CONFIG / "default-agent").write_text(self.choice["agent"] + "\n")
+        DONE.write_text("1\n")
+        self.get_application().quit()
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.demesne.Welcome")
+
+    def do_activate(self):
+        ui.install_css()
+        Welcome(self).present()
+
+
+if __name__ == "__main__":
+    if "--autostart" in sys.argv and DONE.exists():
+        sys.exit(0)
+    sys.exit(App().run([a for a in sys.argv if a != "--autostart"]))

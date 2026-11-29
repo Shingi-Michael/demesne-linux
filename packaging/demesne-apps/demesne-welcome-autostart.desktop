@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to Demesne
+Exec=demesne-welcome --autostart
+Icon=demesne-logo-icon
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

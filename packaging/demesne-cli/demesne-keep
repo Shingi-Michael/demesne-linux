@@ -2,6 +2,8 @@
 """Demesne Keep: run an AI agent CLI in a sandbox governed by its charter.
 
     demesne agent run <agent> [project-dir] [-- agent args...]
+    demesne agent                      # your default agent, in the current folder
+    demesne agent default [<agent>|none]
     demesne agent list
     demesne charter show|edit|revoke|restore <agent>
 
@@ -37,6 +39,24 @@ HOME = pathlib.Path.home()
 USER_CHARTERS = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "demesne" / "charters"
 AGENTS_HOME = pathlib.Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "demesne" / "agents"
 PROXY_PORT = 3128
+DEFAULT_AGENT = USER_CHARTERS.parent / "default-agent"
+SETTINGS = USER_CHARTERS.parent / "settings.toml"
+
+
+def user_settings():
+    try:
+        with open(SETTINGS, "rb") as fh:
+            return tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def default_agent():
+    try:
+        name = DEFAULT_AGENT.read_text().strip()
+    except OSError:
+        return None
+    return None if name in ("", "none") else name
 
 
 def die(msg, code=1):
@@ -320,7 +340,11 @@ def cmd_run(agent, project, extra):
     demesne("session", "begin", sid, agent)
     journal(sid, agent, f"agent {agent} session {sid} started in {project}",
             DEMESNE_EVENT="start", DEMESNE_PROJECT=str(project))
-    rc = run_in_keep(charter, agent, project, command, sid, perms.get("hosts", []),
+    hosts = perms.get("hosts", [])
+    if user_settings().get("offline"):
+        hosts = []
+        print("Keep: offline mode is on; the agent gets no network.")
+    rc = run_in_keep(charter, agent, project, command, sid, hosts,
                      parse_duration(perms.get("max_runtime")))
     changed = demesne("session", "end", sid, agent).strip()
     files = [l for l in changed.splitlines() if l.strip()]
@@ -375,6 +399,17 @@ def cmd_charter(action, agent):
 
 
 def main(argv):
+    if argv in (["agent"], ["agent", "run"]):
+        name = default_agent() or die("no default agent yet (demesne agent default <name>, or choose one in Welcome)")
+        sys.exit(cmd_run(name, None, []))
+    if len(argv) >= 2 and argv[:2] == ["agent", "default"]:
+        if len(argv) == 3:
+            if argv[2] != "none":
+                load_charter(argv[2])
+            DEFAULT_AGENT.parent.mkdir(parents=True, exist_ok=True)
+            DEFAULT_AGENT.write_text(argv[2] + "\n")
+        print(default_agent() or "none")
+        return
     if len(argv) == 3 and argv[0] == "__forward":
         asyncio.run(forward(int(argv[1]), argv[2]))
         return
