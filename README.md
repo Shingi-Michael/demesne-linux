@@ -1,90 +1,83 @@
+<p align="center"><img src="branding/png/lockup-dark.png" alt="Demesne" height="72"></p>
+
 # Demesne
 
 *Your machine. Your estate.*
 
-Demesne is a Linux distribution built on Fedora. It is local-first, private by default,
-and every system change is meant to be reversible.
+Demesne is an agent OS built on Fedora. AI agents can work for you, but only inside
+walls you set: each agent runs in a sandbox (**the Keep**) under a written set of rules
+(**its Charter**), everything it does is recorded (**the Ledger**), and anything it
+changed can be undone (**Undo**). "No agent at all" is a first-class choice, and local
+models make offline agents as easy as cloud ones.
 
-Status: 0.1 "Freehold", development builds only.
+Status: 0.2 "Freehold", development builds. COSMIC desktop, Fedora 45.
 
-## Build on an Apple Silicon Mac
+## The agent model
 
-```sh
-brew install lima
-limactl start --name=demesne-builder lima/demesne-builder.yaml
-limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/build-packages.sh
-limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/build.sh
-limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/boot.sh
-```
-
-`build-packages.sh` builds Demesne's own RPMs (`packaging/`) into `mkosi.packages/`,
-which mkosi uses as a local repository. Run it again after changing `packaging/`.
-
-Profiles (pass to both `build.sh` and `boot.sh`):
-
-| Profile | Image | Use |
+| Piece | What it does | Try |
 | --- | --- | --- |
-| *(none)* | `mkosi.output/demesne_0.1.0.raw` | Console base image. First boot asks for a root password. |
-| `--profile desktop` | `mkosi.output/demesne-desktop_0.1.0.raw` | COSMIC desktop. First boot runs COSMIC Initial Setup to create your account. |
-| `--profile dev` | base image | Test-only: root password `demesne` and console autologin. Never ship it. |
+| **Keep** | Runs an agent CLI (Claude Code, Codex, opencode, a local model) as you, sandboxed: only its project folder is writable, the rest of your home is hidden, no sudo, and only its charter's websites are reachable. | `demesne agent run claude ~/Work` |
+| **Charter** | A small TOML file per agent: which hosts, extra folders, local ports and Steward tools it may use, and how long it may run. | `demesne charter show claude` |
+| **Ledger** | A record of every session: when, where, files changed, sites reached or refused, Steward tools used. | `demesne ledger`, Ledger app |
+| **Undo** | Every update and every agent session is snapshotted (btrfs + snapper). | `demesne undo --list` |
+| **Steward** | An MCP server agents can use to look after the computer (status, logs, snapshots, Flatpak apps, theme), with every call checked against the charter. | registered automatically |
 
-The Lima VM mounts this folder at the same path as on macOS
-(`/Users/shingi-mk/Projects/demesne`); adjust the paths above if your checkout lives elsewhere.
+More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design.md](docs/design.md).
 
-Headless smoke test (boots a `--profile dev` build, checks the autologin shell and os-release, powers off):
+## Using it
+
+- **Super+A** starts your default agent in `~/Work`. **Agents** (in the dock) shows what's
+  running, with a stop button and a *Stop all* kill switch. **Ledger** shows what agents did,
+  with an Undo for each session.
+- First login runs **Welcome** ("Claim your demesne"): pick an agent (or none), privacy
+  defaults and light or dark.
+- `demesne` is the one command: `agent`, `charter`, `ledger`, `undo`, `update`, `model`,
+  `theme`, `version`. Run `demesne help`.
+
+## Build and run on an Apple Silicon Mac
 
 ```sh
-limactl shell demesne-builder bash /Users/shingi-mk/Projects/demesne/scripts/build.sh --profile dev
-limactl shell demesne-builder bash -c 'cd /var/tmp/demesne && sudo timeout 600 expect /Users/shingi-mk/Projects/demesne/scripts/boot-test.exp --profile dev'
-```
-
-## Run the desktop on the Mac
-
-```sh
+brew install lima qemu
 brew install --cask utm
-scripts/run-desktop-mac.sh          # add --fresh to recreate the VM from the latest image
+limactl start --name=demesne-builder lima/demesne-builder.yaml
+limactl shell demesne-builder bash /Users/$USER/Projects/demesne/scripts/build-packages.sh
+limactl shell demesne-builder bash /Users/$USER/Projects/demesne/scripts/build-overrides.sh
+limactl shell demesne-builder bash /Users/$USER/Projects/demesne/scripts/build.sh --profile desktop
+scripts/run-desktop-mac.sh        # makes a GPU-accelerated UTM VM and starts it
 ```
 
-This makes a UTM virtual machine (`mkosi.output/Demesne.utm`) from
-`mkosi.output/demesne-desktop_0.1.0.raw` and starts it. UTM gives the guest GPU-accelerated
-OpenGL (virtio-gpu-gl, drawn with Metal); the VM has its own copy of the image, so rebuilding
-never disturbs it. `scripts/run-desktop-qemu.sh` boots the image with Homebrew QEMU instead:
-it has no GPU acceleration, so it is much slower.
+The builder VM mounts this folder at the same path as on macOS; adjust the paths if your
+checkout lives elsewhere. `build-packages.sh` builds Demesne's own RPMs (`packaging/`),
+`build-overrides.sh` rebuilds the few patched Fedora packages (`overrides/`).
 
-Build the desktop image with `NO_COPY=1` (see `scripts/build.sh`) to keep it in the builder VM,
-and `scripts/screenshot-desktop.sh` there to boot it headless and save a screenshot (experimental).
+| Profile | Image (`mkosi.output/`) | Use |
+| --- | --- | --- |
+| *(none)* | `demesne` | Console base image. First boot asks for a root password. |
+| `--profile desktop` | `demesne-desktop` | COSMIC desktop with everything above. |
+| `--profile dev` | (add to either) | Test-only: root password `demesne`, console autologin, user `tester`. Never ship it. |
 
-## Developing in the VM
+### Developing in the VM
 
-- **Snapshots**: `scripts/vm-snapshot.sh save [name]`, `list`, `restore <name>`, `delete <name>`
-  save and restore the whole UTM VM (same as UTM's Snapshots tab). Save one before a risky change.
-- **Shared folder**: `~/DemesneShared` on the Mac is `~/Shared` inside Demesne (VirtFS share of
-  `mkosi.output/Demesne.utm/Shared`, mounted by `demesne-shared-folder.service` with the files shown
-  as owned by you). VMs made before this: stop the VM, run `scripts/vm-enable-share.sh`.
-- **Tests**: `tests/qemu-vm.sh start <image> [port] [shared-dir]` boots an image headless with
-  Homebrew QEMU (never touching UTM), and `tests/vm-run.exp <port> "<command>"` runs a command as
-  root on its serial console (images built with `--profile dev`).
-
-## Patched Fedora packages
-
-See [overrides/README.md](overrides/README.md): `scripts/build-overrides.sh` rebuilds Fedora
-packages that need a Demesne fix (today: COSMIC Initial Setup, screen reader off by default).
-Run it before building the desktop image.
-
-## Continuous integration
-
-`.github/workflows/build.yml` builds the base image on x86_64 and arm64 for every push and
-pull request to `main`, and attaches each as a zstd-compressed artifact.
+- **Snapshots:** `scripts/vm-snapshot.sh save|list|restore <name>`.
+- **Shared folder:** `~/DemesneShared` on the Mac is `~/Shared` inside Demesne.
+- **Updates:** `demesne update` inside the VM pulls Demesne's packages from the repository
+  GitHub publishes (`.github/workflows/publish-rpms.yml`), snapshotting first.
+- **Tests:** `tests/keep-ci.sh` (sandbox, Steward, local ports; also runs in CI) and
+  `tests/run-vm-tests.sh` (Keep + Undo inside a headless dev image, never in UTM).
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `mkosi.conf` | Base image definition |
-| `mkosi.conf.d/10-release.conf` | Fedora release to build from |
-| `mkosi.profiles/desktop/`, `mkosi.profiles/dev/` | Optional profiles |
-| `packaging/demesne-release/` | os-release, issue, motd; replaces fedora-release |
-| `packaging/demesne-desktop/` | Desktop first boot: COSMIC Initial Setup creates the first account |
-| `lima/demesne-builder.yaml` | Build VM for macOS |
+| `mkosi.conf`, `mkosi.conf.d/`, `mkosi.profiles/` | Image definitions |
+| `packaging/demesne-release` | os-release, issue, motd, package repo; replaces fedora-release |
+| `packaging/demesne-cli` | `demesne` command, Keep, Steward, Ledger, theme and model tools, default charters |
+| `packaging/demesne-apps` | Welcome, Agents and Ledger apps (GTK 4 / libadwaita), shortcuts |
+| `packaging/demesne-themes` | Heraldic Dark / Light themes, wallpapers, boot splashes |
+| `packaging/demesne-logos` | The mark as system logos and icons |
+| `packaging/demesne-desktop` | First-boot account setup, shared folder service |
 | `overrides/` | Patches for Fedora packages Demesne rebuilds |
-| `scripts/` | Build, boot and test helpers |
+| `branding/` | Palette, mark, wordmark, badges, wallpapers and their generator |
+| `docs/` | Design and agent docs |
+| `scripts/`, `tests/` | Build, run and test helpers |
+| `lima/demesne-builder.yaml` | Build VM for macOS |

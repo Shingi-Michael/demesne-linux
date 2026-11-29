@@ -9,7 +9,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/mkosi.output"
-IMAGE="${IMAGE:-$OUT/demesne-desktop_0.1.0.raw}"
+IMAGE="${IMAGE:-$OUT/demesne-desktop}"
 OVERLAY="$OUT/desktop-overlay.qcow2"
 VARS="$OUT/desktop-efivars.fd"
 SHARE="$(brew --prefix qemu)/share/qemu"

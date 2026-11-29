@@ -8,7 +8,7 @@
 set -euo pipefail
 WAIT="${1:-75}"
 OUT="${2:-/var/tmp/desktop-screenshot.png}"
-IMG=/var/tmp/demesne/mkosi.output/demesne-desktop_0.1.0.raw
+IMG=/var/tmp/demesne/mkosi.output/demesne-desktop
 T="$(mktemp -d /var/tmp/shot-XXXX)"
 QPID=""
 trap 'kill "$QPID" 2>/dev/null || true; rm -rf "$T"' EXIT

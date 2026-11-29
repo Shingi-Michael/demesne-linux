@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.2 "Freehold" (development)
+
+The first agent OS release.
+
+### Agents
+- **Keep**: `demesne agent run <agent> [folder]` runs Claude Code, Codex,
+  opencode or a local model sandboxed. Only the project folder is writable, the
+  rest of home is hidden, there's no sudo, and the network only reaches charter
+  hosts through an allowlisting proxy. Agents install on first use, into their
+  own home. Sessions run in systemd scopes: `demesne agent ps|stop|pause|resume`.
+- **Charter**: per-agent TOML (hosts, folders, local ports, Steward tools,
+  max runtime). `demesne charter show|edit|revoke|restore`. Shipped for claude,
+  codex, opencode and local.
+- **Ledger**: sessions, files changed, sites allowed or blocked and Steward
+  calls, in the journal. `demesne ledger` and the Ledger app (with Undo).
+- **Undo**: btrfs subvolumes and snapper on the desktop. `demesne update`
+  snapshots first; `demesne undo` rolls back updates (after a restart) or an
+  agent session's files (straight away).
+- **Steward**: MCP server with system tools (status, logs, snapshots, Flatpak,
+  theme), checked against the charter and logged. Registered automatically.
+- **Local models**: `demesne model` (RamaLama) and an offline `local` agent.
+- Default agent and Super+A; offline mode; shared `AGENTS.md`.
+
+### Desktop
+- **Look**: "modern heraldic" design system (docs/design.md), the per-chevron
+  mark, Heraldic Dark (default) and Heraldic Light themes as data-only files,
+  `demesne theme set`, wallpapers, boot splash, terminal colours.
+- **Welcome** ("Claim your demesne"): agent (or none), privacy, light or dark.
+- **Agents** app with a kill switch, **Ledger** app, heraldic agent badges,
+  dock pins and shortcuts (Super+A, Super+Shift+A, Super+Shift+L).
+- First boot creates your account with COSMIC Initial Setup (screen reader off
+  by default); no baked-in passwords.
+
+### Platform
+- Fedora 45, COSMIC 1.12, mkosi images, `demesne-release` replacing
+  fedora-release, package repository on GitHub Pages and `demesne update`.
+- Mac development: GPU-accelerated UTM VM, VM snapshots, shared folder,
+  headless test harness. Native Apple Silicon edition parked (PR #3).
+
+## 0.1 "Freehold"
+
+First bootable image: Fedora 45 base and COSMIC desktop built with mkosi on an
+M3 MacBook Air.
