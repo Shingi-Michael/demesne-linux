@@ -14,6 +14,7 @@ Source1:        demesne-apply-cosmic-theme
 Source2:        demesne-greeter-wallpaper.tmpfiles
 Source3:        demesne-apply-cosmic-dock
 Source4:        demesne-apply-cosmic-desktop
+Source5:        demesne-prompt.sh
 
 Requires:       plymouth-plugin-script
 # The interface font of the Milky Way look (as in the Demesne app).
@@ -92,6 +93,7 @@ install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
 install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
 install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-desktop
+install -Dm0644 %{SOURCE5} %{buildroot}%{_sysconfdir}/profile.d/demesne-prompt.sh
 # Line icons for the dock's apps; everything else falls back to COSMIC's icons.
 install -d %{buildroot}%{_datadir}/icons
 cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
@@ -152,6 +154,7 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_libexecdir}/demesne-apply-cosmic-theme
 %{_libexecdir}/demesne-apply-cosmic-dock
 %{_libexecdir}/demesne-apply-cosmic-desktop
+%config(noreplace) %{_sysconfdir}/profile.d/demesne-prompt.sh
 %{_datadir}/cosmic/com.system76.CosmicThemeBundle.milky-way-*
 %{_datadir}/icons/Demesne
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
@@ -164,6 +167,8 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
   Milky Way Night and Dawn as Settings theme bundles, 10-12 px corners and a
   quiet focus outline, the terminal's colours and JetBrains Mono by default,
   and Demesne folder, file-type and app icons
+- A "~/Work ›" shell prompt in the theme's colours (/etc/profile.d)
+
 * Mon Nov 30 2026 Demesne Developers - 0.3-6
 - Dock: the d mark opens the composer, and your agents follow the apps as
   planets (demesne-dock)
