@@ -1,69 +1,77 @@
 # Demesne design
 
-*Your machine. Your estate.*
+*Your machine, your rules.*
 
 Demesne is an agent OS that stays yours: agents work for you inside walls you
-set, everything they do is written down, and anything can be undone. The look
-says the same thing. It borrows from heraldry, the old language of who holds
-what, made flat and modern.
+set, everything they do is written down, and anything can be undone. The OS
+wears the same look as the Demesne app ([demesne-cli](https://github.com/Shingi-Michael/demesne-cli)):
+the release is **Milky Way**, so the desktop is the black of space, starlight
+text and a cool blue for what you press.
 
 ## Principles
 
-1. **You hold the land.** The owner decides; agents are tenants with a charter.
-   No agent runs, reaches the network or touches a file without a rule that
-   allows it, and "no agent at all" is a first-class choice.
+1. **You hold the controls.** The owner decides; agents get a charter. No agent
+   runs, reaches the network or touches a file without a rule that allows it,
+   and "no agent at all" is a first-class choice.
 2. **Nothing is hidden.** Every agent session is in the Ledger: when it ran,
    what it changed, which hosts it reached or was refused.
 3. **Everything can be undone.** Updates and agent sessions are snapshotted.
    Undo is one command or one button, never a recovery procedure.
 4. **Local first.** Local models and offline agents are as easy to pick as cloud ones.
-5. **Calm, not clever.** Flat colour, plain words, few surfaces. The OS
-   should feel like a well-kept house, not a dashboard.
+5. **Minimal surface.** Fold a new fact into an existing row, chip or tooltip
+   before adding anything new. No extra menus or side panels.
 
-## Palette: tinctures, modernised
+## Palette: Milky Way
 
-| Tincture | Hex | Role |
-| --- | --- | --- |
-| Sable | `#16181C` | Dark background |
-| Parchment | `#F2EBDD` | Light background, text on dark |
-| Or | `#C9A247` | Accent on dark (focus, selection, progress) |
-| Vert | `#1F5A45` | Accent on light, "safe / allowed" |
-| Gules | `#8C2F2B` | Destructive actions, "blocked / refused" |
-| Azure | `#1E3557` | Information, links, secondary fields |
-| Stone | `#8A8478` | Muted text, lines, disabled |
+The values are the Demesne app's own (`packages/brand/src/theme.ts` in
+demesne-cli), so the app and the OS match exactly.
+
+| Name | Night | Dawn | Role |
+| --- | --- | --- | --- |
+| Ink | `#08090D` | `#F7F7FC` | Background: desktop, login, boot |
+| Surface | `#0E1016` | `#EFF0F7` | Windows, panels |
+| Raised | `#181B23` | `#E3E5F0` | Cards, hover, the dock |
+| Rule | `#1F2330` | `#CDD1E0` | Hairline dividers and borders |
+| Paper | `#DCDEE2` | `#24283A` | Text |
+| Secondary | `#B3B7BD` | `#4A4F63` | Quieter text |
+| Muted | `#80858C` | `#565D75` | Labels, timestamps |
+| Electric | `#8FB0FB` | `#3054C0` | **The accent**: what you press, focus, selection |
+| Thinking | `#E7B96A` | `#855400` | An agent is thinking or working |
+| Citron | `#71C994` | `#166A3F` | Allowed, running |
+| Signal | `#EF8B8B` | `#B3302A` | Blocked, stop, remove |
 
 Rules:
 
-- Flat colour only: no gradients, glows or textures.
-- One accent per surface: Or on Sable (dark) or Vert on Parchment (light).
-- Gules means "this removes or refuses something". Never use it for decoration.
+- Blue stays the accent. Pink only ever marks "where you are"; never use it in place of blue.
+- Amber means an agent is busy. Red means something was refused or will be removed.
 - Colours come from the theme file; apps don't hard-code hex values.
 
 ## Type
 
-- **Wordmark and display:** Cormorant SemiBold, capitals, widely tracked
-  (0.32 em). Used for the wordmark and large headings only.
-- **Interface:** the COSMIC default (Open Sans / Noto Sans). Body 11 pt, line height 1.4.
-- **Mono:** Noto Sans Mono for the terminal, paths, hosts and commands.
-- Sentence case everywhere except the wordmark.
+- **Interface:** Inter (`rsms-inter-fonts`), sentence case everywhere.
+  Headings 600, body 400.
+- **Mono:** JetBrains Mono (or Noto Sans Mono) for the terminal, paths, hosts and commands.
+- The wordmark is "Demesne" in Inter SemiBold with "Milky Way" beneath it.
 
-## Spacing and shape
+## Shape and layout
 
-- 4 px base grid: 4, 8, 12, 16, 24, 32, 48.
-- Corner radius: 8 px for controls, 12 px for cards and windows. The mark's
-  tile uses ~11% of its width.
-- Lines are 1 px Stone at 30–40% opacity. No drop shadows inside apps.
+- Rounded corners: 10 to 12 px for windows and boxes, pills for small buttons.
+- **Lists always have demarcation:** rows with hairline dividers inside one rounded box.
+- **Text never sits on top of a drawing.** Artwork gets its own band (login,
+  welcome); words go below it on the plain background.
+- Things line up: shared edges and symmetry first, off-centre only on purpose.
+- Lines are 1 px in Rule. Shadows only under floating windows.
 
-## Iconography
+## Iconography and art
 
-- **The mark:** a rounded tile divided per chevron, with a Parchment chief, a Vert
-  base, an Or chevron and an Or lozenge. It reads as a roof, an estate. Used as
-  the OS logo, the boot splash, and small in a wallpaper corner. No shields,
-  crowns, swords or lions.
-- **Agent badges:** each agent gets a simple heraldic badge, a tincture plus
-  one charge (e.g. Claude: Or field, Sable pale; Codex: Azure, Parchment bend;
-  opencode: Vert, Or chevronel; local model: Sable, Parchment roundel). They're
-  used in the Agents app and the Ledger so you can tell agents apart at a glance.
+- **The mark:** a lowercase d whose full stop is the release's sign. For Milky
+  Way the full stop is a blue ringed planet. On an app-icon tile it sits on Ink
+  with a faint edge. Small sizes keep the d and the planet.
+- **Art:** the app's Milky Way night (a dark planet's lit edge under the soft
+  band of the Milky Way) and dawn images. Drawn starfields with small sparkle
+  stars. No spiral galaxies, no photos.
+- **Agent badges:** each agent is a small planet in a role colour on a raised
+  tile (Claude amber, Codex blue, opencode green, a local model starlight with a ring).
 - **Interface icons:** the COSMIC symbolic set. Don't mix in other styles.
 
 ## Voice
@@ -79,7 +87,7 @@ Rules:
 
 | Surface | What it's for |
 | --- | --- |
-| Welcome ("Claim your demesne") | Runs once after first login. Choose agents (None is first), privacy defaults and light or dark. |
+| Welcome ("Welcome to your Demesne") | Runs once after first login. Choose agents (None is first), privacy defaults and night or dawn. |
 | Agents app + panel launcher | See running agent sessions and what their charters allow; pause or stop them; Super+A opens your default agent. |
 | Ledger | Timeline of agent sessions: files changed, hosts allowed or blocked, with an Undo per session. |
 | `demesne` CLI | Everything above from a terminal: `demesne agent`, `charter`, `undo`, `ledger`, `theme`, `model`, `update`. |
@@ -91,7 +99,8 @@ its wallpaper next to it. It holds colours for the interface and terminal,
 light or dark mode, the wallpaper file and the boot splash name.
 `demesne theme set <name>` applies it to COSMIC (accent, background, mode,
 wallpaper) and the terminal. Run with sudo, it also sets the boot splash.
-Themes can't run code. Shipped: `heraldic-dark` (default) and `heraldic-light`.
+Themes can't run code. Shipped: `milky-way-night` (default) and `milky-way-dawn`
+(the 0.2 names `heraldic-dark` and `heraldic-light` still work).
 
-Brand assets (mark, wordmark, wallpapers, splash images) are generated from
-the palette by `branding/generate.py`. See `branding/palette.md`.
+Brand assets (mark, wordmark, wallpapers, splash images, badges) are generated
+by `branding/generate.py`. See `branding/palette.md`.

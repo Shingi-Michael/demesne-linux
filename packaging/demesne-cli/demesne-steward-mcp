@@ -32,7 +32,7 @@ TOOLS = [
     {"name": "get_setting", "description": "Read a desktop setting: theme, dark_mode, wallpaper or night_light.",
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string",
                      "enum": ["theme", "dark_mode", "wallpaper", "night_light"]}}, "required": ["name"]}},
-    {"name": "set_setting", "description": "Change a desktop setting: theme (heraldic-dark|heraldic-light), "
+    {"name": "set_setting", "description": "Change a desktop setting: theme (milky-way-night|milky-way-dawn), "
                                            "dark_mode (true|false), wallpaper (a path) or night_light (true|false).",
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string",
                      "enum": ["theme", "dark_mode", "wallpaper", "night_light"]}, "value": {"type": "string"}},

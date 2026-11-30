@@ -1,5 +1,5 @@
 #!/usr/bin/sh
-# Set Demesne's Heraldic look as COSMIC's system defaults (theme builder
+# Set Demesne's Milky Way look as COSMIC's system defaults (theme builder
 # colours and default wallpaper). These files belong to cosmic-settings and
 # cosmic-bg, so demesne-themes re-runs this from an RPM trigger whenever those
 # are installed or updated.
@@ -11,26 +11,32 @@ T=/usr/share/demesne/themes
 # as "None"), so remove each one before writing, or every key gets the last value.
 put() { rm -f "$1"; printf '%s' "$2" > "$1"; }
 
-# Dark: Sable background, Or accent.     Light: Parchment background, Vert accent.
-# Destructive actions use Gules in both.
+# Night: ink #08090D, electric blue #8FB0FB accent, signal #EF8B8B for destructive.
+# Dawn:  #F7F7FC background, #3054C0 accent, #B3302A for destructive.
 B="$D/com.system76.CosmicTheme.Dark.Builder/v2"
 if [ -d "$B" ]; then
-    put "$B/accent" 'Some((red: 0.788, green: 0.635, blue: 0.278))'
-    put "$B/bg_color" 'Some((red: 0.086, green: 0.094, blue: 0.110, alpha: 1.0))'
-    put "$B/destructive" 'Some((red: 0.549, green: 0.184, blue: 0.169))'
+    put "$B/accent" 'Some((red: 0.561, green: 0.690, blue: 0.984))'
+    put "$B/bg_color" 'Some((red: 0.031, green: 0.035, blue: 0.051, alpha: 1.0))'
+    put "$B/destructive" 'Some((red: 0.937, green: 0.545, blue: 0.545))'
+    put "$B/success" 'Some((red: 0.443, green: 0.788, blue: 0.580))'
+    put "$B/warning" 'Some((red: 0.906, green: 0.725, blue: 0.416))'
+    put "$B/text_tint" 'Some((red: 0.863, green: 0.871, blue: 0.886))'
 fi
 B="$D/com.system76.CosmicTheme.Light.Builder/v2"
 if [ -d "$B" ]; then
-    put "$B/accent" 'Some((red: 0.122, green: 0.353, blue: 0.271))'
-    put "$B/bg_color" 'Some((red: 0.949, green: 0.922, blue: 0.867, alpha: 1.0))'
-    put "$B/destructive" 'Some((red: 0.549, green: 0.184, blue: 0.169))'
+    put "$B/accent" 'Some((red: 0.188, green: 0.329, blue: 0.753))'
+    put "$B/bg_color" 'Some((red: 0.969, green: 0.969, blue: 0.988, alpha: 1.0))'
+    put "$B/destructive" 'Some((red: 0.702, green: 0.188, blue: 0.165))'
+    put "$B/success" 'Some((red: 0.086, green: 0.416, blue: 0.247))'
+    put "$B/warning" 'Some((red: 0.522, green: 0.329, blue: 0.000))'
+    put "$B/text_tint" 'Some((red: 0.141, green: 0.157, blue: 0.227))'
 fi
 
 # Default wallpaper for the desktop and the greeter. COSMIC's greeter can't
 # decode the .jxl defaults, so point the system default at the PNGs.
-for v in "com.system76.CosmicBackground:heraldic-dark" \
-         "com.system76.CosmicBackground.Dark:heraldic-dark" \
-         "com.system76.CosmicBackground.Light:heraldic-light"; do
+for v in "com.system76.CosmicBackground:milky-way-night" \
+         "com.system76.CosmicBackground.Dark:milky-way-night" \
+         "com.system76.CosmicBackground.Light:milky-way-dawn"; do
     comp="${v%%:*}"; theme="${v#*:}"
     [ -d "$D/$comp/v1" ] || continue
     rm -f "$D/$comp/v1/all"

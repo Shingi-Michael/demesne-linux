@@ -1,9 +1,9 @@
 # Demesne themes: data-only theme files, their wallpapers and boot splashes.
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
-Version:        0.2
-Release:        3
-Summary:        Demesne themes: Heraldic Dark and Heraldic Light
+Version:        0.3
+Release:        1
+Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
@@ -14,6 +14,8 @@ Source1:        demesne-apply-cosmic-theme
 Source2:        demesne-greeter-wallpaper.tmpfiles
 
 Requires:       plymouth-plugin-script
+# The interface font of the Milky Way look (as in the Demesne app).
+Requires:       rsms-inter-fonts
 Requires(post): plymouth-scripts
 # Our wallpapers take over the distribution-default wallpaper paths that
 # cosmic-bg (and the COSMIC greeter) point at.
@@ -22,9 +24,10 @@ Provides:       system-backgrounds-compat = 46
 Obsoletes:      desktop-backgrounds-compat < 46
 
 %description
-Demesne's "modern heraldic" themes. Each theme is one data file
+Demesne's Milky Way themes, matching the Demesne app: the black of space,
+starlight text and a cool blue accent. Each theme is one data file
 (/usr/share/demesne/themes/<name>/theme.toml) with its wallpaper and a
-matching Plymouth boot splash. Heraldic Dark is the default.
+matching Plymouth boot splash. Milky Way Night is the default.
 
 %prep
 
@@ -32,26 +35,29 @@ matching Plymouth boot splash. Heraldic Dark is the default.
 
 %install
 B=%{_sourcedir}/branding
-for t in heraldic-dark heraldic-light; do
+for t in milky-way-night milky-way-dawn; do
     d=%{buildroot}%{_datadir}/demesne/themes/$t
     install -Dm0644 %{_sourcedir}/themes/$t/theme.toml $d/theme.toml
 done
-for v in dark light; do
-    d=%{buildroot}%{_datadir}/demesne/themes/heraldic-$v
-    install -m0644 $B/wallpapers/demesne-$v.jxl $d/wallpaper.jxl
-    install -m0644 $B/wallpapers/demesne-$v.png $d/wallpaper.png
+for v in night:dark dawn:light; do
+    d=%{buildroot}%{_datadir}/demesne/themes/milky-way-${v%%:*}
+    install -m0644 $B/wallpapers/demesne-${v#*:}.jxl $d/wallpaper.jxl
+    install -m0644 $B/wallpapers/demesne-${v#*:}.png $d/wallpaper.png
 done
+# Old theme names (0.2) keep working for anyone who set them.
+ln -s milky-way-night %{buildroot}%{_datadir}/demesne/themes/heraldic-dark
+ln -s milky-way-dawn  %{buildroot}%{_datadir}/demesne/themes/heraldic-light
 
 bg=%{buildroot}%{_datadir}/backgrounds
 install -d $bg/images
-ln -s ../demesne/themes/heraldic-light/wallpaper.jxl $bg/default.jxl
-ln -s ../demesne/themes/heraldic-dark/wallpaper.jxl  $bg/default-dark.jxl
-ln -s ../../demesne/themes/heraldic-light/wallpaper.jxl $bg/images/default.jxl
-ln -s ../../demesne/themes/heraldic-dark/wallpaper.jxl  $bg/images/default-dark.jxl
+ln -s ../demesne/themes/milky-way-dawn/wallpaper.jxl $bg/default.jxl
+ln -s ../demesne/themes/milky-way-night/wallpaper.jxl $bg/default-dark.jxl
+ln -s ../../demesne/themes/milky-way-dawn/wallpaper.jxl $bg/images/default.jxl
+ln -s ../../demesne/themes/milky-way-night/wallpaper.jxl $bg/images/default-dark.jxl
 
 # One Plymouth theme per Demesne theme (colours can't be read at boot).
 mk_ply() {
-    name=$1 bg=$2 fg=$3 bar=$4
+    name=$1 bg=$2 fg=$3 bar=$4 mark=$5
     d=%{buildroot}%{_datadir}/plymouth/themes/$name
     install -d $d
     sed -e "s/@BG@/$bg/" -e "s/@FG@/$fg/" %{SOURCE0} > $d/$name.script
@@ -65,17 +71,18 @@ ModuleName=script
 ImageDir=/usr/share/plymouth/themes/$name
 ScriptFile=/usr/share/plymouth/themes/$name/$name.script
 PLY
-    install -m0644 $B/plymouth/mark.png $B/plymouth/track.png $d/
+    install -m0644 $B/plymouth/$mark $d/mark.png
+    install -m0644 $B/plymouth/track.png $d/
     install -m0644 $B/plymouth/$bar $d/bar.png
 }
-mk_ply demesne-heraldic-dark  "0.086, 0.094, 0.110" "0.95, 0.92, 0.87" bar.png
-mk_ply demesne-heraldic-light "0.949, 0.922, 0.867" "0.09, 0.09, 0.11" bar-vert.png
+mk_ply demesne-milky-way-night "0.031, 0.035, 0.051" "0.86, 0.87, 0.89" bar.png      mark.png
+mk_ply demesne-milky-way-dawn  "0.969, 0.969, 0.988" "0.14, 0.16, 0.23" bar-vert.png mark-dawn.png
 
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
 install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %post
-plymouth-set-default-theme demesne-heraldic-dark || :
+plymouth-set-default-theme demesne-milky-way-night || :
 
 %triggerin -- cosmic-settings cosmic-bg
 %{_libexecdir}/demesne-apply-cosmic-theme || :
@@ -87,12 +94,16 @@ plymouth-set-default-theme demesne-heraldic-dark || :
 %dir %{_datadir}/backgrounds/images
 %{_datadir}/backgrounds/images/default.jxl
 %{_datadir}/backgrounds/images/default-dark.jxl
-%{_datadir}/plymouth/themes/demesne-heraldic-dark
-%{_datadir}/plymouth/themes/demesne-heraldic-light
+%{_datadir}/plymouth/themes/demesne-milky-way-night
+%{_datadir}/plymouth/themes/demesne-milky-way-dawn
 %{_libexecdir}/demesne-apply-cosmic-theme
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-1
+- Milky Way: Night and Dawn themes in the Demesne app's palette, its night and
+  dawn wallpapers, the d-and-ringed-planet boot splash; Inter as the UI font
+
 * Sun Nov 29 2026 Demesne Developers - 0.2-3
 - Don't write through hard-linked COSMIC defaults (all keys became Gules)
 

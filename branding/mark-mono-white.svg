@@ -1,8 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-<mask id="mm-cut">
-  <rect width="512" height="512" rx="56" fill="#fff"/>
-  <polygon points="0,435.2 256.0,179.2 512,435.2 512,500.3669609541522 256.0,244.3669609541522 0,500.3669609541522" fill="#000"/>
-  <polygon points="256.0,43.519999999999996 289.28,89.6 256.0,135.68 222.72,89.6" fill="#000"/>
-</mask>
-<rect width="512" height="512" rx="56" fill="#FFFFFF" mask="url(#mm-cut)"/>
+<defs></defs>
+<g transform="scale(5.1200)"><circle cx="43" cy="59" r="15" fill="none" stroke="#FFFFFF" stroke-width="9"/><path d="M58 24V74" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/><g transform="translate(80 66.5) rotate(-20)"><path d="M-14 0A14 4.4 0 0 1 14 0" fill="none" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round"/><circle r="7.2" fill="#FFFFFF"/><path d="M-14 0A14 4.4 0 0 0 14 0" fill="none" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round"/></g></g>
 </svg>

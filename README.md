@@ -2,7 +2,7 @@
 
 # Demesne
 
-*Your machine. Your estate.*
+*Your machine, your rules.*
 
 Demesne is an agent OS built on Fedora. AI agents can work for you, but only inside
 walls you set: each agent runs in a sandbox (**the Keep**) under a written set of rules
@@ -10,7 +10,8 @@ walls you set: each agent runs in a sandbox (**the Keep**) under a written set o
 changed can be undone (**Undo**). "No agent at all" is a first-class choice, and local
 models make offline agents as easy as cloud ones.
 
-Status: 0.2 "Freehold", development builds. COSMIC desktop, Fedora 45.
+Status: 0.3 "Milky Way", development builds. COSMIC desktop, Fedora 45.
+It wears the same Milky Way look as the [Demesne app](https://github.com/Shingi-Michael/demesne-cli).
 
 ## The agent model
 
@@ -73,7 +74,7 @@ checkout lives elsewhere. `build-packages.sh` builds Demesne's own RPMs (`packag
 | `packaging/demesne-release` | os-release, issue, motd, package repo; replaces fedora-release |
 | `packaging/demesne-cli` | `demesne` command, Keep, Steward, Ledger, theme and model tools, default charters |
 | `packaging/demesne-apps` | Welcome, Agents and Ledger apps (GTK 4 / libadwaita), shortcuts |
-| `packaging/demesne-themes` | Heraldic Dark / Light themes, wallpapers, boot splashes |
+| `packaging/demesne-themes` | Milky Way Night / Dawn themes, wallpapers, boot splashes |
 | `packaging/demesne-logos` | The mark as system logos and icons |
 | `packaging/demesne-desktop` | First-boot account setup, shared folder service |
 | `overrides/` | Patches for Fedora packages Demesne rebuilds |

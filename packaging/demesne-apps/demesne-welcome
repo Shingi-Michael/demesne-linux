@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Claim your demesne: Demesne's welcome, run once after the first login.
+"""Welcome to Demesne: Demesne's welcome, run once after the first login.
 
 Choose an agent (none is a real choice), privacy defaults and light or dark.
 Writes ~/.config/demesne/{settings.toml,default-agent,welcome-done}.
@@ -61,13 +61,16 @@ class Welcome(Adw.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, valign=Gtk.Align.CENTER,
                       halign=Gtk.Align.CENTER, vexpand=True)
         box.append(ui.mark(128))
-        w = Gtk.Label(label="DEMESNE")
+        w = Gtk.Label(label="Demesne")
         w.add_css_class("demesne-wordmark")
         box.append(w)
-        t = Gtk.Label(label="Claim your demesne")
+        r = Gtk.Label(label="Milky Way")
+        r.add_css_class("demesne-muted")
+        box.append(r)
+        t = Gtk.Label(label="Welcome to your Demesne")
         t.add_css_class("title-1")
         box.append(t)
-        s = Gtk.Label(label="Your machine. Your estate.\nAgents can work for you here, inside walls you set.\n"
+        s = Gtk.Label(label="Your machine, your rules.\nAgents can work for you here, inside walls you set.\n"
                             "Everything they do is written down, and anything can be undone.",
                       justify=Gtk.Justification.CENTER)
         s.add_css_class("demesne-muted")
@@ -127,7 +130,7 @@ class Welcome(Adw.ApplicationWindow):
     def page_look(self):
         box = Gtk.Box(spacing=24, halign=Gtk.Align.CENTER, margin_top=12)
         first = None
-        for name, label in (("heraldic-dark", "Dark"), ("heraldic-light", "Light")):
+        for name, label in (("milky-way-night", "Night"), ("milky-way-dawn", "Dawn")):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             pic = Gtk.Picture.new_for_filename(str(ui.THEMES / name / "wallpaper.png"))
             pic.set_size_request(260, 146)
@@ -142,7 +145,7 @@ class Welcome(Adw.ApplicationWindow):
             radio.connect("toggled", lambda r, n=name: r.get_active() and self.set_theme(n))
             card.append(radio)
             box.append(card)
-        return self.page("Light or dark", "Heraldic colours either way. `demesne theme` changes it later.", box)
+        return self.page("Night or dawn", "Milky Way either way. `demesne theme` changes it later.", box)
 
     def set_theme(self, name):
         self.choice["theme"] = name

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3 "Milky Way" (development)
+
+The OS now wears the Demesne app's Milky Way look.
+
+- **Palette**: the app's own colours: the black of space, starlight text, a
+  cool blue accent, amber while an agent works. Themes `milky-way-night`
+  (default) and `milky-way-dawn`; the 0.2 names still work.
+- **Mark**: the d whose full stop is a ringed planet, as logos, icons and the
+  boot splash.
+- **Wallpapers**: the app's Milky Way night and dawn art, on the desktop and the
+  login screen.
+- **Type**: Inter for the interface.
+- **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
+  lists and planet badges. The welcome is now "Welcome to your Demesne".
+- Release renamed from "Freehold" to "Milky Way".
+
 ## 0.2 "Freehold" (development)
 
 The first agent OS release.

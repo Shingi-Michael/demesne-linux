@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        5
+Release:        6
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -65,6 +65,9 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.1-6
+- Themes renamed to milky-way-night / milky-way-dawn (old names still work)
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-5
 - demesne model (RamaLama), local agent charter, Keep local_ports; agent ps/stop/pause/resume
 

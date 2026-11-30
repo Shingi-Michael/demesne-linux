@@ -1,8 +1,8 @@
-# Demesne logos: the heraldic mark under the icon and pixmap names that
+# Demesne logos: the Milky Way mark under the icon and pixmap names that
 # desktops, About pages and boot tools look for. Replaces fedora-logos and
 # generic-logos. Artwork comes from branding/ (see branding/palette.md).
 Name:           demesne-logos
-Version:        0.1
+Version:        0.3
 Release:        1
 Summary:        Demesne logos and icons
 License:        MIT
@@ -16,7 +16,8 @@ Conflicts:      generic-logos
 Obsoletes:      generic-logos < 100
 
 %description
-The Demesne mark (a per-chevron tile: Parchment, Or and Vert) installed as the
+The Demesne mark (a d whose full stop is a ringed planet, as in the Demesne
+app) installed as the
 distribution logo, os-release LOGO icon (demesne-logo-icon) and compatibility
 names used by Fedora software.
 
@@ -67,5 +68,8 @@ cp -a $B/mark.svg $B/mark-mono-white.svg $B/mark-mono-black.svg \
 %{_datadir}/demesne/branding
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-1
+- Milky Way mark: the d and its ringed-planet full stop
+
 * Sat Nov 28 2026 Demesne Developers - 0.1-1
 - Heraldic mark ("modern heraldic" direction)
