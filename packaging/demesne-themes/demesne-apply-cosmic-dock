@@ -1,7 +1,7 @@
 #!/usr/bin/sh
 # Demesne's glass dock (the Milky Way board, "The dock, in glass"): one
-# floating capsule with the d mark (opens the launcher), then the pinned apps
-# drawn as line icons. Glass = a see-through panel that COSMIC blurs, with a
+# floating capsule with the d mark (opens the composer), then the pinned apps
+# drawn as line icons, then your agents as planets (demesne-dock). Glass = a see-through panel that COSMIC blurs, with a
 # hairline rim. These are COSMIC's system defaults (owned by cosmic-panel,
 # cosmic-applets and cosmic-settings), so demesne-themes re-runs this from an
 # RPM trigger whenever those are installed or updated. A user's own changes in
@@ -21,7 +21,7 @@ put() {
 }
 
 K="$D/com.system76.CosmicPanel.Dock/v1"
-put "$K/plugins_center" 'Some(["com.system76.CosmicPanelLauncherButton", "com.system76.CosmicAppList"])'
+put "$K/plugins_center" 'Some(["org.demesne.ComposerButton", "com.system76.CosmicAppList", "org.demesne.AgentPlanets"])'
 put "$K/anchor_gap" 'true'
 put "$K/expand_to_edges" 'false'
 put "$K/background" 'ThemeDefault'

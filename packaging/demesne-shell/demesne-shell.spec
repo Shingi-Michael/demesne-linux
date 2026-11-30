@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        1
+Release:        2
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -14,6 +14,7 @@ Requires:       python3-cairo
 Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       demesne-engine
+Requires:       demesne-dock
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
 
@@ -35,6 +36,8 @@ install -Dm0644 $S/composer.py %{buildroot}%{_datadir}/demesne/shell/composer.py
 install -Dm0644 $S/demesne_engine.py %{buildroot}%{_datadir}/demesne/shell/demesne_engine.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
+install -Dm0644 $S/org.demesne.ComposerButton.desktop %{buildroot}%{_datadir}/applications/org.demesne.ComposerButton.desktop
+install -Dm0644 $S/branding/mark.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
 install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %files
@@ -42,9 +45,15 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_datadir}/demesne/shell
 %{_bindir}/demesne-composer
 %{_datadir}/applications/org.demesne.Composer.desktop
+%{_datadir}/applications/org.demesne.ComposerButton.desktop
+%{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Mon Nov 30 2026 Demesne Developers - 0.1-2
+- The d mark in the dock opens the composer; --session opens a chat (from a
+  planet in the dock)
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-1
 - The composer on Super: Ask/Auto/Plan, folder, model picker with thinking,
   context ring, turns in place with the permission row, and the right-edge

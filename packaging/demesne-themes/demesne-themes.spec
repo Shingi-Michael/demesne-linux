@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        5
+Release:        6
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -116,6 +116,10 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Mon Nov 30 2026 Demesne Developers - 0.3-6
+- Dock: the d mark opens the composer, and your agents follow the apps as
+  planets (demesne-dock)
+
 * Sun Nov 29 2026 Demesne Developers - 0.3-5
 - Ship COSMIC's computed theme, not only the builder: the accent, lock
   screen, blur flags and icon theme were still stock (cyan) until Settings

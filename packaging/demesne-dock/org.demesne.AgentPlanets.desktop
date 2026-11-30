@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Agents
+Comment=Your Demesne agents as planets: amber working, red asks you, green ready
+Type=Application
+Exec=demesne-agent-planets
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Demesne;Agents;
+Icon=org.demesne.Agents
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-OverflowPriority=10

@@ -6,6 +6,7 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$SRC/mkosi.packages"
 TOP="$(mktemp -d)"
+SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
 trap 'rm -rf "$TOP"' EXIT
 mkdir -p "$OUT"
 for spec in "$SRC"/packaging/*/*.spec; do
@@ -19,6 +20,10 @@ for spec in "$SRC"/packaging/*/*.spec; do
     mkdir -p "$srcdir"
     cp -a "$(dirname "$spec")"/. "$srcdir"/
     if [[ -d "$SRC/branding" ]]; then cp -a "$SRC/branding" "$srcdir/branding"; fi
+    # Rust packages (demesne-dock) need their build dependencies.
+    if grep -q '^BuildRequires: *cargo' "$spec" && command -v dnf >/dev/null; then
+        $SUDO dnf builddep -y -q "$spec" >/dev/null
+    fi
     rpmbuild -bb --quiet \
         --define "_topdir $TOP" \
         --define "_sourcedir $srcdir" \

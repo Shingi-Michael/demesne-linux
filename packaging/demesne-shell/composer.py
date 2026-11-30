@@ -364,6 +364,8 @@ class Composer(Gtk.Application):
         elif "--model" in args:
             self.show()
             self.picker.set_reveal_child(True)
+        elif "--session" in args and args.index("--session") + 1 < len(args):
+            self.open_session(args[args.index("--session") + 1])
         else:
             self.toggle()
         return 0
@@ -384,6 +386,20 @@ class Composer(Gtk.Application):
             STATE.write_text(json.dumps(self.state, indent=1))
         except OSError:
             pass
+
+    def open_session(self, session_id):
+        """Show one chat (from a planet in the dock): its folder, its last turn."""
+        def done(state):
+            root = ((state.get("session") or {}).get("workspace") or {}).get("root")
+            if root:
+                self.workspace = pathlib.Path(root)
+                self._update_where()
+            self.session_id = session_id
+            self._save_state()
+            self._update_cards()
+            self._follow(session_id, replay=True)
+            self.show()
+        self._bg(lambda: engine.session(session_id), done)
 
     def toggle(self):
         if self.window.get_visible():
