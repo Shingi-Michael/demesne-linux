@@ -1,0 +1,1086 @@
+"""The Demesne composer: press Super anywhere, say what to do.
+
+A glass bar at the bottom of the screen, over whatever is open. It talks to
+the Demesne engine (the agent harness's daemon), so chats, models, tools and
+permissions are the same as in the Demesne app. While it is open the cards sit
+on the right edge: Environment, Context, Changes and Agents. A turn runs in
+place above the input, and asks for permission there. Esc closes it; the turn
+keeps running.
+
+Runs as one background process per session (started at login with
+--background); pressing Super runs `demesne-composer`, which toggles it.
+"""
+import json
+import math
+import os
+import pathlib
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import demesne_engine as engine  # noqa: E402
+
+HOME = pathlib.Path.home()
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "composer.json"
+
+INK, SURF, RAISED, RULE = "#08090D", "#0E1016", "#181B23", "#1F2330"
+PAPER, STRONG, SEC, MUTED = "#DCDEE2", "#E8EBF4", "#B3B7BD", "#80858C"
+BLUE, AMBER, GREEN, RED, EDGE = "#8FB0FB", "#E7B96A", "#71C994", "#EF8B8B", "#333949"
+HAIR = "rgba(255,255,255,0.09)"
+
+P = dict(
+    folder="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+    term="M4 5h16v14H4zM8 10l2.5 2L8 14M13 14h3",
+    file="M7 3h7l4 4v14H7zM14 3v4h4",
+    pc="M4 5h16v11H4zM9 20h6M12 16v4",
+    cube="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5",
+    undo="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
+    plus="M12 5v14M5 12h14",
+    up="M12 19V5M6 11l6-6 6 6",
+    stop="M7 7h10v10H7z",
+    search="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
+    pen="M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+    globe="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18",
+    people="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3.5 6",
+    trash="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+    move="M5 12h14M13 6l6 6-6 6",
+    branch="M7 4v12M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 8c0 4-10 3-10 8",
+)
+
+TOOLS = {
+    "read_file": ("Read", "search", BLUE), "read_files": ("Read", "search", BLUE),
+    "list_files": ("List", "folder", BLUE), "search_files": ("Search", "search", BLUE),
+    "edit_file": ("Edit", "pen", AMBER), "write_file": ("Write", "pen", AMBER),
+    "move_path": ("Move", "move", AMBER), "delete_path": ("Delete", "trash", RED),
+    "run_command": ("Run", "term", BLUE), "command_logs": ("Logs", "term", BLUE),
+    "command_stop": ("Stop", "stop", BLUE), "wait_for": ("Wait", "term", MUTED),
+    "git_status": ("Git", "branch", BLUE), "git_diff": ("Diff", "branch", BLUE),
+    "git_history": ("History", "branch", BLUE), "ask_user": ("Ask", "people", AMBER),
+}
+CHANGES = {"edit_file", "write_file", "move_path", "delete_path"}
+MODES = [("ask", "Ask", PAPER), ("auto", "Auto", AMBER), ("plan", "Plan", BLUE)]
+
+CSS = f"""
+window.dm-layer {{ background: transparent; color: {PAPER};
+  font-family: "Inter", "Inter Variable", sans-serif; }}
+.glass {{
+  border-radius: 16px;
+  background-image: radial-gradient(circle at 0% 0%, rgba(255,255,255,0.10), transparent 60%),
+                    linear-gradient(180deg, rgba(44,47,58,0.86), rgba(16,18,24,0.93));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 0 0 1px rgba(255,255,255,0.10),
+              0 18px 40px -16px rgba(0,0,0,0.85);
+  margin: 0 18px 18px 18px;
+}}
+.card.glass {{ border-radius: 14px; margin: 0 18px 0 18px; }}
+.hair-top {{ border-top: 1px solid {HAIR}; }}
+textview.input, textview.input text {{ background: transparent; color: {STRONG}; font-size: 16px; caret-color: {BLUE}; }}
+.placeholder {{ color: {MUTED}; font-size: 16px; }}
+button.flat-dm {{ background: none; box-shadow: none; border: none; padding: 0 2px; min-height: 0; min-width: 0; }}
+button.flat-dm:hover label {{ color: {STRONG}; }}
+button.send {{ border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; background: {RAISED}; border: none; box-shadow: none; }}
+button.send.on {{ background: {BLUE}; }}
+.row-text {{ font-size: 13px; color: {SEC}; }}
+.mode {{ font-weight: 600; font-size: 13px; }}
+label.strong {{ color: {STRONG}; }}
+label.paper {{ color: {PAPER}; }}
+label.muted {{ color: {MUTED}; }}
+label.sec {{ color: {SEC}; }}
+.mono {{ font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; }}
+.small {{ font-size: 12px; }}
+.semibold {{ font-weight: 600; }}
+.bubble {{ background: rgba(255,255,255,0.09); border-radius: 14px; padding: 9px 14px; font-size: 14px; color: {STRONG}; }}
+.steps {{ border-left: 1px solid {HAIR}; padding-left: 14px; }}
+.reply {{ font-size: 14px; color: {PAPER}; }}
+.ask-row {{ border: 1px solid {AMBER}; border-radius: 10px; background: rgba(8,9,13,0.55); padding: 10px 14px; font-size: 13px; }}
+.ask-row button label {{ font-size: 13px; }}
+.error-row {{ border: 1px solid {RED}; border-radius: 10px; background: rgba(8,9,13,0.55); padding: 10px 14px; font-size: 13px; }}
+.card-title {{ font-size: 13px; font-weight: 600; color: {STRONG}; }}
+label.amber {{ color: {AMBER}; }} label.green {{ color: {GREEN}; }} label.red {{ color: {RED}; }} label.blue {{ color: {BLUE}; }}
+.search {{ border: 1px solid #425072; border-radius: 10px; background: rgba(8,9,13,0.5); min-height: 36px; padding: 0 10px; color: {STRONG}; }}
+.search text {{ background: transparent; color: {STRONG}; }}
+.models {{ border: 1px solid {HAIR}; border-radius: 10px; background: rgba(8,9,13,0.35); }}
+.model-row {{ padding: 9px 14px; }}
+.model-row.sel {{ background: rgba(143,176,251,0.14); }}
+.caps {{ font-size: 12px; font-weight: 600; letter-spacing: 1px; color: {MUTED}; }}
+.key-entry {{ border: 1px solid {EDGE}; border-radius: 10px; background: rgba(8,9,13,0.5); min-height: 34px; padding: 0 10px; }}
+"""
+
+
+def svg_icon(name, size=16, color=SEC, width=1.7):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size * 2}" height="{size * 2}" viewBox="0 0 24 24" '
+           f'fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">'
+           f'<path d="{P[name]}"/></svg>')
+    try:
+        texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(svg.encode()))
+        img = Gtk.Image.new_from_paintable(texture)
+    except GLib.Error:
+        img = Gtk.Image()
+    img.set_pixel_size(size)
+    return img
+
+
+def label(text="", *classes, xalign=0.0, wrap=False, mono=False, ellipsize=False):
+    lab = Gtk.Label(label=text, xalign=xalign)
+    for c in classes:
+        lab.add_css_class(c)
+    if mono:
+        lab.add_css_class("mono")
+    if wrap:
+        lab.set_wrap(True)
+        lab.set_wrap_mode(2)  # WORD_CHAR
+    if ellipsize:
+        lab.set_ellipsize(3)  # END
+    return lab
+
+
+def dot(color, size=8):
+    area = Gtk.DrawingArea()
+    area.set_content_width(size)
+    area.set_content_height(size)
+    area.set_valign(Gtk.Align.CENTER)
+    rgba = Gdk.RGBA()
+    rgba.parse(color)
+
+    def draw(_a, cr, w, h):
+        cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, rgba.alpha)
+        cr.arc(w / 2, h / 2, min(w, h) / 2, 0, 2 * math.pi)
+        cr.fill()
+    area.set_draw_func(draw)
+    return area
+
+
+class Ring(Gtk.DrawingArea):
+    """The context ring: how much of the model's window this chat uses."""
+
+    def __init__(self):
+        super().__init__()
+        self.pct = 0
+        self.set_content_width(16)
+        self.set_content_height(16)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_draw_func(self._draw)
+
+    def set(self, pct):
+        self.pct = max(0, min(100, pct))
+        self.queue_draw()
+
+    def _draw(self, _a, cr, w, h):
+        def rgb(hexs):
+            return tuple(int(hexs[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        cr.set_line_width(2)
+        cr.set_source_rgb(*rgb(EDGE))
+        cr.arc(w / 2, h / 2, 6, 0, 2 * math.pi)
+        cr.stroke()
+        if self.pct:
+            cr.set_source_rgb(*rgb(AMBER if self.pct >= 80 else SEC))
+            cr.set_line_cap(1)
+            cr.arc(w / 2, h / 2, 6, -math.pi / 2, -math.pi / 2 + 2 * math.pi * self.pct / 100)
+            cr.stroke()
+
+
+class ThinkTrack(Gtk.DrawingArea):
+    """The thinking track: one stop per level the model offers, lit up to the chosen one."""
+
+    def __init__(self, on_pick):
+        super().__init__()
+        self.levels, self.index, self.on_pick = [], 0, on_pick
+        self.set_content_height(14)
+        self.set_hexpand(True)
+        self.set_draw_func(self._draw)
+        click = Gtk.GestureClick()
+        click.connect("released", self._click)
+        self.add_controller(click)
+
+    def set(self, levels, index):
+        self.levels, self.index = levels, index
+        self.queue_draw()
+
+    def _x(self, i, w):
+        n = len(self.levels)
+        return 6 + (w - 12) * (i / (n - 1) if n > 1 else 0)
+
+    def _click(self, _g, _n, x, _y):
+        if not self.levels:
+            return
+        w = self.get_width()
+        i = min(range(len(self.levels)), key=lambda k: abs(self._x(k, w) - x))
+        self.on_pick(self.levels[i])
+
+    def _draw(self, _a, cr, w, h):
+        def rgb(hexs):
+            return tuple(int(hexs[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        if not self.levels:
+            return
+        cy = h / 2
+        cr.set_line_width(2)
+        cr.set_source_rgb(*rgb(EDGE))
+        cr.move_to(6, cy)
+        cr.line_to(w - 6, cy)
+        cr.stroke()
+        cr.set_source_rgb(*rgb(BLUE))
+        cr.move_to(6, cy)
+        cr.line_to(self._x(self.index, w), cy)
+        cr.stroke()
+        for i in range(len(self.levels)):
+            x = self._x(i, w)
+            cr.set_source_rgb(*rgb("#1B1E27"))
+            cr.arc(x, cy, 7, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgb(*rgb(BLUE if i <= self.index else "#565D75"))
+            cr.arc(x, cy, 5, 0, 2 * math.pi)
+            cr.fill()
+
+
+def flat_button(child, on_click, tooltip=None):
+    b = Gtk.Button()
+    b.add_css_class("flat-dm")
+    b.set_child(child)
+    b.set_can_focus(False)
+    if tooltip:
+        b.set_tooltip_text(tooltip)
+    b.connect("clicked", lambda *_: on_click())
+    return b
+
+
+def short_path(path):
+    path = str(path)
+    home = str(HOME)
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
+def tool_target(name, arguments):
+    try:
+        args = json.loads(arguments or "{}")
+    except ValueError:
+        return ""
+    if name == "move_path":
+        a, b = args.get("from") or args.get("source"), args.get("to") or args.get("destination")
+        if a and b:
+            return f"{a} → {b}"
+    for key in ("path", "command", "pattern", "query", "url", "question"):
+        if isinstance(args.get(key), str):
+            return args[key]
+    if isinstance(args.get("argv"), list):
+        return " ".join(map(str, args["argv"]))
+    if isinstance(args.get("paths"), list):
+        return ", ".join(map(str, args["paths"][:3])) + ("…" if len(args["paths"]) > 3 else "")
+    return ""
+
+
+def gtk_layer(window, layer, anchors, margins, keyboard):
+    Layer.init_for_window(window)
+    Layer.set_namespace(window, "demesne-composer")
+    Layer.set_layer(window, layer)
+    for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+        Layer.set_anchor(window, edge, edge in anchors)
+        Layer.set_margin(window, edge, margins.get(edge, 0))
+    Layer.set_keyboard_mode(window, keyboard)
+    Layer.set_exclusive_zone(window, -1 if Layer.Edge.BOTTOM in anchors else 0)
+
+
+class Card(Gtk.Box):
+    def __init__(self, title, icon):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.add_css_class("glass")
+        self.add_css_class("card")
+        head = Gtk.Box(spacing=10, margin_top=10, margin_bottom=10, margin_start=14, margin_end=14)
+        head.append(svg_icon(icon, 15))
+        head.append(label(title, "card-title"))
+        head.get_last_child().set_hexpand(True)
+        self.summary = label("", "small", "muted", xalign=1)
+        head.append(self.summary)
+        self.append(head)
+        self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.append(self.rows)
+
+    def set(self, summary, rows):
+        """rows: (key, value, dot colour or None, value class or None, on_click or None)."""
+        self.summary.set_label(summary)
+        while (child := self.rows.get_first_child()):
+            self.rows.remove(child)
+        for key, value, dot_color, value_class, on_click in rows:
+            row = Gtk.Box(spacing=10, margin_start=14, margin_end=14)
+            row.set_margin_top(8)
+            row.set_margin_bottom(8)
+            if dot_color:
+                row.append(dot(dot_color, 7))
+            k = label(key, "small", "sec", ellipsize=True)
+            k.set_hexpand(True)
+            row.append(k)
+            v = label(value, "small", value_class or "paper", xalign=1, ellipsize=True)
+            v.set_max_width_chars(22)
+            if on_click:
+                row.append(flat_button(v, on_click))
+            else:
+                row.append(v)
+            wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            wrap.add_css_class("hair-top")
+            wrap.append(row)
+            self.rows.append(wrap)
+
+
+class Composer(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.demesne.Composer",
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.window = None
+        self.state = self._load_state()
+        self.mode = self.state.get("mode", "ask")
+        self.workspace = pathlib.Path(self.state.get("workspace") or HOME)
+        self.session_id = self.state.get("sessions", {}).get(str(self.workspace))
+        self.stream = None
+        self.turn_id = None
+        self.working = False
+        self.steps = {}
+        self.reply_label = None
+        self.ask = None
+        self.models = []
+        self.model = None
+        self.reasoning = None
+        self.capacity = 0
+        self.used = 0
+        self.changes = []
+        self.engine_online = False
+        self.last_error = None
+
+    # ---- lifecycle -----------------------------------------------------
+    def do_command_line(self, cmdline):
+        args = cmdline.get_arguments()[1:]
+        first = self.window is None
+        if first:
+            self._build()
+        if "--background" in args and first:
+            self.hold()
+        elif "--hide" in args:
+            self.hide()
+        elif "--model" in args:
+            self.show()
+            self.picker.set_reveal_child(True)
+        else:
+            self.toggle()
+        return 0
+
+    def _load_state(self):
+        try:
+            return json.loads(STATE.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _save_state(self):
+        sessions = self.state.setdefault("sessions", {})
+        if self.session_id:
+            sessions[str(self.workspace)] = self.session_id
+        self.state.update(mode=self.mode, workspace=str(self.workspace))
+        try:
+            STATE.parent.mkdir(parents=True, exist_ok=True)
+            STATE.write_text(json.dumps(self.state, indent=1))
+        except OSError:
+            pass
+
+    def toggle(self):
+        if self.window.get_visible():
+            self.hide()
+        else:
+            self.show()
+
+    def show(self):
+        self.refresh_engine()
+        self.window.set_visible(True)
+        self.cards_window.set_visible(True)
+        self.window.present()
+        self.input.grab_focus()
+
+    def hide(self):
+        self.picker.set_reveal_child(False)
+        self.window.set_visible(False)
+        self.cards_window.set_visible(False)
+
+    # ---- building ------------------------------------------------------
+    def _build(self):
+        provider = Gtk.CssProvider()
+        provider.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.window = Gtk.Window(application=self, title="Composer")
+        self.window.add_css_class("dm-layer")
+        self.window.set_default_size(796, -1)
+        gtk_layer(self.window, Layer.Layer.OVERLAY, {Layer.Edge.BOTTOM}, {}, Layer.KeyboardMode.EXCLUSIVE)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_size_request(796, -1)
+        self.window.set_child(outer)
+
+        self.picker = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.CROSSFADE)
+        self.picker.set_halign(Gtk.Align.END)
+        self.picker.set_child(self._build_picker())
+        outer.append(self.picker)
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        panel.add_css_class("glass")
+        outer.append(panel)
+
+        self.convo_reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.set_propagate_natural_height(True)
+        scroll.set_max_content_height(440)
+        self.scroll = scroll
+        self.convo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                             margin_top=16, margin_bottom=14, margin_start=18, margin_end=18)
+        scroll.set_child(self.convo)
+        convo_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        convo_wrap.append(scroll)
+        self.convo_reveal.set_child(convo_wrap)
+        panel.append(self.convo_reveal)
+
+        box = Gtk.Box(spacing=12, margin_top=14, margin_bottom=12, margin_start=18, margin_end=12)
+        self.input_hair = box
+        overlay = Gtk.Overlay()
+        overlay.set_hexpand(True)
+        self.input = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
+        self.input.add_css_class("input")
+        self.input.set_size_request(-1, 26)
+        overlay.set_child(self.input)
+        self.placeholder = label("What should Demesne do?", "placeholder")
+        self.placeholder.set_can_target(False)
+        self.placeholder.set_valign(Gtk.Align.START)
+        overlay.add_overlay(self.placeholder)
+        box.append(overlay)
+        self.send = Gtk.Button()
+        self.send.add_css_class("send")
+        self.send.set_valign(Gtk.Align.END)
+        self.send.set_child(svg_icon("up", 14, SEC, 2.4))
+        self.send.connect("clicked", lambda *_: self.submit_or_stop())
+        box.append(self.send)
+        panel.append(box)
+        self.input.get_buffer().connect("changed", lambda *_: self._input_changed())
+
+        row = Gtk.Box(spacing=16, margin_top=9, margin_bottom=9, margin_start=16, margin_end=16)
+        rowwrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        rowwrap.add_css_class("hair-top")
+        rowwrap.append(row)
+        panel.append(rowwrap)
+        row.append(flat_button(svg_icon("plus", 15, SEC, 2), self.new_chat, "New chat"))
+        self.mode_label = label("", "mode")
+        row.append(flat_button(self.mode_label, self.next_mode, "Ask, Auto or Plan (Shift+Tab)"))
+        self.where = label("", "row-text", "paper", ellipsize=True)
+        self.where.set_max_width_chars(36)
+        row.append(flat_button(self.where, self.choose_folder, "Where Demesne works"))
+        row.append(label("/ commands", "row-text"))
+        row.append(label("@ files", "row-text"))
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        row.append(spacer)
+        self.model_label = Gtk.Label(xalign=1)
+        self.model_label.add_css_class("row-text")
+        self.model_label.add_css_class("paper")
+        row.append(flat_button(self.model_label, self.toggle_picker, "Model and thinking"))
+        self.ring = Ring()
+        row.append(self.ring)
+        self.pct_label = label("0%", "row-text")
+        row.append(self.pct_label)
+
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._key)
+        self.window.add_controller(keys)
+
+        self.cards_window = Gtk.Window(application=self, title="Cards")
+        self.cards_window.add_css_class("dm-layer")
+        gtk_layer(self.cards_window, Layer.Layer.TOP, {Layer.Edge.TOP, Layer.Edge.RIGHT},
+                  {Layer.Edge.TOP: 0}, Layer.KeyboardMode.NONE)
+        cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=16, margin_bottom=28)
+        cards.set_size_request(292 + 36, -1)
+        self.cards_window.set_child(cards)
+        self.card_env = Card("Environment", "pc")
+        self.card_ctx = Card("Context", "cube")
+        self.card_chg = Card("Changes", "undo")
+        self.card_agents = Card("Agents", "people")
+        for c in (self.card_env, self.card_ctx, self.card_chg, self.card_agents):
+            cards.append(c)
+        self.card_chg.set_visible(False)
+
+        self._update_mode()
+        self._update_where()
+        self._update_cards()
+        self._update_model_label()
+        if self.session_id:
+            self._follow(self.session_id, replay=True)
+
+    def _build_picker(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                      margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        frame.add_css_class("glass")
+        frame.set_size_request(380, -1)
+        frame.set_margin_end(18 + 120)
+        frame.set_margin_bottom(10)
+        frame.append(box)
+        search = Gtk.Box(spacing=10)
+        search.add_css_class("search")
+        search.append(svg_icon("search", 15, MUTED, 2))
+        self.search = Gtk.Text(placeholder_text="Search every provider")
+        self.search.set_hexpand(True)
+        self.search.connect("changed", lambda *_: self._fill_models())
+        search.append(self.search)
+        box.append(search)
+        self.model_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.model_list.add_css_class("models")
+        box.append(self.model_list)
+        think = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=4, margin_end=4)
+        head = Gtk.Box()
+        head.append(label("THINKING", "caps"))
+        head.get_last_child().set_hexpand(True)
+        self.think_label = label("", "small", "paper", xalign=1)
+        head.append(self.think_label)
+        think.append(head)
+        self.think_track = ThinkTrack(self._think)
+        think.append(self.think_track)
+        self.think_box = think
+        box.append(think)
+        self.setup = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=4, margin_end=4)
+        self.setup.append(label("Add Claude with an Anthropic API key. It is kept in ~/.demesne/config.toml, readable only by you.",
+                                "small", "sec", wrap=True))
+        self.key_entry = Gtk.Text(placeholder_text="sk-ant-…", visibility=False)
+        keybox = Gtk.Box()
+        keybox.add_css_class("key-entry")
+        self.key_entry.set_hexpand(True)
+        keybox.append(self.key_entry)
+        self.key_entry.connect("activate", lambda *_: self._save_key())
+        self.setup.append(keybox)
+        local = flat_button(label("Start the local model instead", "small", "blue"), self._start_local)
+        local.set_halign(Gtk.Align.START)
+        self.setup.append(local)
+        self.setup.set_visible(False)
+        box.append(self.setup)
+        more = flat_button(label("More models", "small", "blue"), lambda: self.setup.set_visible(not self.setup.get_visible()))
+        more.set_halign(Gtk.Align.START)
+        more.set_margin_start(4)
+        box.append(more)
+        return frame
+
+    # ---- engine --------------------------------------------------------
+    def _bg(self, fn, done=None, fail=None):
+        def work():
+            try:
+                result = fn()
+            except engine.EngineError as e:
+                GLib.idle_add(lambda: (fail or self._engine_error)(e) and False)
+                return
+            if done:
+                GLib.idle_add(lambda: done(result) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _engine_error(self, e):
+        self.last_error = str(e)
+        if e.code == "offline":
+            self.engine_online = False
+            self._update_cards()
+        self._show_error(str(e))
+
+    def refresh_engine(self):
+        def fetch():
+            st = engine.status()
+            return st, engine.models(), engine.heartbeat_on(), engine.agents(self.workspace)
+
+        def done(result):
+            st, models, heartbeat, agents = result
+            self.engine_online = True
+            self.models = models
+            self.model = st.get("model")
+            self.provider = st.get("provider")
+            self.heartbeat = heartbeat
+            self.housed = agents
+            self._update_model_label()
+            self._fill_models()
+            self._update_cards()
+
+        def fail(e):
+            self.engine_online = False
+            self._update_model_label()
+            self._update_cards()
+        self._bg(fetch, done, fail)
+
+    def _follow(self, session_id, replay=False):
+        if self.stream:
+            self.stream.stop()
+        after = 0
+        if not replay:
+            after = self.state.get("after", {}).get(session_id, 0)
+        self.stream = engine.EventStream(session_id, after,
+                                         lambda ev: GLib.idle_add(self._event, ev),
+                                         lambda online: GLib.idle_add(self._online, online))
+        self.stream.start()
+
+    def _online(self, online):
+        if online != self.engine_online:
+            self.engine_online = online
+            if online:
+                self.refresh_engine()
+            self._update_cards()
+        return False
+
+    # ---- the turn ------------------------------------------------------
+    def _input_changed(self):
+        text = self._text()
+        self.placeholder.set_visible(not text)
+        self._update_send()
+
+    def _update_send(self):
+        on = bool(self._text()) or self.working
+        if on:
+            self.send.add_css_class("on")
+        else:
+            self.send.remove_css_class("on")
+        self.send.set_child(svg_icon("stop" if self.working and not self._text() else "up", 14,
+                                     INK if on else SEC, 2.4))
+
+    def _text(self):
+        buf = self.input.get_buffer()
+        return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).strip()
+
+    def submit_or_stop(self):
+        text = self._text()
+        if not text and self.working and self.turn_id:
+            self._bg(lambda: engine.cancel(self.turn_id))
+            return
+        if not text:
+            return
+        self.input.get_buffer().set_text("")
+        self.picker.set_reveal_child(False)
+
+        def go():
+            sid = self.session_id
+            if not sid:
+                sid = engine.create_session(self.workspace)["id"]
+            return sid, engine.submit(sid, text, self.mode)
+
+        def done(result):
+            sid, turn = result
+            if sid != self.session_id:
+                self.session_id = sid
+                self._save_state()
+                self._follow(sid)
+            self.turn_id = turn["id"]
+        self._bg(go, done)
+
+    def _event(self, ev):
+        kind, p = ev.get("type", ""), ev.get("payload") or {}
+        after = self.state.setdefault("after", {})
+        if ev.get("sessionId"):
+            after[ev["sessionId"]] = ev.get("eventId", 0)
+        if kind == "turn.created":
+            self._start_turn(ev.get("turnId"), p.get("content", ""))
+        elif kind == "agent.started":
+            self._set_working(True)
+        elif kind == "model.request_started":
+            plan = p.get("contextPlan") or {}
+            self.capacity = plan.get("capacityTokens") or self.capacity
+            if p.get("model"):
+                self.model = p["model"]
+                self._update_model_label()
+        elif kind == "model.usage":
+            self.used = p.get("inputTokens", 0) + p.get("outputTokens", 0)
+            self._update_context()
+        elif kind == "message.delta":
+            self._reply(p.get("delta", ""))
+        elif kind == "tool.call_requested":
+            self._step(p)
+        elif kind in ("tool.call_completed", "tool.call_failed", "tool.call_denied", "tool.call_cancelled"):
+            self._step_done(kind, p)
+        elif kind == "permission.requested":
+            self._ask(p)
+        elif kind == "permission.resolved":
+            self._clear_ask()
+        elif kind in ("turn.completed", "turn.cancelled", "turn.interrupted", "turn.failed"):
+            self._set_working(False)
+            self._clear_ask()
+            if kind == "turn.failed":
+                self._show_error(p.get("message") or p.get("error") or "The turn failed")
+            if self.window.get_visible():
+                self.refresh_engine()
+        elif kind == "turn.reverted":
+            self.changes = []
+            self._update_cards()
+        return False
+
+    def _start_turn(self, turn_id, content):
+        self.turn_id = turn_id
+        self.changes = []
+        self._update_cards()
+        self.reply_label = None
+        self.steps_box = None
+        self.convo_reveal.set_reveal_child(True)
+        # One turn at a time in the bar: the chat's history stays in the engine.
+        while (child := self.convo.get_first_child()):
+            self.convo.remove(child)
+        bubble = label(content, "bubble", wrap=True)
+        bubble.set_halign(Gtk.Align.END)
+        bubble.set_max_width_chars(60)
+        self.convo.append(bubble)
+        self._set_working(True)
+
+    def _ensure_steps(self):
+        if not self.steps_box:
+            self.steps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            self.steps_box.add_css_class("steps")
+            self.convo.append(self.steps_box)
+            self.reply_label = None
+        return self.steps_box
+
+    def _step(self, p):
+        name = p.get("name", "")
+        verb, icon, color = TOOLS.get(name, (name.replace("_", " ").capitalize(), "cube", BLUE))
+        row = Gtk.Box(spacing=10, margin_top=3, margin_bottom=3)
+        row.append(svg_icon(icon, 15, color))
+        row.append(label(verb, "semibold", "strong", "small"))
+        target = label(short_path(tool_target(name, p.get("arguments"))), "sec", mono=True, ellipsize=True)
+        target.set_hexpand(True)
+        row.append(target)
+        result = label("…", "small", "muted", xalign=1)
+        row.append(result)
+        self._ensure_steps().append(row)
+        self.steps[p.get("toolCallId")] = (name, result, tool_target(name, p.get("arguments")))
+        self._scroll_down()
+
+    def _step_done(self, kind, p):
+        name, result, target = self.steps.get(p.get("toolCallId"), (None, None, None))
+        if not result:
+            return
+        if kind == "tool.call_completed":
+            result.set_label("done")
+            result.remove_css_class("muted")
+            result.add_css_class("green")
+            if name in CHANGES:
+                self.changes.append((name, target))
+                self._update_cards()
+        elif kind == "tool.call_failed":
+            result.set_label("failed")
+            result.add_css_class("red")
+            result.set_tooltip_text(p.get("message", ""))
+        elif kind == "tool.call_denied":
+            result.set_label("denied")
+        else:
+            result.set_label("stopped")
+
+    def _reply(self, delta):
+        if not self.reply_label:
+            self.reply_label = label("", "reply", wrap=True)
+            self.reply_label.set_selectable(True)
+            self.convo.append(self.reply_label)
+            self.steps_box = None
+        self.reply_label.set_label(self.reply_label.get_label() + delta)
+        self._scroll_down()
+
+    def _ask(self, p):
+        self._clear_ask()
+        row = Gtk.Box(spacing=12)
+        row.add_css_class("ask-row")
+        row.append(dot(AMBER, 8))
+        summary = p.get("summary") or p.get("name", "")
+        q = label(summary[:1].upper() + summary[1:] + "?", "paper", wrap=True)
+        q.set_hexpand(True)
+        row.append(q)
+        pid = p.get("permissionId")
+        row.append(flat_button(label("Allow ↵", "strong", "semibold"), lambda: self._decide(pid, "allow_once")))
+        row.append(flat_button(label("Always", "sec"), lambda: self._decide(pid, "allow_always")))
+        row.append(flat_button(label("Deny Esc", "sec"), lambda: self._decide(pid, "deny")))
+        self.ask = (pid, row)
+        self.convo.append(row)
+        self.convo_reveal.set_reveal_child(True)
+        self._scroll_down()
+        if not self.window.get_visible():
+            self.show()
+
+    def _clear_ask(self):
+        if self.ask:
+            self.convo.remove(self.ask[1])
+            self.ask = None
+
+    def _decide(self, pid, decision):
+        self._clear_ask()
+        self._bg(lambda: engine.resolve_permission(pid, decision))
+
+    def _show_error(self, text):
+        row = Gtk.Box(spacing=12)
+        row.add_css_class("error-row")
+        row.append(dot(RED, 8))
+        msg = label(text, "paper", wrap=True)
+        msg.set_hexpand(True)
+        row.append(msg)
+        if "reachable" in text or "local" in text.lower():
+            row.append(flat_button(label("Start local model", "strong", "semibold"), self._start_local))
+        self.convo.append(row)
+        self.convo_reveal.set_reveal_child(True)
+        self._scroll_down()
+
+    def _set_working(self, working):
+        self.working = working
+        self._update_send()
+        self._update_cards()
+
+    def _scroll_down(self):
+        def go():
+            adj = self.scroll.get_vadjustment()
+            adj.set_value(adj.get_upper())
+            return False
+        GLib.timeout_add(30, go)
+
+    # ---- controls ------------------------------------------------------
+    def _key(self, _ctl, keyval, _code, state):
+        shift = state & Gdk.ModifierType.SHIFT_MASK
+        if keyval == Gdk.KEY_Escape:
+            if self.ask:
+                self._decide(self.ask[0], "deny")
+            elif self.picker.get_reveal_child():
+                self.picker.set_reveal_child(False)
+            else:
+                self.hide()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not shift:
+            if self.search.has_focus() or self.key_entry.has_focus():
+                return False
+            if self.ask and not self._text():
+                self._decide(self.ask[0], "allow_once")
+            else:
+                self.submit_or_stop()
+            return True
+        if keyval == Gdk.KEY_ISO_Left_Tab or (keyval == Gdk.KEY_Tab and shift):
+            self.next_mode()
+            return True
+        if self.picker.get_reveal_child() and not self.search.has_focus() and not self.key_entry.has_focus() \
+                and Gdk.KEY_1 <= keyval <= Gdk.KEY_9:
+            shown = self._shown_models()
+            i = keyval - Gdk.KEY_1
+            if i < len(shown):
+                self._pick(shown[i]["id"])
+                return True
+        return False
+
+    def next_mode(self):
+        ids = [m[0] for m in MODES]
+        self.mode = ids[(ids.index(self.mode) + 1) % len(ids)] if self.mode in ids else "ask"
+        self._update_mode()
+        self._update_cards()
+        self._save_state()
+
+    def _update_mode(self):
+        _, name, color = next(m for m in MODES if m[0] == self.mode)
+        self.mode_label.set_markup(f'<span foreground="{color}">{name}</span>')
+
+    def _update_where(self):
+        self.where.set_label(f"in {short_path(self.workspace)}")
+
+    def choose_folder(self):
+        dialog = Gtk.FileDialog(title="Where should Demesne work?", initial_folder=Gio.File.new_for_path(str(self.workspace)))
+
+        def done(d, res):
+            try:
+                folder = d.select_folder_finish(res)
+            except GLib.Error:
+                return
+            self.workspace = pathlib.Path(folder.get_path())
+            self.session_id = self.state.get("sessions", {}).get(str(self.workspace))
+            self._save_state()
+            self._update_where()
+            self._update_cards()
+            self.convo_reveal.set_reveal_child(False)
+            if self.session_id:
+                self._follow(self.session_id)
+        dialog.select_folder(None, None, done)
+
+    def new_chat(self):
+        if self.stream:
+            self.stream.stop()
+            self.stream = None
+        self.session_id = None
+        self.state.get("sessions", {}).pop(str(self.workspace), None)
+        self.changes, self.used, self.turn_id = [], 0, None
+        self._save_state()
+        while (child := self.convo.get_first_child()):
+            self.convo.remove(child)
+        self.convo_reveal.set_reveal_child(False)
+        self._set_working(False)
+        self._update_context()
+
+    def toggle_picker(self):
+        show = not self.picker.get_reveal_child()
+        self.picker.set_reveal_child(show)
+        if show:
+            self.refresh_engine()
+
+    def _shown_models(self):
+        q = self.search.get_text().strip().lower() if hasattr(self, "search") else ""
+        return [m for m in self.models if m.get("provider") != "placeholder"
+                and (not q or q in m["id"].lower() or q in (m.get("provider") or "").lower())]
+
+    def _fill_models(self):
+        while (child := self.model_list.get_first_child()):
+            self.model_list.remove(child)
+        shown = self._shown_models()
+        for n, m in enumerate(shown[:9], 1):
+            row = Gtk.Box(spacing=12)
+            row.add_css_class("model-row")
+            if n > 1:
+                row.add_css_class("hair-top")
+            if m["id"] == self.model:
+                row.add_css_class("sel")
+            row.append(label(str(n), "muted", mono=True))
+            name = label(pretty_model(m["id"]), "strong", "small")
+            name.set_hexpand(True)
+            row.append(name)
+            row.append(label(provider_name(m), "muted", "small", xalign=1))
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_a, mid=m["id"]: self._pick(mid))
+            row.add_controller(click)
+            self.model_list.append(row)
+        if not shown:
+            self.model_list.append(label("No models yet. Add one below.", "small", "muted",
+                                         xalign=0))
+            self.model_list.get_last_child().set_margin_top(10)
+            self.model_list.get_last_child().set_margin_bottom(10)
+            self.model_list.get_last_child().set_margin_start(14)
+            self.setup.set_visible(True)
+        self._fill_thinking()
+
+    def _current_model(self):
+        return next((m for m in self.models if m["id"] == self.model), None)
+
+    def _fill_thinking(self):
+        m = self._current_model() or {}
+        levels = m.get("reasoningLevels") or []
+        self.think_box.set_visible(bool(levels))
+        current = self.reasoning or m.get("defaultReasoningLevel") or (levels[0] if levels else "")
+        self.think_label.set_label(current.capitalize())
+        self.think_track.set(levels, levels.index(current) if current in levels else 0)
+
+    def _pick(self, model_id):
+        self.model = model_id
+        self.reasoning = None
+        self._update_model_label()
+        self._fill_models()
+        self._bg(lambda: engine.set_model(model_id))
+
+    def _think(self, level):
+        self.reasoning = level
+        self._fill_thinking()
+        self._update_model_label()
+        self._bg(lambda: engine.set_model(self.model, level))
+
+    def _save_key(self):
+        key = self.key_entry.get_text().strip()
+        if not key:
+            return
+        self.key_entry.set_text("")
+        self.setup.set_visible(False)
+        self._bg(lambda: engine.add_anthropic(key), lambda _r: GLib.timeout_add(1500, lambda: self.refresh_engine() and False))
+
+    def _start_local(self):
+        Gio.Subprocess.new(["systemctl", "--user", "start", "demesne-model.service"], Gio.SubprocessFlags.NONE)
+        GLib.timeout_add(4000, lambda: self.refresh_engine() and False)
+
+    def _update_model_label(self):
+        if not self.engine_online:
+            text, cls = "Engine starting…", MUTED
+        elif not self.model or self.model == "deterministic":
+            text, cls = "Choose a model", BLUE
+        else:
+            m = self._current_model() or {}
+            think = self.reasoning or m.get("defaultReasoningLevel")
+            text = pretty_model(self.model) + (f'<span foreground="{MUTED}"> · {think.capitalize()}</span>' if think and m.get("reasoningLevels") else "")
+            cls = PAPER
+        self.model_label.set_markup(f'<span foreground="{cls}" weight="500">{text}</span>')
+
+    def _update_context(self):
+        pct = round(100 * self.used / self.capacity) if self.capacity else 0
+        self.ring.set(pct)
+        self.pct_label.set_label(f"{pct}%")
+        self._update_cards()
+
+    # ---- cards ---------------------------------------------------------
+    def _update_cards(self):
+        mode = self.mode
+        changes = {"ask": ("ask first", None), "auto": ("no asking", "amber"), "plan": ("plan only", "blue")}[mode]
+        env = [("Folder", short_path(self.workspace), None, None, self.choose_folder),
+               ("May touch", "this folder only", None, None, None),
+               ("Changes", changes[0], None, changes[1], None),
+               ("Undo", "turn by turn", None, "green", None),
+               ("Engine", "running" if self.engine_online else "starting",
+                GREEN if self.engine_online else AMBER, None, None)]
+        if getattr(self, "heartbeat", False):
+            env.append(("Heartbeat", "on", GREEN, None, None))
+        self.card_env.set("This computer", env)
+
+        pct = round(100 * self.used / self.capacity) if self.capacity else 0
+        ctx = [("Used", f"{self.used:,} tokens", None, None, None),
+               ("Window", f"{self.capacity:,}" if self.capacity else "–", None, None, None),
+               ("Kept free", f"{100 - pct}%", None, None, None)]
+        if self.session_id and pct >= 10:
+            ctx.append(("Compact now", "↵", None, "blue", lambda: self._bg(lambda: engine.compact(self.session_id))))
+        self.card_ctx.set(f"{pct}% used", ctx)
+
+        if self.changes:
+            moved = sum(1 for n, _ in self.changes if n == "move_path")
+            edited = sum(1 for n, _ in self.changes if n in ("edit_file", "write_file"))
+            deleted = sum(1 for n, _ in self.changes if n == "delete_path")
+            rows = []
+            if edited:
+                rows.append(("Edited or written", str(edited), None, None, None))
+            if moved:
+                rows.append(("Moved", str(moved), None, None, None))
+            if deleted:
+                rows.append(("Deleted", str(deleted), None, "red", None))
+            rows.append(("Undo the last turn", "Undo", None, "blue", self._undo))
+            self.card_chg.set(f"{len(self.changes)} changed", rows)
+            self.card_chg.set_visible(True)
+        else:
+            self.card_chg.set_visible(False)
+
+        agents = [("Demesne · " + short_path(self.workspace).split("/")[-1],
+                   "working" if self.working else "ready",
+                   AMBER if self.working else GREEN, "amber" if self.working else "green", None)]
+        for a in getattr(self, "housed", [])[:4]:
+            name = a.get("name") or a.get("agent") or "agent"
+            st = a.get("status") or a.get("state") or "asleep"
+            color = {"working": AMBER, "running": AMBER, "ready": GREEN, "asks": RED}.get(st, EDGE)
+            agents.append((str(name), str(st), color, None, None))
+        busy = sum(1 for r in agents if r[2] == AMBER)
+        self.card_agents.set(f"{busy} working" if busy else "all ready", agents)
+
+    def _undo(self):
+        def done(_r):
+            self.changes = []
+            self._update_cards()
+        self._bg(lambda: engine.undo(self.session_id), done)
+
+
+def pretty_model(model_id):
+    name = model_id.split("/")[-1].split("://")[-1]
+    special = {"claude-opus-5-5": "Claude Opus 5.5", "claude-sonnet-5-5": "Claude Sonnet 5.5",
+               "claude-haiku-5-5": "Claude Haiku 5.5", "claude-fable-5-2": "Claude Fable 5.2"}
+    if name in special:
+        return special[name]
+    if name.startswith("claude-"):
+        return " ".join(w.capitalize() for w in name.split("-"))
+    return name.replace("qwen", "Qwen").replace("gemma", "Gemma").replace(":", " ")
+
+
+def provider_name(m):
+    p = m.get("provider") or ""
+    return {"openai-compatible": "on this computer", "Codex": "Codex plan", "ChatGPT": "ChatGPT plan"}.get(p, p)
+
+
+def main():
+    app = Composer()
+    return app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

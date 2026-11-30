@@ -15,6 +15,15 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **The composer**: press Super anywhere and a glass bar comes up over what's
+  open. Say what to do; pick Ask, Auto or Plan, the folder, the model and how
+  hard it thinks, with the context ring beside it. The turn runs in place and
+  asks there before it changes anything (Allow ↵, Always, Deny Esc). Cards on
+  the right edge show Environment, Context, Changes (with Undo) and Agents.
+- **The engine**: the Demesne app's own daemon (from demesne-cli) runs as a
+  user service, so the composer shares the app's chats, models, tools and
+  permissions. On first run it points at the local model; add Claude from the
+  model picker.
 
 ## 0.2 "Freehold" (development)
 

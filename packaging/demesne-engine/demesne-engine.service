@@ -1,0 +1,15 @@
+[Unit]
+Description=Demesne engine (the agent harness, on 127.0.0.1:7337)
+Documentation=https://github.com/Shingi-Michael/demesne-cli
+After=network-online.target
+
+[Service]
+ExecStartPre=/usr/libexec/demesne-engine-setup
+ExecStart=/usr/lib/demesne/engine/demesned
+# The model's own browser needs the desktop app's window; the OS has none yet.
+Environment=DEMESNE_BROWSER=hidden
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""First run of the Demesne engine: give it a model if it has none.
+
+The engine reads ~/.demesne/config.toml. When that file does not exist yet,
+point it at the local model that `demesne model` serves (RamaLama on
+127.0.0.1:8080), so a fresh Demesne can answer offline. The composer's model
+picker adds other providers to the same file later. An existing file is never
+touched.
+"""
+import os
+import pathlib
+
+home = pathlib.Path.home()
+config = pathlib.Path(os.environ.get("DEMESNE_CONFIG_FILE", home / ".demesne" / "config.toml"))
+if config.exists():
+    raise SystemExit(0)
+
+xdg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
+try:
+    model = (xdg / "demesne" / "local-model").read_text().strip() or "local"
+except OSError:
+    model = "ollama://qwen2.5-coder:1.5b"  # demesne model's suggested model
+
+config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+config.write_text(
+    "# Written by Demesne on first run. The composer's model picker edits this file.\n"
+    "[provider]\n"
+    'url = "http://127.0.0.1:8080/v1"\n'
+    f'model = "{model}"\n'
+    "context_window = 32768\n"
+    "max_output_tokens = 4096\n"
+)
+config.chmod(0o600)

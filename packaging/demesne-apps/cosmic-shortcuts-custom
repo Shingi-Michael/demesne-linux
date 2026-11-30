@@ -1,4 +1,5 @@
 {
+    (modifiers: [Super], description: Some("Demesne: the composer")): Spawn("demesne-composer"),
     (modifiers: [Super], key: "a", description: Some("Demesne: start my default agent")): Spawn("demesne-agent-launch"),
     (modifiers: [Super, Shift], key: "a", description: Some("Demesne: Agents")): Spawn("demesne-agents"),
     (modifiers: [Super, Shift], key: "l", description: Some("Demesne: Ledger")): Spawn("demesne-ledger-app"),

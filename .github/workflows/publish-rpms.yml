@@ -13,7 +13,7 @@ name: Publish packages
 on:
   push:
     branches: [main]
-    paths: [packaging/**, overrides/**, scripts/build-packages.sh, scripts/build-overrides.sh, .github/workflows/publish-rpms.yml]
+    paths: [packaging/**, overrides/**, scripts/build-packages.sh, scripts/build-engine.sh, scripts/build-overrides.sh, .github/workflows/publish-rpms.yml]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Build the engine (demesne-cli's daemon)
+        run: bash scripts/build-engine.sh
       - name: Build RPMs in Fedora 45
         run: |
           docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 bash -euxc '

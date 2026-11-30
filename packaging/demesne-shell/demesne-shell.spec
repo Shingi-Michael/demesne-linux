@@ -1,0 +1,51 @@
+# The Demesne shell: what the OS adds on top of COSMIC so Demesne's agent
+# harness is part of the desktop. First the composer and its cards.
+Name:           demesne-shell
+Version:        0.1
+Release:        1
+Summary:        The Demesne composer and cards, over any app
+License:        MIT
+URL:            https://github.com/Shingi-Michael/demesne-linux
+BuildArch:      noarch
+
+Requires:       python3
+Requires:       python3-gobject
+Requires:       python3-cairo
+Requires:       gtk4
+Requires:       gtk4-layer-shell
+Requires:       demesne-engine
+Recommends:     rsms-inter-fonts
+Recommends:     jetbrains-mono-fonts
+
+%description
+Press Super anywhere and the composer comes up over whatever is open: say what
+to do, pick Ask, Auto or Plan, the folder it works in, the model and how hard
+it thinks, and watch the context ring. The turn runs in place above the input
+and asks there before it changes anything. While the composer is open, cards
+on the right edge show the environment, context, changes (with Undo) and your
+agents. Esc puts it away; the turn keeps running.
+
+%prep
+
+%build
+
+%install
+S=%{_sourcedir}
+install -Dm0644 $S/composer.py %{buildroot}%{_datadir}/demesne/shell/composer.py
+install -Dm0644 $S/demesne_engine.py %{buildroot}%{_datadir}/demesne/shell/demesne_engine.py
+install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
+install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
+install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-composer.desktop
+
+%files
+%dir %{_datadir}/demesne
+%{_datadir}/demesne/shell
+%{_bindir}/demesne-composer
+%{_datadir}/applications/org.demesne.Composer.desktop
+%{_sysconfdir}/xdg/autostart/demesne-composer.desktop
+
+%changelog
+* Sun Nov 29 2026 Demesne Developers - 0.1-1
+- The composer on Super: Ask/Auto/Plan, folder, model picker with thinking,
+  context ring, turns in place with the permission row, and the right-edge
+  cards (Environment, Context, Changes with Undo, Agents).
