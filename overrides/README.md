@@ -4,12 +4,15 @@ Demesne normally uses Fedora's packages unchanged. When one needs a small fix,
 its patch lives here, one folder per package, and `scripts/build-overrides.sh`
 rebuilds the current Fedora source RPM with the patch applied into
 `mkosi.packages/` (release suffix `.demesne1`, so it wins over Fedora's build
-until Fedora ships a newer release; then rebuild).
+until Fedora ships a newer release; then rebuild). When a package's patches
+change, bump the number in `overrides/<package>/RELEASE` (`.demesne2`, …) so
+installed systems pick up the new build.
 
 | Package | Patch | Why |
 | --- | --- | --- |
 | cosmic-initial-setup | `0001-screen-reader-off-by-default.patch` | Upstream turns the screen reader on when first boot starts; Demesne leaves it off (still one toggle away). |
 | cosmic-greeter | `0001-demesne-milky-way-login.patch` | The Milky Way login screen: wallpaper as a band across the top, "Welcome back, <name>" and the password box on the black of space below, the d mark bottom-left and system controls (session, on-screen keyboard, accessibility, power) bottom-right. Colours and font come from the Demesne theme. |
+| cosmic-greeter | `0002-demesne-milky-way-lock.patch` | The lock screen in the same layout: the wallpaper band, "Locked · date · time", "Welcome back, <name>" and the password box, the d mark bottom-left, on-screen keyboard and suspend bottom-right. |
 
 Only the desktop image uses these, so the base-image CI does not build them;
 `.github/workflows/overrides.yml` builds them on pull requests that touch this

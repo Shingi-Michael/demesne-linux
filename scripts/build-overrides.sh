@@ -26,7 +26,10 @@ for pkg in "${pkgs[@]}"; do
         n=$((n + 1))
     done
     rel="$(rpm -q --qf '%{RELEASE}\n' --specfile "$spec" 2>/dev/null | head -1 || true)"
-    sed -i "s/^Release:.*/Release: ${rel:-1}.demesne1/" "$spec"
+    # overrides/<pkg>/RELEASE counts Demesne's own revisions of the same Fedora
+    # build; bump it when the patches change so installed systems update.
+    drel="$(cat "$SRC/overrides/$pkg/RELEASE" 2>/dev/null || echo 1)"
+    sed -i "s/^Release:.*/Release: ${rel:-1}.demesne${drel}/" "$spec"
     $SUDO dnf builddep -y -q "$spec" >/dev/null
     # Fedora's Rust flags (codegen-units=1, full debuginfo, linker-plugin LTO)
     # need more RAM than the 6 GiB builder has; build leaner, without debuginfo.
