@@ -187,6 +187,13 @@ def badge_svg(color, ringed):
 
 
 # --------------------------------------------------------------- plymouth
+# The boot splash: the black of space with a few stars that twinkle, the lit
+# edge of a dark planet rising at the bottom (the wallpaper's planet, seen from
+# straight on), and the mark with "Demesne" and "Milky Way" under it. The
+# script (packaging/demesne-themes/plymouth.script.in) animates these layers.
+PW, PH = 1920, 1080
+
+
 def plymouth_assets():
     PLY.mkdir(exist_ok=True)
     render(mark_bare_svg(D_STROKE, ELECTRIC_BRIGHT), PLY / "mark.png", 160, 160)
@@ -194,6 +201,91 @@ def plymouth_assets():
     solid(PLY / "bar.png", ELECTRIC)
     solid(PLY / "bar-vert.png", DAWN_ELECTRIC)  # the light theme's bar (name kept for the spec)
     solid(PLY / "track.png", RAISED)
+    solid(PLY / "track-dawn.png", "#E3E5F0")
+    for name, text, sub in (("words", STRONG, MUTED), ("words-dawn", DAWN_TEXT, "#565D75")):
+        render(splash_words_svg(text, sub), PLY / f"{name}.png")
+    horizon(PLY / "horizon.png", INK, "#020203", ("#F6E7C8", "#C9A36A", "#7F8FB8"))
+    horizon(PLY / "horizon-dawn.png", DAWN_INK, "#E6E8F2", ("#FFFFFF", "#9DB2EA", "#C5CFEE"))
+    stars(PLY / "stars-a.png", seed=7, count=70, sparkles=0)
+    stars(PLY / "stars-b.png", seed=11, count=45, sparkles=5)
+    Image.new("RGBA", (1, 1), (0, 0, 0, 0)).save(PLY / "none.png")
+    # The disk-unlock box: a pill in the dock's glass colours, and its dots.
+    render(entry_svg(RAISED, "#FFFFFF", 0.10), PLY / "entry.png")
+    render(entry_svg("#FFFFFF", "#24283A", 0.14), PLY / "entry-dawn.png")
+    render(svg(10, 10, f'<circle cx="5" cy="5" r="4" fill="{PAPER}"/>'), PLY / "bullet.png")
+    render(svg(10, 10, f'<circle cx="5" cy="5" r="4" fill="{DAWN_TEXT}"/>'), PLY / "bullet-dawn.png")
+
+
+def entry_svg(fill, rim, rim_opacity):
+    return svg(320, 44, f'<rect x="0.5" y="0.5" width="319" height="43" rx="21.5" fill="{fill}" '
+                        f'stroke="{rim}" stroke-opacity="{rim_opacity}"/>')
+
+
+def splash_words_svg(text_color, sub_color):
+    """"Demesne" and "Milky Way" centred, drawn as outlines (no fonts in the initrd)."""
+    name, nw = outline("Demesne", INTER_SEMIBOLD, 30, -0.02)
+    sub, sw = outline("Milky Way", INTER_REGULAR, 14, 0.04)
+    w = round(max(nw, sw)) + 8
+    return svg(w, 64,
+               f'<path d="{name}" fill="{text_color}" transform="translate({(w - nw) / 2:.1f} 30)"/>'
+               f'<path d="{sub}" fill="{sub_color}" transform="translate({(w - sw) / 2:.1f} 56)"/>')
+
+
+def horizon(dst, sky, ground, rim):
+    """The lit edge of a planet seen straight on, brightest in the middle."""
+    from PIL import ImageChops, ImageDraw, ImageFilter
+    w, h = PW, 420
+    R = 3200
+    cx, top = w / 2, h - 150          # the planet's crest sits 150 px above the bottom
+    cy = top + R
+    box = (cx - R, cy - R, cx + R, cy + R)
+
+    def layer(color, width, blur, alpha):
+        m = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(m).ellipse(box, outline=255, width=width)
+        m = m.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * alpha))
+        return color, m
+
+    # Fade the rim towards the sides, as the light falls off round the curve.
+    fade = Image.new("L", (w, 1))
+    fade.putdata([int(255 * pow(max(0.0, 1 - abs((x - cx) / (w * 0.62))), 1.6)) for x in range(w)])
+    fade = fade.resize((w, h))
+
+    out = Image.new("RGB", (w, h), sky)
+    for color, m in (layer(rim[2], 90, 70, 0.30), layer(rim[1], 26, 18, 0.75), layer(rim[0], 5, 2.2, 1.0)):
+        m = ImageChops.multiply(m, fade)
+        out.paste(Image.new("RGB", (w, h), color), (0, 0), m)
+    planet = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(planet).ellipse((box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4), fill=255)
+    planet = planet.filter(ImageFilter.GaussianBlur(3))
+    out.paste(Image.new("RGB", (w, h), ground), (0, 0), planet)
+    out.save(dst, optimize=True)
+
+
+def stars(dst, seed, count, sparkles):
+    """Small white stars (and a few four-point sparkles) away from the middle,
+    where the mark sits, and above the horizon."""
+    import random
+    from PIL import ImageDraw
+    rnd = random.Random(seed)
+    im = Image.new("RGBA", (PW, PH), (0, 0, 0, 0))
+    g = ImageDraw.Draw(im)
+    placed = 0
+    while placed < count + sparkles:
+        x, y = rnd.uniform(20, PW - 20), rnd.uniform(20, PH * 0.74)
+        if abs(x - PW / 2) < 300 and abs(y - PH / 2) < 220:
+            continue
+        a = int(rnd.uniform(0.35, 0.95) * 255)
+        if placed < count:
+            r = rnd.choice((0.8, 1.0, 1.0, 1.3, 1.6))
+            g.ellipse((x - r, y - r, x + r, y + r), fill=(242, 242, 243, a))
+        else:
+            r = rnd.uniform(5, 8)
+            pts = [(x, y - r), (x + r * 0.18, y - r * 0.18), (x + r, y), (x + r * 0.18, y + r * 0.18),
+                   (x, y + r), (x - r * 0.18, y + r * 0.18), (x - r, y), (x - r * 0.18, y - r * 0.18)]
+            g.polygon(pts, fill=(232, 238, 255, 230))
+        placed += 1
+    im.save(dst, optimize=True)
 
 
 def solid(dst, color):

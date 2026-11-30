@@ -1,8 +1,9 @@
 [Icon Theme]
 Name=Demesne
-Comment=Demesne line icons for the dock, over COSMIC's own
+Comment=Demesne's Milky Way icons (apps, folders, file types) over COSMIC's own
 Inherits=Cosmic,Adwaita,hicolor
-Directories=scalable/apps
+Example=folder
+Directories=scalable/apps,scalable/places,scalable/mimetypes
 
 [scalable/apps]
 Size=48
@@ -10,3 +11,17 @@ MinSize=16
 MaxSize=512
 Type=Scalable
 Context=Applications
+
+[scalable/places]
+Size=64
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Places
+
+[scalable/mimetypes]
+Size=64
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=MimeTypes

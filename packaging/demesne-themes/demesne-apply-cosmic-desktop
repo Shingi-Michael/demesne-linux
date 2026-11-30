@@ -1,0 +1,83 @@
+#!/usr/bin/sh
+# The rest of Demesne's Milky Way desktop as COSMIC's system defaults: the top
+# bar, the clock, the panel buttons, the terminal and the file manager. (The
+# dock is demesne-apply-cosmic-dock, the colours demesne-apply-cosmic-theme.)
+# demesne-themes re-runs this from RPM triggers when the COSMIC packages that
+# own these settings are installed or updated. A user's own changes in
+# ~/.config/cosmic still win.
+#
+# scripts/try-look.sh runs it with DEMESNE_COSMIC_DIR=~/.config/cosmic to try
+# it on the running desktop at once.
+set -u
+D="${DEMESNE_COSMIC_DIR:-/usr/share/cosmic}"
+T=/usr/share/demesne/themes
+
+# Hard-linked packaged defaults: remove each one before writing (see
+# demesne-apply-cosmic-theme). put skips a component that isn't installed;
+# put_own is for components that ship no defaults, so their folder is made.
+put() {
+    if [ -n "${DEMESNE_COSMIC_DIR:-}" ]; then mkdir -p "$(dirname "$1")"
+    elif [ ! -d "$(dirname "$1")" ]; then return 0; fi
+    rm -f "$1"; printf '%s' "$2" > "$1"
+}
+put_own() { mkdir -p "$(dirname "$1")"; rm -f "$1"; printf '%s' "$2" > "$1"; }
+
+# ---- Top bar (the board's "desktop at rest"): one slim strip of translucent
+# ink that COSMIC blurs. Left: the app library (a constellation) and the
+# workspaces; middle: the day and time; right: only the status that matters.
+P="$D/com.system76.CosmicPanel.Panel/v1"
+put "$P/anchor_gap" 'false'
+put "$P/expand_to_edges" 'true'
+put "$P/background" 'ThemeDefault'
+put "$P/opacity" '0.72'
+put "$P/size" 'XS'
+put "$P/padding_override" 'Some(4)'
+put "$P/spacing" '2'
+put "$P/border_radius_override" 'Some(0)'
+put "$P/border_width" '0.0'
+put "$P/plugins_wings" 'Some((["com.system76.CosmicPanelAppButton", "com.system76.CosmicAppletWorkspaces"], ["com.system76.CosmicAppletStatusArea", "com.system76.CosmicAppletAudio", "com.system76.CosmicAppletBluetooth", "com.system76.CosmicAppletNetwork", "com.system76.CosmicAppletBattery", "com.system76.CosmicAppletNotifications", "com.system76.CosmicAppletPower"]))'
+put "$P/plugins_center" 'Some(["com.system76.CosmicAppletTime"])'
+
+# Panel buttons as icons (the Demesne line icons), not words, in both bars.
+put_own "$D/com.system76.CosmicPanelButton/v1/configs" '{
+    "Panel": (force_presentation: Some(Icon)),
+    "Dock": (force_presentation: Some(Icon)),
+}'
+
+# The clock: "Monday · 6:59 PM", as on the board.
+C="$D/com.system76.CosmicAppletTime/v1"
+put_own "$C/format_strftime" '"%A · %-I:%M %p"'
+
+# ---- Terminal: the Milky Way colours (from the theme files), JetBrains Mono.
+term_scheme() {
+    python3 - "$1" <<'PY'
+import sys, tomllib
+t = tomllib.load(open(sys.argv[1], "rb"))
+c = t["terminal"]
+ansi = lambda pre: "(\n" + "".join(f'            {n}: "{c[pre + n]}",\n' for n in
+    ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")) + "        )"
+print(f'{{\n    7710: (\n        name: "{t["name"]}",\n'
+      f'        foreground: "{c["foreground"]}",\n        background: "{c["background"]}",\n'
+      f'        cursor: "{c["cursor"]}",\n        bright_foreground: "{c["bright_white"]}",\n'
+      f'        dim_foreground: "{c["white"]}",\n'
+      f'        normal: {ansi("")},\n        bright: {ansi("bright_")},\n    ),\n}}', end="")
+PY
+}
+K="$D/com.system76.CosmicTerm/v1"
+if command -v python3 >/dev/null; then
+    for v in night:dark dawn:light; do
+        f="$T/milky-way-${v%%:*}/theme.toml"
+        [ -f "$f" ] || continue
+        s="$(term_scheme "$f")" || continue
+        put_own "$K/color_schemes_${v#*:}" "$s"
+    done
+    put_own "$K/syntax_theme_dark" '"Milky Way Night"'
+    put_own "$K/syntax_theme_light" '"Milky Way Dawn"'
+fi
+# JetBrains Mono when it's installed (demesne-themes recommends it), else
+# COSMIC's own Noto Sans Mono.
+if fc-list 2>/dev/null | grep -q "JetBrains Mono"; then font="JetBrains Mono"; else font="Noto Sans Mono"; fi
+put_own "$K/font_name" "\"$font\""
+put_own "$K/font_size" '13'
+put_own "$K/use_bright_bold" 'true'
+exit 0

@@ -1,0 +1,124 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: notification cards like the composer's cards
+
+Wider (340 px), 12 px corners, the app on a header row over a hairline,
+the summary in semibold over the body.
+---
+diff --git a/src/app.rs b/src/app.rs
+index 71be7c2..d81f8e9 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -21,7 +21,10 @@ use cosmic::iced::window::Id as SurfaceId;
+ use cosmic::iced::{self, Length, Limits, Subscription, id};
+ use cosmic::surface;
+ use cosmic::surface::action::LiveSettings;
+-use cosmic::widget::{autosize, button, icon, text};
++use cosmic::widget::{autosize, button, divider, icon, text};
++
++/// Demesne: notification cards are as wide as the composer's cards.
++const CARD_WIDTH: f32 = 340.0;
+ use cosmic::{Application, Element, app::Task};
+ use cosmic_notifications_config::{NotificationsConfig, UrgencyFilter};
+ use cosmic_notifications_util::markup::html_to_spans;
+@@ -343,13 +346,13 @@ impl CosmicNotifications {
+             keyboard_interactivity: KeyboardInteractivity::None,
+             namespace: "notifications".to_string(),
+             margin: self.margin_for(layer),
+-            size: Some((Some(300), Some(1))),
++            size: Some((Some(CARD_WIDTH as u32), Some(1))),
+             output: IcedOutput::Active, // TODO should we only create the notification on the output the applet is on?
+             size_limits: Limits::NONE
+-                .min_width(300.0)
++                .min_width(CARD_WIDTH)
+                 .min_height(1.0)
+                 .max_height(1920.0)
+-                .max_width(300.0),
++                .max_width(CARD_WIDTH),
+             ..Default::default()
+         })
+     }
+@@ -374,7 +377,7 @@ impl CosmicNotifications {
+                 iced::Rectangle {
+                     x: 0,
+                     y: 6,
+-                    width: 300,
++                    width: CARD_WIDTH as i32,
+                     height: 1,
+                 },
+             ),
+@@ -394,10 +397,10 @@ impl CosmicNotifications {
+         let positioner = SctkPositioner {
+             size: None,
+             size_limits: Limits::NONE
+-                .min_width(300.0)
++                .min_width(CARD_WIDTH)
+                 .min_height(1.0)
+                 .max_height(1920.0)
+-                .max_width(300.0),
++                .max_width(CARD_WIDTH),
+             anchor_rect,
+             anchor: if bottom {
+                 cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::Anchor::Top
+@@ -427,7 +430,7 @@ impl CosmicNotifications {
+         let auto_id = iced::id::Id::unique();
+         let nth = surface.popups.len();
+         self.surface_mut(layer).popups.push((p_id, auto_id, None));
+-        let rad_xs = self.core.system_theme().cosmic().radius_xs();
++        let rad_xs = self.core.system_theme().cosmic().radius_m();
+ 
+         Task::batch([
+             cosmic::surface::surface_task(cosmic::surface::action::app_popup(
+@@ -463,6 +466,9 @@ impl CosmicNotifications {
+                             .on_press(Message::Dismissed(n.id))
+                             .class(cosmic::theme::Button::Text);
+ 
++                            // Demesne: a card like the composer's cards. The app on a
++                            // header row, a hairline, then the summary in semibold
++                            // over the body.
+                             let e = Element::from(
+                                 column!(
+                                     if let Some(icon) = n.notification_icon() {
+@@ -474,13 +480,16 @@ impl CosmicNotifications {
+                                             .spacing(8)
+                                             .align_y(Alignment::Center)
+                                     },
++                                    divider::horizontal::light(),
+                                     column![
+-                                        text::body(n.summary.lines().next().unwrap_or_default())
++                                        text::heading(n.summary.lines().next().unwrap_or_default())
+                                             .width(Length::Fill),
+-                                        Element::from(rich_text(html_to_spans(&n.body)).size(12.0))
++                                        Element::from(rich_text(html_to_spans(&n.body)).size(13.0))
+                                             .map(|_: ()| Message::Ignore)
+                                     ]
++                                    .spacing(4)
+                                 )
++                                .spacing(8)
+                                 .width(Length::Fill),
+                             );
+                             (n.id, e)
+@@ -500,13 +509,13 @@ impl CosmicNotifications {
+                         None,
+                         true,
+                     )
+-                    .width(Length::Fixed(300.));
++                    .width(Length::Fixed(CARD_WIDTH));
+ 
+                     Element::from(
+                         autosize::autosize(card_list, autosize_id.clone())
+                             .min_width(200.)
+                             .min_height(100.)
+-                            .max_width(300.)
++                            .max_width(CARD_WIDTH)
+                             .max_height(1920.),
+                     )
+                     .map(cosmic::Action::App)
+@@ -886,7 +895,7 @@ impl cosmic::Application for CosmicNotifications {
+                 size.width = size.width.max(1.);
+                 size.height = size.height.max(1.);
+                 p.2 = Some(size);
+-                let rad_xs = self.core.system_theme().cosmic().radius_xs();
++                let rad_xs = self.core.system_theme().cosmic().radius_m();
+ 
+                 // Now that this popup has a size, the next one in its chain can
+                 // be positioned, and the top surface can move out from under

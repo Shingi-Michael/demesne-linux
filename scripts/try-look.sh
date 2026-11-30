@@ -20,7 +20,17 @@ com.system76.CosmicPanel.Dock/v1/border_width com.system76.CosmicPanel.Dock/v1/p
 com.system76.CosmicPanel.Dock/v1/spacing com.system76.CosmicPanel.Dock/v1/margin
 com.system76.CosmicPanel.Dock/v1/exclusive_zone com.system76.CosmicPanel.Dock/v1/autohide
 com.system76.CosmicPanel.Dock/v1/autohide_behavior
-com.system76.CosmicAppList/v1/favorites com.system76.CosmicTk/v1/icon_theme"
+com.system76.CosmicAppList/v1/favorites com.system76.CosmicTk/v1/icon_theme
+com.system76.CosmicPanel.Panel/v1/anchor_gap com.system76.CosmicPanel.Panel/v1/expand_to_edges
+com.system76.CosmicPanel.Panel/v1/background com.system76.CosmicPanel.Panel/v1/opacity
+com.system76.CosmicPanel.Panel/v1/size com.system76.CosmicPanel.Panel/v1/padding_override
+com.system76.CosmicPanel.Panel/v1/spacing com.system76.CosmicPanel.Panel/v1/border_radius_override
+com.system76.CosmicPanel.Panel/v1/border_width com.system76.CosmicPanel.Panel/v1/plugins_wings
+com.system76.CosmicPanel.Panel/v1/plugins_center com.system76.CosmicPanelButton/v1/configs
+com.system76.CosmicAppletTime/v1/format_strftime"
+for k in color_schemes_dark color_schemes_light syntax_theme_dark syntax_theme_light font_name font_size use_bright_bold; do
+    KEYS="$KEYS com.system76.CosmicTerm/v1/$k"
+done
 for t in Dark Light; do
     for k in frosted frosted_panel frosted_applets frosted_system_interface icon_theme; do
         KEYS="$KEYS com.system76.CosmicTheme.$t.Builder/v2/$k"
@@ -38,5 +48,6 @@ mkdir -p "$ICONS"
 rm -rf "$ICONS/Demesne"
 cp -a "$REPO/packaging/demesne-themes/icons/Demesne" "$ICONS/"
 DEMESNE_COSMIC_DIR="$CFG" sh "$REPO/packaging/demesne-themes/demesne-apply-cosmic-dock"
+DEMESNE_COSMIC_DIR="$CFG" sh "$REPO/packaging/demesne-themes/demesne-apply-cosmic-desktop"
 echo "Applied the dock, glass and icons from $REPO."
 echo "If the dock doesn't change within a few seconds: log out and back in. Undo: $0 --undo"
