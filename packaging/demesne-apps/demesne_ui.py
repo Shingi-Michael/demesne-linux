@@ -28,7 +28,8 @@ AGENTS = {
 
 def current_theme():
     f = CONFIG / "theme"
-    return f.read_text().strip() if f.exists() else "heraldic-dark"
+    name = f.read_text().strip() if f.exists() else "milky-way-night"
+    return {"heraldic-dark": "milky-way-night", "heraldic-light": "milky-way-dawn"}.get(name, name)
 
 
 def theme_colors(name=None):
@@ -37,10 +38,12 @@ def theme_colors(name=None):
         with open(THEMES / name / "theme.toml", "rb") as fh:
             return tomllib.load(fh)
     except OSError:
-        return {"mode": "dark", "colors": {"background": "#16181C", "foreground": "#F2EBDD",
-                                           "accent": "#C9A247", "muted": "#8A8478",
-                                           "destructive": "#8C2F2B", "secondary": "#1F5A45",
-                                           "surface": "#1F2227", "info": "#1E3557"}}
+        return {"mode": "dark", "colors": {"background": "#08090D", "foreground": "#DCDEE2",
+                                           "accent": "#8FB0FB", "muted": "#80858C",
+                                           "destructive": "#EF8B8B", "secondary": "#B3B7BD",
+                                           "surface": "#0E1016", "raised": "#181B23",
+                                           "rule": "#1F2330", "info": "#8FB0FB",
+                                           "success": "#71C994", "warning": "#E7B96A"}}
 
 
 def install_css():
@@ -62,8 +65,12 @@ def install_css():
     @define-color headerbar_bg_color {c['background']};
     @define-color window_fg_color {c['foreground']};
     @define-color view_fg_color {c['foreground']};
-    .demesne-wordmark {{ font-family: "Cormorant SemiBold", serif; font-size: 34px;
-                         letter-spacing: 0.32em; }}
+    window, label, button, entry {{ font-family: "Inter", "Inter Variable", sans-serif; }}
+    .demesne-wordmark {{ font-family: "Inter", sans-serif; font-weight: 600; font-size: 40px;
+                         letter-spacing: -0.02em; }}
+    list.boxed-list, .card {{ border: 1px solid {c.get('rule', c['surface'])}; border-radius: 12px; }}
+    list.boxed-list > row {{ border-bottom: 1px solid {c.get('rule', c['surface'])}; }}
+    .demesne-working {{ color: {c.get('warning', c['accent'])}; }}
     .demesne-muted {{ color: {c['muted']}; }}
     .demesne-allowed {{ color: {c.get('success', c['secondary'])}; }}
     .demesne-blocked {{ color: {c['destructive']}; }}

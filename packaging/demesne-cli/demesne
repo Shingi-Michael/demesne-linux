@@ -9,7 +9,7 @@
 #   demesne charter show|edit|revoke <agent>   what an agent may do
 #   demesne ledger [--agent A]     what agents did: sessions, files, sites
 #   demesne model pull|use|serve   local AI models (RamaLama), fully offline
-#   demesne theme list|set <name>  change the look (Heraldic Dark / Light)
+#   demesne theme list|set <name>  change the look (Milky Way Night / Dawn)
 #   demesne version                show the Demesne release and the update channel
 set -euo pipefail
 

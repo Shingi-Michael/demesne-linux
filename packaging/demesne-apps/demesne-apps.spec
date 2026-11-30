@@ -1,6 +1,6 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
-Version:        0.2
+Version:        0.3
 Release:        1
 Summary:        Demesne desktop apps: Welcome, Ledger and Agents
 License:        MIT
@@ -51,6 +51,9 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-1
+- Milky Way look: Inter, the app palette, planet badges, "Welcome to your Demesne"
+
 * Sun Nov 29 2026 Demesne Developers - 0.2-1
 - Agents app (running sessions, pause/stop, charters), Super+A, dock pins
 - Welcome ("Claim your demesne"), agent badges

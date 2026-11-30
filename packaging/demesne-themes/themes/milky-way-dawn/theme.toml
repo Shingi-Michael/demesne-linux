@@ -1,0 +1,45 @@
+# Demesne theme: data only. Milky Way at dawn, for light mode: the same blue
+# accent, darkened for at least 4.5:1 text contrast (demesne-cli's light palette).
+name = "Milky Way Dawn"
+mode = "light"
+
+[colors]
+background  = "#F7F7FC"
+surface     = "#EFF0F7"
+raised      = "#E3E5F0"
+rule        = "#CDD1E0"
+foreground  = "#24283A"
+muted       = "#565D75"
+accent      = "#3054C0"
+secondary   = "#4A4F63"
+info        = "#3054C0"
+destructive = "#B3302A"
+success     = "#166A3F"
+warning     = "#855400"
+
+[terminal]
+background = "#F7F7FC"
+foreground = "#24283A"
+cursor     = "#3054C0"
+black   = "#24283A"
+red     = "#B3302A"
+green   = "#166A3F"
+yellow  = "#855400"
+blue    = "#3054C0"
+magenta = "#5F45C2"
+cyan    = "#0B6A74"
+white   = "#CDD1E0"
+bright_black   = "#565D75"
+bright_red     = "#C8453E"
+bright_green   = "#2A6E3B"
+bright_yellow  = "#9A6510"
+bright_blue    = "#2A4AAB"
+bright_magenta = "#7058CF"
+bright_cyan    = "#167D88"
+bright_white   = "#EFF0F7"
+
+[wallpaper]
+file = "wallpaper.png"
+
+[plymouth]
+theme = "demesne-milky-way-dawn"

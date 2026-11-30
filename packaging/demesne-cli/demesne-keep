@@ -359,7 +359,7 @@ class Steward:
             return sh("demesne", "theme", "set", value)
         if name == "dark_mode":
             want = value.lower() in ("1", "true", "yes", "on", "dark")
-            return sh("demesne", "theme", "set", "heraldic-dark" if want else "heraldic-light")
+            return sh("demesne", "theme", "set", "milky-way-night" if want else "milky-way-dawn")
         if name == "wallpaper":
             p = pathlib.Path(value).expanduser()
             if not p.is_file() or not (p.is_relative_to(HOME / "Pictures") or p.is_relative_to("/usr/share/backgrounds")

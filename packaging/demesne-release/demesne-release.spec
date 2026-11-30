@@ -5,7 +5,7 @@
 %global fedora_release 45
 
 Name:           demesne-release
-Version:        0.2
+Version:        0.3
 Release:        1
 Summary:        Demesne release files
 License:        MIT
@@ -48,12 +48,12 @@ install -Dm0644 %{SOURCE0} %{buildroot}%{_prefix}/lib/os-release
 install -d %{buildroot}%{_sysconfdir}
 ln -s ../usr/lib/os-release %{buildroot}%{_sysconfdir}/os-release
 
-echo "Demesne release 0.2 (Freehold)" > %{buildroot}%{_prefix}/lib/demesne-release
+echo "Demesne release 0.3 (Milky Way)" > %{buildroot}%{_prefix}/lib/demesne-release
 ln -s ../usr/lib/demesne-release %{buildroot}%{_sysconfdir}/demesne-release
 for f in system-release redhat-release fedora-release; do
     ln -s demesne-release %{buildroot}%{_sysconfdir}/$f
 done
-echo "cpe:/o:demesne:demesne:0.2" > %{buildroot}%{_prefix}/lib/system-release-cpe
+echo "cpe:/o:demesne:demesne:0.3" > %{buildroot}%{_prefix}/lib/system-release-cpe
 ln -s ../usr/lib/system-release-cpe %{buildroot}%{_sysconfdir}/system-release-cpe
 
 install -Dm0644 %{SOURCE1} %{buildroot}%{_prefix}/lib/issue
@@ -91,6 +91,9 @@ install -Dm0644 %{SOURCE6} %{buildroot}%{_sysconfdir}/yum.repos.d/demesne.repo
 %config(noreplace) %{_sysconfdir}/yum.repos.d/demesne.repo
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-1
+- Demesne 0.3 "Milky Way"
+
 * Sun Nov 29 2026 Demesne Developers - 0.2-1
 - Demesne 0.2
 

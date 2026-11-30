@@ -18,6 +18,14 @@ HOME = pathlib.Path.home()
 DIRS = [HOME / ".local/share/demesne/themes", pathlib.Path("/usr/share/demesne/themes")]
 COSMIC = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "cosmic"
 STATE = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "demesne" / "theme"
+DEFAULT = "milky-way-night"
+# Themes renamed in 0.3 (Milky Way): old names still work.
+ALIASES = {"heraldic-dark": "milky-way-night", "heraldic-light": "milky-way-dawn"}
+
+
+def current():
+    name = STATE.read_text().strip() if STATE.exists() else DEFAULT
+    return ALIASES.get(name, name)
 
 
 def die(msg):
@@ -30,12 +38,13 @@ def themes():
     for d in reversed(DIRS):
         if d.is_dir():
             for t in d.iterdir():
-                if (t / "theme.toml").exists():
+                if (t / "theme.toml").exists() and not t.is_symlink():  # skip old-name links
                     found[t.name] = t
     return found
 
 
 def load(name):
+    name = ALIASES.get(name, name)
     t = themes().get(name) or die(f"no theme '{name}' (see: demesne theme list)")
     with open(t / "theme.toml", "rb") as f:
         return t, tomllib.load(f)
@@ -114,14 +123,15 @@ def apply_plymouth(theme):
 def main(argv):
     cmd = argv[0] if argv else "list"
     if cmd == "list":
-        cur = STATE.read_text().strip() if STATE.exists() else "heraldic-dark"
+        cur = current()
         for name, d in sorted(themes().items()):
             with open(d / "theme.toml", "rb") as f:
                 t = tomllib.load(f)
             print(f"{'*' if name == cur else ' '} {name:16} {t.get('name', '')} ({t.get('mode', 'dark')})")
     elif cmd == "current":
-        print(STATE.read_text().strip() if STATE.exists() else "heraldic-dark")
+        print(current())
     elif cmd == "set" and len(argv) == 2:
+        argv[1] = ALIASES.get(argv[1], argv[1])
         tdir, theme = load(argv[1])
         if os.geteuid() == 0 and os.environ.get("SUDO_USER"):
             apply_plymouth(theme)

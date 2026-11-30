@@ -1,0 +1,47 @@
+# Demesne theme: data only. `demesne theme set milky-way-night` applies it to
+# COSMIC (accent, background, dark mode, wallpaper), the terminal, and (as root)
+# the boot splash. Colours are the Demesne app's own Milky Way palette
+# (demesne-cli packages/brand/src/theme.ts). See docs/design.md.
+name = "Milky Way Night"
+mode = "dark"
+
+[colors]
+background  = "#08090D"   # ink: the black of space
+surface     = "#0E1016"
+raised      = "#181B23"
+rule        = "#1F2330"
+foreground  = "#DCDEE2"   # paper: starlight text
+muted       = "#80858C"
+accent      = "#8FB0FB"   # electric: what you press
+secondary   = "#B3B7BD"
+info        = "#8FB0FB"
+destructive = "#EF8B8B"   # signal
+success     = "#71C994"   # citron
+warning     = "#E7B96A"   # thinking
+
+[terminal]
+background = "#08090D"
+foreground = "#DCDEE2"
+cursor     = "#8FB0FB"
+black   = "#181B23"
+red     = "#EF8B8B"
+green   = "#71C994"
+yellow  = "#E7B96A"
+blue    = "#8FB0FB"
+magenta = "#B9A8F8"
+cyan    = "#86C9E8"
+white   = "#DCDEE2"
+bright_black   = "#80858C"
+bright_red     = "#F4A6A6"
+bright_green   = "#93D4B3"
+bright_yellow  = "#ECC98F"
+bright_blue    = "#A9C4FF"
+bright_magenta = "#CBBEFA"
+bright_cyan    = "#A8D8EE"
+bright_white   = "#E8EBF4"
+
+[wallpaper]
+file = "wallpaper.png"
+
+[plymouth]
+theme = "demesne-milky-way-night"

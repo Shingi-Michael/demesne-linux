@@ -1,5 +1,5 @@
 # The COSMIC greeter reads the wallpaper from its own user's settings; point
-# them at the system default (Heraldic Dark, set by demesne-apply-cosmic-theme).
+# them at the system default (Milky Way Night, set by demesne-apply-cosmic-theme).
 d /var/lib/cosmic-greeter/.config 0755 cosmic-greeter cosmic-greeter -
 d /var/lib/cosmic-greeter/.config/cosmic 0755 cosmic-greeter cosmic-greeter -
 d /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground 0755 cosmic-greeter cosmic-greeter -
