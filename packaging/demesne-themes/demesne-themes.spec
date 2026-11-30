@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        4
+Release:        5
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -84,6 +84,9 @@ install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
 # Line icons for the dock's apps; everything else falls back to COSMIC's icons.
 install -d %{buildroot}%{_datadir}/icons
 cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
+# COSMIC theme (computed + builder) that demesne-apply-cosmic-theme installs.
+install -d %{buildroot}%{_datadir}/demesne
+cp -a %{_sourcedir}/cosmic %{buildroot}%{_datadir}/demesne/
 
 %post
 plymouth-set-default-theme demesne-milky-way-night || :
@@ -104,6 +107,7 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %dir %{_datadir}/backgrounds/images
 %{_datadir}/backgrounds/images/default.jxl
 %{_datadir}/backgrounds/images/default-dark.jxl
+%{_datadir}/demesne/cosmic
 %{_datadir}/plymouth/themes/demesne-milky-way-night
 %{_datadir}/plymouth/themes/demesne-milky-way-dawn
 %{_libexecdir}/demesne-apply-cosmic-theme
@@ -112,6 +116,11 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-5
+- Ship COSMIC's computed theme, not only the builder: the accent, lock
+  screen, blur flags and icon theme were still stock (cyan) until Settings
+  re-applied the theme. Inter is now the interface font.
+
 * Sun Nov 29 2026 Demesne Developers - 0.3-4
 - Dock hides like the Mac dock: it slides away when a window covers it and
   returns when the pointer reaches the bottom edge; windows get full height.
