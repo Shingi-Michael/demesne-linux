@@ -1,0 +1,35 @@
+name: Patched packages
+
+# Builds the patched Fedora packages (overrides/) on pull requests that change
+# them, so a patch that no longer applies or compiles is caught before it
+# reaches main (where publish-rpms.yml would fail and block every update).
+
+on:
+  pull_request:
+    paths: [overrides/**, scripts/build-overrides.sh, .github/workflows/overrides.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Overrides (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build patched packages in Fedora 45
+        run: |
+          docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 bash -euxc '
+            dnf install -y -q rpm-build systemd-rpm-macros dnf-plugins-core cpio
+            bash /src/scripts/build-overrides.sh
+          '
