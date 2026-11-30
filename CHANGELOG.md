@@ -20,6 +20,11 @@ The OS now wears the Demesne app's Milky Way look.
   hard it thinks, with the context ring beside it. The turn runs in place and
   asks there before it changes anything (Allow ↵, Always, Deny Esc). Cards on
   the right edge show Environment, Context, Changes (with Undo) and Agents.
+- **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
+  the greeting and the password box on the black of space.
+- **Dock**: the d mark opens the composer, and your agents follow the apps as
+  planets with a state dot (amber working, red asks you, green ready, grey
+  asleep). Click one to open that chat in the composer.
 - **The engine**: the Demesne app's own daemon (from demesne-cli) runs as a
   user service, so the composer shares the app's chats, models, tools and
   permissions. On first run it points at the local model; add Claude from the

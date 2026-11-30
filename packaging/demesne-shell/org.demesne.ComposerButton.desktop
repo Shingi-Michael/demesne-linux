@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Composer
+Comment=The d mark: open the Demesne composer
+Type=Application
+Exec=cosmic-panel-button org.demesne.Composer
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Demesne;Composer;
+Icon=org.demesne.Composer
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-OverflowPriority=10
