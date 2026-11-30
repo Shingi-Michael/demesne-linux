@@ -20,8 +20,8 @@ for spec in "$SRC"/packaging/*/*.spec; do
     mkdir -p "$srcdir"
     cp -a "$(dirname "$spec")"/. "$srcdir"/
     if [[ -d "$SRC/branding" ]]; then cp -a "$SRC/branding" "$srcdir/branding"; fi
-    # Rust packages (demesne-dock) need their build dependencies.
-    if grep -q '^BuildRequires: *cargo' "$spec" && command -v dnf >/dev/null; then
+    # Some packages compile (demesne-dock in Rust, demesne-shell's blur helper in C).
+    if grep -qE '^BuildRequires: *(cargo|gcc)' "$spec" && command -v dnf >/dev/null; then
         $SUDO dnf builddep -y -q "$spec" >/dev/null
     fi
     rpmbuild -bb --quiet \
