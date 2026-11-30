@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        3
+Release:        4
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -112,6 +112,10 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-4
+- Dock hides like the Mac dock: it slides away when a window covers it and
+  returns when the pointer reaches the bottom edge; windows get full height.
+
 * Sun Nov 29 2026 Demesne Developers - 0.3-3
 - Glass dock: one floating see-through capsule that COSMIC blurs, with a
   hairline rim; the d mark opens the launcher, pinned apps as line icons
