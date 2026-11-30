@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        6
+Release:        7
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -13,11 +13,14 @@ Source0:        plymouth.script.in
 Source1:        demesne-apply-cosmic-theme
 Source2:        demesne-greeter-wallpaper.tmpfiles
 Source3:        demesne-apply-cosmic-dock
+Source4:        demesne-apply-cosmic-desktop
 
 Requires:       plymouth-plugin-script
 # The interface font of the Milky Way look (as in the Demesne app).
 Requires:       rsms-inter-fonts
 Requires(post): plymouth-scripts
+# The terminal's font in the Milky Way look (Noto Sans Mono without it).
+Recommends:     jetbrains-mono-fonts-all
 # Our wallpapers take over the distribution-default wallpaper paths that
 # cosmic-bg (and the COSMIC greeter) point at.
 Provides:       desktop-backgrounds-compat = 46
@@ -88,16 +91,40 @@ mk_ply demesne-milky-way-dawn  "0.969, 0.969, 0.988" "0.14, 0.16, 0.23" "-dawn" 
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
 install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
+install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-desktop
 # Line icons for the dock's apps; everything else falls back to COSMIC's icons.
 install -d %{buildroot}%{_datadir}/icons
 cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
 # COSMIC theme (computed + builder) that demesne-apply-cosmic-theme installs.
 install -d %{buildroot}%{_datadir}/demesne
 cp -a %{_sourcedir}/cosmic %{buildroot}%{_datadir}/demesne/
+# Milky Way Night and Dawn as COSMIC theme bundles, so Settings > Appearance
+# shows them by name (with the wallpaper) and can always go back to them.
+for v in night:Dark dawn:Light; do
+    slug=milky-way-${v%%:*}; mode=${v#*:}
+    b=%{buildroot}%{_datadir}/cosmic/com.system76.CosmicThemeBundle.$slug
+    install -d $b.Theme $b.Builder $b.Background/v1
+    cp -a %{_sourcedir}/cosmic/com.system76.CosmicTheme.$mode/v2 $b.Theme/
+    cp -a %{_sourcedir}/cosmic/com.system76.CosmicTheme.$mode.Builder/v2 $b.Builder/
+    cat > $b.Background/v1/all <<RON
+(
+    output: "all",
+    source: Path("%{_datadir}/demesne/themes/$slug/wallpaper.png"),
+    filter_by_theme: false,
+    rotation_frequency: 3600,
+    transition_duration: 500,
+    filter_method: Lanczos,
+    scaling_mode: Zoom,
+    sampling_method: Alphanumeric,
+)
+RON
+    printf 'true' > $b.Background/v1/same-on-all
+done
 
 %post
 plymouth-set-default-theme demesne-milky-way-night || :
 %{_libexecdir}/demesne-apply-cosmic-dock || :
+%{_libexecdir}/demesne-apply-cosmic-desktop || :
 touch --no-create %{_datadir}/icons/Demesne &>/dev/null || :
 
 %posttrans
@@ -106,6 +133,11 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %triggerin -- cosmic-settings cosmic-bg cosmic-panel cosmic-applets
 %{_libexecdir}/demesne-apply-cosmic-theme || :
 %{_libexecdir}/demesne-apply-cosmic-dock || :
+%{_libexecdir}/demesne-apply-cosmic-desktop || :
+
+# The terminal picks JetBrains Mono once it's installed.
+%triggerin -- cosmic-term jetbrains-mono-fonts-all
+%{_libexecdir}/demesne-apply-cosmic-desktop || :
 
 %files
 %{_datadir}/demesne/themes
@@ -119,10 +151,19 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_datadir}/plymouth/themes/demesne-milky-way-dawn
 %{_libexecdir}/demesne-apply-cosmic-theme
 %{_libexecdir}/demesne-apply-cosmic-dock
+%{_libexecdir}/demesne-apply-cosmic-desktop
+%{_datadir}/cosmic/com.system76.CosmicThemeBundle.milky-way-*
 %{_datadir}/icons/Demesne
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Mon Nov 30 2026 Demesne Developers - 0.3-7
+- The rest of the desktop in the Milky Way look: a new boot splash (the
+  planet's lit edge rising under twinkling stars, a glass unlock box), a slim
+  glass top bar with a constellation app button and "Monday · 6:59 PM",
+  Milky Way Night and Dawn as Settings theme bundles, 10-12 px corners and a
+  quiet focus outline, the terminal's colours and JetBrains Mono by default,
+  and Demesne folder, file-type and app icons
 * Mon Nov 30 2026 Demesne Developers - 0.3-6
 - Dock: the d mark opens the composer, and your agents follow the apps as
   planets (demesne-dock)
