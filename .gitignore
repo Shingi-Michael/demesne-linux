@@ -4,3 +4,5 @@ mkosi.tools/
 *.raw
 *.qcow2
 mkosi.packages/
+__pycache__/
+*.pyc
