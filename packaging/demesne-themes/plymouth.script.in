@@ -1,27 +1,59 @@
-# Demesne boot splash (generated from a Demesne theme): plain background,
-# the mark centred, a thin accent-coloured progress bar below it.
+# Demesne boot splash (generated from a Demesne theme). The black of space
+# with stars that twinkle, the lit edge of a dark planet rising from the bottom
+# (the wallpaper's planet, seen straight on), and the mark with "Demesne" and
+# "Milky Way" under it, above a thin accent-coloured progress line.
+# Images come from branding/generate.py (plymouth_assets).
 Window.SetBackgroundTopColor(@BG@);
 Window.SetBackgroundBottomColor(@BG@);
 
-cx = Window.GetX() + Window.GetWidth() / 2;
-cy = Window.GetY() + Window.GetHeight() / 2;
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+x0 = Window.GetX();
+y0 = Window.GetY();
+cx = x0 + sw / 2;
+cy = y0 + sh / 2;
 
-mark.image = Image("mark.png");
+# Stars: two layers that twinkle out of step.
+stars_a.sprite = Sprite(Image("stars-a.png").Scale(sw, sh));
+stars_a.sprite.SetPosition(x0, y0, 0);
+stars_a.sprite.SetOpacity(0);
+stars_b.sprite = Sprite(Image("stars-b.png").Scale(sw, sh));
+stars_b.sprite.SetPosition(x0, y0, 0);
+stars_b.sprite.SetOpacity(0);
+
+# The planet's edge, full width along the bottom; it rises into place.
+hz.raw = Image("horizon.png");
+hz.h = Math.Int(hz.raw.GetHeight() * sw / hz.raw.GetWidth());
+hz.sprite = Sprite(hz.raw.Scale(sw, hz.h));
+hz.y = y0 + sh - hz.h;
+hz.sprite.SetPosition(x0, hz.y + 60, 1);
+hz.sprite.SetOpacity(0);
+
+# The mark, and the words under it.
+mark.image = Image("mark.png").Scale(112, 112);
 mark.sprite = Sprite(mark.image);
-mark.sprite.SetPosition(cx - mark.image.GetWidth() / 2, cy - mark.image.GetHeight() / 2 - 24, 1);
+mark.sprite.SetPosition(cx - 56, cy - 112, 3);
+mark.sprite.SetOpacity(0);
 
-bar_w = 240;
-bar_h = 3;
+words.image = Image("words.png");
+words.sprite = Sprite(words.image);
+words.sprite.SetPosition(cx - words.image.GetWidth() / 2, cy + 8, 3);
+words.sprite.SetOpacity(0);
+
+# Progress: a hairline under the words.
+bar_w = 160;
+bar_h = 2;
 bar_x = cx - bar_w / 2;
-bar_y = cy + mark.image.GetHeight() / 2 + 32;
+bar_y = cy + 8 + words.image.GetHeight() + 30;
 
-track.image = Image("track.png").Scale(bar_w, bar_h);
-track.sprite = Sprite(track.image);
-track.sprite.SetPosition(bar_x, bar_y, 1);
+track.sprite = Sprite(Image("track.png").Scale(bar_w, bar_h));
+track.sprite.SetPosition(bar_x, bar_y, 3);
+track.sprite.SetOpacity(0);
 
 fill.original = Image("bar.png");
 fill.sprite = Sprite();
-fill.sprite.SetPosition(bar_x, bar_y, 2);
+fill.sprite.SetPosition(bar_x, bar_y, 4);
+fill.sprite.SetOpacity(0);
 
 fun progress_callback(duration, progress) {
     w = Math.Int(bar_w * progress);
@@ -30,15 +62,78 @@ fun progress_callback(duration, progress) {
 }
 Plymouth.SetBootProgressFunction(progress_callback);
 
-# Disk-unlock and other prompts: plain text under the bar.
-prompt.sprite = Sprite();
-fun display_normal_callback() { prompt.sprite.SetOpacity(0); }
-fun display_password_callback(text, bullets) {
-    s = text + "  ";
-    for (i = 0; i < bullets; i++) s += "*";
-    prompt.sprite.SetImage(Image.Text(s, @FG@));
-    prompt.sprite.SetPosition(cx - prompt.sprite.GetImage().GetWidth() / 2, bar_y + 28, 3);
-    prompt.sprite.SetOpacity(1);
+# About 50 frames a second: fade in, rise, then let the stars twinkle.
+# While a password is asked for, the progress line gives way to the box.
+t = 0;
+asking = 0;
+fun refresh_callback() {
+    t++;
+    k = t / 120;
+    if (k > 1) k = 1;
+    e = 1 - (1 - k) * (1 - k) * (1 - k);
+    hz.sprite.SetY(hz.y + Math.Int(60 * (1 - e)));
+    hz.sprite.SetOpacity(e);
+    f = t / 40;
+    if (f > 1) f = 1;
+    mark.sprite.SetOpacity(f);
+    words.sprite.SetOpacity(f);
+    track.sprite.SetOpacity(f * (1 - asking));
+    fill.sprite.SetOpacity(f * (1 - asking));
+    stars_a.sprite.SetOpacity(f * (0.7 + 0.3 * Math.Sin(t / 31)));
+    stars_b.sprite.SetOpacity(f * (0.7 + 0.3 * Math.Sin(t / 23 + 2)));
 }
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# Disk unlock and other prompts: a glass pill under the words, a dot per
+# character typed, and the question above it.
+entry.image = Image("entry.png");
+entry.sprite = Sprite(entry.image);
+entry.x = cx - entry.image.GetWidth() / 2;
+entry.y = bar_y + 22;
+entry.sprite.SetPosition(entry.x, entry.y, 5);
+entry.sprite.SetOpacity(0);
+bullet.image = Image("bullet.png");
+prompt.sprite = Sprite();
+prompt.sprite.SetOpacity(0);
+# Made here so the array is global (assignments in a function are local).
+dots[0] = Sprite(bullet.image);
+dots[0].SetOpacity(0);
+dots_made = 1;
+dots_shown = 0;
+
+fun hide_dots() {
+    for (i = 0; i < dots_shown; i++) dots[i].SetOpacity(0);
+    dots_shown = 0;
+}
+
+fun display_normal_callback() {
+    asking = 0;
+    entry.sprite.SetOpacity(0);
+    prompt.sprite.SetOpacity(0);
+    hide_dots();
+}
+
+fun display_password_callback(text, bullets) {
+    asking = 1;
+    entry.sprite.SetOpacity(1);
+    prompt.sprite.SetImage(Image.Text(text, @FG@));
+    prompt.sprite.SetPosition(cx - prompt.sprite.GetImage().GetWidth() / 2, entry.y - 28, 5);
+    prompt.sprite.SetOpacity(1);
+    hide_dots();
+    n = bullets;
+    if (n > 24) n = 24;
+    gap = 14;
+    left = cx - (n * gap) / 2;
+    for (i = 0; i < n; i++) {
+        if (i >= dots_made) {
+            dots[i] = Sprite(bullet.image);
+            dots_made = i + 1;
+        }
+        dots[i].SetPosition(left + i * gap + 2, entry.y + entry.image.GetHeight() / 2 - 5, 6);
+        dots[i].SetOpacity(1);
+    }
+    dots_shown = n;
+}
+
 Plymouth.SetDisplayNormalFunction(display_normal_callback);
 Plymouth.SetDisplayPasswordFunction(display_password_callback);

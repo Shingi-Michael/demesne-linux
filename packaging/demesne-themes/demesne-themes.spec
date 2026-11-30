@@ -55,9 +55,11 @@ ln -s ../demesne/themes/milky-way-night/wallpaper.jxl $bg/default-dark.jxl
 ln -s ../../demesne/themes/milky-way-dawn/wallpaper.jxl $bg/images/default.jxl
 ln -s ../../demesne/themes/milky-way-night/wallpaper.jxl $bg/images/default-dark.jxl
 
-# One Plymouth theme per Demesne theme (colours can't be read at boot).
+# One Plymouth theme per Demesne theme (colours can't be read at boot). The
+# images are branding/generate.py's: stars, the planet's lit edge, the mark
+# and its words, the progress line and the disk-unlock box.
 mk_ply() {
-    name=$1 bg=$2 fg=$3 bar=$4 mark=$5
+    name=$1 bg=$2 fg=$3 sfx=$4 bar=$5 stars=$6
     d=%{buildroot}%{_datadir}/plymouth/themes/$name
     install -d $d
     sed -e "s/@BG@/$bg/" -e "s/@FG@/$fg/" %{SOURCE0} > $d/$name.script
@@ -71,12 +73,17 @@ ModuleName=script
 ImageDir=/usr/share/plymouth/themes/$name
 ScriptFile=/usr/share/plymouth/themes/$name/$name.script
 PLY
-    install -m0644 $B/plymouth/$mark $d/mark.png
-    install -m0644 $B/plymouth/track.png $d/
+    for f in mark track words horizon entry bullet; do
+        install -m0644 $B/plymouth/$f$sfx.png $d/$f.png
+    done
     install -m0644 $B/plymouth/$bar $d/bar.png
+    for f in stars-a stars-b; do
+        if [ "$stars" = yes ]; then install -m0644 $B/plymouth/$f.png $d/$f.png
+        else install -m0644 $B/plymouth/none.png $d/$f.png; fi
+    done
 }
-mk_ply demesne-milky-way-night "0.031, 0.035, 0.051" "0.86, 0.87, 0.89" bar.png      mark.png
-mk_ply demesne-milky-way-dawn  "0.969, 0.969, 0.988" "0.14, 0.16, 0.23" bar-vert.png mark-dawn.png
+mk_ply demesne-milky-way-night "0.031, 0.035, 0.051" "0.86, 0.87, 0.89" ""      bar.png      yes
+mk_ply demesne-milky-way-dawn  "0.969, 0.969, 0.988" "0.14, 0.16, 0.23" "-dawn" bar-vert.png no
 
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
 install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
