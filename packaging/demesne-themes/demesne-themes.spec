@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        1
+Release:        2
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -44,9 +44,8 @@ for v in night:dark dawn:light; do
     install -m0644 $B/wallpapers/demesne-${v#*:}.jxl $d/wallpaper.jxl
     install -m0644 $B/wallpapers/demesne-${v#*:}.png $d/wallpaper.png
 done
-# Old theme names (0.2) keep working for anyone who set them.
-ln -s milky-way-night %{buildroot}%{_datadir}/demesne/themes/heraldic-dark
-ln -s milky-way-dawn  %{buildroot}%{_datadir}/demesne/themes/heraldic-light
+# Old theme names (0.2) are mapped by `demesne theme`, not by symlinks here:
+# rpm can't turn 0.2's heraldic-* directories into symlinks on upgrade.
 
 bg=%{buildroot}%{_datadir}/backgrounds
 install -d $bg/images
@@ -100,6 +99,10 @@ plymouth-set-default-theme demesne-milky-way-night || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-2
+- Drop the heraldic-* alias symlinks: they made the upgrade from 0.2 fail
+  (a directory can't become a symlink); demesne-theme maps the old names
+
 * Sun Nov 29 2026 Demesne Developers - 0.3-1
 - Milky Way: Night and Dawn themes in the Demesne app's palette, its night and
   dawn wallpapers, the d-and-ringed-planet boot splash; Inter as the UI font
