@@ -31,6 +31,12 @@ put "$K/border_width" '1.0'
 put "$K/padding_override" 'Some(6)'
 put "$K/spacing" '4'
 put "$K/margin" '10'
+# Hide like the Mac dock: stay on an empty desktop, slide away when a window
+# covers it, come back when the pointer touches the bottom edge. Windows get
+# the full height (no reserved strip).
+put "$K/exclusive_zone" 'false'
+put "$K/autohide" 'OnOverlap'
+put "$K/autohide_behavior" '(wait_time: 600, transition_time: 200, handle_size: 4, unhide_delay: 150)'
 
 # Pinned apps, in the board's order.
 put "$D/com.system76.CosmicAppList/v1/favorites" '[

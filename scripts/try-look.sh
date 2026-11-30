@@ -18,6 +18,8 @@ com.system76.CosmicPanel.Dock/v1/expand_to_edges com.system76.CosmicPanel.Dock/v
 com.system76.CosmicPanel.Dock/v1/opacity com.system76.CosmicPanel.Dock/v1/border_radius_override
 com.system76.CosmicPanel.Dock/v1/border_width com.system76.CosmicPanel.Dock/v1/padding_override
 com.system76.CosmicPanel.Dock/v1/spacing com.system76.CosmicPanel.Dock/v1/margin
+com.system76.CosmicPanel.Dock/v1/exclusive_zone com.system76.CosmicPanel.Dock/v1/autohide
+com.system76.CosmicPanel.Dock/v1/autohide_behavior
 com.system76.CosmicAppList/v1/favorites com.system76.CosmicTk/v1/icon_theme"
 for t in Dark Light; do
     for k in frosted frosted_panel frosted_applets frosted_system_interface icon_theme; do
