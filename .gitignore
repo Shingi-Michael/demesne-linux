@@ -7,3 +7,4 @@ mkosi.packages/
 __pycache__/
 *.pyc
 packaging/demesne-engine/engine.tar.gz
+rpm-cache/
