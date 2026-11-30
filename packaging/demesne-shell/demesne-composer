@@ -1,0 +1,5 @@
+#!/bin/sh
+# The composer is a layer-shell surface; GTK needs gtk4-layer-shell loaded
+# before libwayland-client, which from Python means preloading it.
+export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
+exec /usr/bin/python3 /usr/share/demesne/shell/composer.py "$@"

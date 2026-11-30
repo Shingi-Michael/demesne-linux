@@ -9,6 +9,11 @@ TOP="$(mktemp -d)"
 trap 'rm -rf "$TOP"' EXIT
 mkdir -p "$OUT"
 for spec in "$SRC"/packaging/*/*.spec; do
+    # demesne-engine packages a prebuilt engine.tar.gz (scripts/build-engine.sh, needs bun).
+    if [[ "$(basename "$spec")" == demesne-engine.spec && ! -f "$(dirname "$spec")/engine.tar.gz" ]]; then
+        echo "Skipping demesne-engine: run scripts/build-engine.sh first" >&2
+        continue
+    fi
     # Each package's sources, plus shared brand assets under branding/ if present.
     srcdir="$TOP/SOURCES/$(basename "$spec" .spec)"
     mkdir -p "$srcdir"

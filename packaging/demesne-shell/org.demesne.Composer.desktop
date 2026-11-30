@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Composer
+Comment=Ask Demesne to do something, over any app (Super)
+Exec=demesne-composer
+Icon=org.demesne.Agents
+Categories=Utility;
+Keywords=agent;ai;ask;demesne;
+StartupNotify=false

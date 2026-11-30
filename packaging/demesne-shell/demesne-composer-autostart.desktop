@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Demesne composer
+Comment=Press Super anywhere to ask Demesne
+Exec=demesne-composer --background
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications
+OnlyShowIn=COSMIC;

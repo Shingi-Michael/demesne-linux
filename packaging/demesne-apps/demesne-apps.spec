@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        2
+Release:        3
 Summary:        Demesne desktop apps: Welcome, Ledger and Agents
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -12,6 +12,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       demesne-cli
 Requires:       demesne-logos
+Requires:       demesne-shell
 
 %description
 The Welcome app ("Claim your demesne") runs once after the first login to pick
@@ -51,6 +52,9 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-3
+- Super opens the Demesne composer (demesne-shell) instead of the launcher
+
 * Sun Nov 29 2026 Demesne Developers - 0.3-2
 - Agents and Ledger use their own line icons from the Demesne icon theme
 
