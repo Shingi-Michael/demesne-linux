@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        2
+Release:        3
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -12,6 +12,7 @@ BuildRequires:  systemd-rpm-macros
 Source0:        plymouth.script.in
 Source1:        demesne-apply-cosmic-theme
 Source2:        demesne-greeter-wallpaper.tmpfiles
+Source3:        demesne-apply-cosmic-dock
 
 Requires:       plymouth-plugin-script
 # The interface font of the Milky Way look (as in the Demesne app).
@@ -79,12 +80,22 @@ mk_ply demesne-milky-way-dawn  "0.969, 0.969, 0.988" "0.14, 0.16, 0.23" bar-vert
 
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
 install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
+install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
+# Line icons for the dock's apps; everything else falls back to COSMIC's icons.
+install -d %{buildroot}%{_datadir}/icons
+cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
 
 %post
 plymouth-set-default-theme demesne-milky-way-night || :
+%{_libexecdir}/demesne-apply-cosmic-dock || :
+touch --no-create %{_datadir}/icons/Demesne &>/dev/null || :
 
-%triggerin -- cosmic-settings cosmic-bg
+%posttrans
+gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
+
+%triggerin -- cosmic-settings cosmic-bg cosmic-panel cosmic-applets
 %{_libexecdir}/demesne-apply-cosmic-theme || :
+%{_libexecdir}/demesne-apply-cosmic-dock || :
 
 %files
 %{_datadir}/demesne/themes
@@ -96,9 +107,16 @@ plymouth-set-default-theme demesne-milky-way-night || :
 %{_datadir}/plymouth/themes/demesne-milky-way-night
 %{_datadir}/plymouth/themes/demesne-milky-way-dawn
 %{_libexecdir}/demesne-apply-cosmic-theme
+%{_libexecdir}/demesne-apply-cosmic-dock
+%{_datadir}/icons/Demesne
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sun Nov 29 2026 Demesne Developers - 0.3-3
+- Glass dock: one floating see-through capsule that COSMIC blurs, with a
+  hairline rim; the d mark opens the launcher, pinned apps as line icons
+  (new Demesne icon theme over COSMIC's); blur on for panel popups and the launcher
+
 * Sun Nov 29 2026 Demesne Developers - 0.3-2
 - Drop the heraldic-* alias symlinks: they made the upgrade from 0.2 fail
   (a directory can't become a symlink); demesne-theme maps the old names
