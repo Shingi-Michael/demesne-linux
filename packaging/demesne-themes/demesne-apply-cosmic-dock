@@ -1,0 +1,49 @@
+#!/usr/bin/sh
+# Demesne's glass dock (the Milky Way board, "The dock, in glass"): one
+# floating capsule with the d mark (opens the launcher), then the pinned apps
+# drawn as line icons. Glass = a see-through panel that COSMIC blurs, with a
+# hairline rim. These are COSMIC's system defaults (owned by cosmic-panel,
+# cosmic-applets and cosmic-settings), so demesne-themes re-runs this from an
+# RPM trigger whenever those are installed or updated. A user's own changes in
+# ~/.config/cosmic still win.
+set -u
+D=/usr/share/cosmic
+
+# Hard-linked packaged defaults: remove each one before writing (see
+# demesne-apply-cosmic-theme).
+put() { [ -d "$(dirname "$1")" ] || return 0; rm -f "$1"; printf '%s' "$2" > "$1"; }
+
+K="$D/com.system76.CosmicPanel.Dock/v1"
+put "$K/plugins_center" 'Some(["com.system76.CosmicPanelLauncherButton", "com.system76.CosmicAppList"])'
+put "$K/anchor_gap" 'true'
+put "$K/expand_to_edges" 'false'
+put "$K/background" 'ThemeDefault'
+put "$K/opacity" '0.6'
+put "$K/border_radius_override" 'Some(28)'
+put "$K/border_width" '1.0'
+put "$K/padding_override" 'Some(6)'
+put "$K/spacing" '4'
+put "$K/margin" '10'
+
+# Pinned apps, in the board's order.
+put "$D/com.system76.CosmicAppList/v1/favorites" '[
+    "com.system76.CosmicFiles",
+    "firefox",
+    "com.system76.CosmicTerm",
+    "org.demesne.Ledger",
+    "org.demesne.Agents",
+    "com.system76.CosmicSettings",
+]'
+
+# Blur behind the dock, its popups and the launcher. COSMIC versions without
+# blur ignore these keys and show the dock see-through instead.
+for B in "$D/com.system76.CosmicTheme.Dark.Builder/v2" "$D/com.system76.CosmicTheme.Light.Builder/v2"; do
+    put "$B/frosted" 'Medium'
+    put "$B/frosted_panel" 'true'
+    put "$B/frosted_applets" 'true'
+    put "$B/frosted_system_interface" 'true'
+    put "$B/icon_theme" '"Demesne"'
+done
+# Older COSMIC reads the icon theme from here.
+put "$D/com.system76.CosmicTk/v1/icon_theme" '"Demesne"'
+exit 0
