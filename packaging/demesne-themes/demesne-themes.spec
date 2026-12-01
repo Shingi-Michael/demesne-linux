@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        13
+Release:        14
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -48,6 +48,7 @@ for v in night:dark dawn:light; do
     d=%{buildroot}%{_datadir}/demesne/themes/milky-way-${v%%:*}
     install -m0644 $B/wallpapers/demesne-${v#*:}.jxl $d/wallpaper.jxl
     install -m0644 $B/wallpapers/demesne-${v#*:}.png $d/wallpaper.png
+    install -m0644 $B/wallpapers/demesne-${v#*:}-blur.png $d/wallpaper-blur.png
 done
 # Old theme names (0.2) are mapped by `demesne theme`, not by symlinks here:
 # rpm can't turn 0.2's heraldic-* directories into symlinks on upgrade.
@@ -156,10 +157,14 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.3-13
+* Tue Dec 01 2026 Demesne Developers - 0.3-14
 - The top bar as three glass islands 8 px under the screen edge: the d. mark
   and workspaces, the Demesne pulse (the time, or the running agent) in the
   middle, and sound, network, battery, notifications and power
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-13
+- A softly blurred copy of each Milky Way wallpaper (wallpaper-blur.png) for
+  the lock and sign-in screens, which draw it under their glass
 
 * Tue Dec 01 2026 Demesne Developers - 0.3-12
 - Terminal: "demesne-linux main ›" prompt and one quiet line under a command

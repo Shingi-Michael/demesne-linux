@@ -70,8 +70,13 @@ The OS now wears the Demesne app's Milky Way look.
   rows get a thin blue edge and their own Undo. While an agent works in the
   folder a strip above the list says so, with Pause; afterwards it says what
   changed, with Review and Undo all (from the snapshot taken before it began).
-- **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
-  the greeting and the password box on the black of space.
+- **Lock and sign-in screens**: part of the desktop. The wallpaper softly
+  blurred, the Islands top bar, one glass sheet with your planet, name and a
+  pill password field, and a shelf where the dock sits. When locked the shelf
+  shows your running agents; if one asks, the slim ask pill sits in the sheet
+  and the middle island turns amber, but the command stays hidden and nothing
+  can be allowed until you unlock. Sign-in keeps session, keyboard,
+  accessibility and power on the shelf.
 - **Dock**: a slim glass capsule (52 px) that matches the top bar's islands.
   The d mark opens the composer, and after a hairline your agents follow the
   apps as planets: a breathing blue ring while one works, an amber ring when
