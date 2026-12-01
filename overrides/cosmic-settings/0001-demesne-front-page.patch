@@ -1,0 +1,1323 @@
+diff --git a/cosmic-settings/src/app.rs b/cosmic-settings/src/app.rs
+index 5bf97b8..5aa977c 100644
+--- a/cosmic-settings/src/app.rs
++++ b/cosmic-settings/src/app.rs
+@@ -18,7 +18,7 @@ use crate::pages::networking;
+ use crate::pages::power;
+ #[cfg(feature = "page-sound")]
+ use crate::pages::sound;
+-use crate::pages::{self, applications, system, time};
++use crate::pages::{self, applications, demesne, system, time};
+ use crate::subscription::desktop_files;
+ use crate::widget::{page_title, search_header};
+ #[cfg(feature = "page-input")]
+@@ -31,7 +31,7 @@ use cosmic::iced::event::{self, PlatformSpecific};
+ use cosmic::iced::{self, Length, Subscription, keyboard, window};
+ use cosmic::prelude::*;
+ use cosmic::widget::{
+-    button, column, container, flex_row, icon, id_container, nav_bar, scrollable, segmented_button,
++    column, container, flex_row, icon, id_container, nav_bar, scrollable, segmented_button,
+     settings, text_input,
+ };
+ use cosmic::{Element, surface};
+@@ -69,6 +69,8 @@ pub struct SettingsApp {
+     search_input: String,
+     search_selections: Vec<(page::Entity, section::Entity)>,
+     context_title: Option<String>,
++    /// Demesne: the front page every other page goes back to.
++    home: page::Entity,
+ }
+ 
+ impl SettingsApp {
+@@ -227,8 +229,13 @@ impl cosmic::Application for SettingsApp {
+             search_input: String::new(),
+             search_selections: Vec::default(),
+             context_title: None,
++            home: page::Entity::default(),
+         };
+ 
++        // Demesne: the front page comes first; the left list is gone.
++        app.pages.resource_register::<demesne::Info>();
++        app.home = app.insert_page::<demesne::Home>().id();
++
+         #[cfg(feature = "page-networking")]
+         app.insert_page::<networking::Page>();
+         #[cfg(feature = "page-bluetooth")]
+@@ -250,10 +257,8 @@ impl cosmic::Application for SettingsApp {
+ 
+         let active_id = match flags.sub_command {
+             Some(p) => app.subtask_to_page(&p),
+-            None => app
+-                .pages
+-                .find_page_by_id(&app.last_active_page)
+-                .map(|(id, _info)| id),
++            // Demesne: Settings opens on its front page.
++            None => Some(app.home),
+         }
+         .unwrap_or(desktop_id);
+ 
+@@ -265,29 +270,13 @@ impl cosmic::Application for SettingsApp {
+     }
+ 
+     fn nav_model(&self) -> Option<&nav_bar::Model> {
+-        Some(&self.nav_model)
++        // Demesne: no side panel. The front page lists everything.
++        None
+     }
+ 
+     fn header_start(&self) -> Vec<Element<'_, Self::Message>> {
+-        let mut widgets = Vec::new();
+-
+-        widgets.push(if self.search_active {
+-            text_input::search_input("", &self.search_input)
+-                .width(Length::Fixed(240.0))
+-                .id(self.search_id.clone())
+-                .on_clear(Message::SearchClear)
+-                .on_input(Message::SearchChanged)
+-                .on_submit(|_| Message::SearchSubmit)
+-                .into()
+-        } else {
+-            icon::from_name("system-search-symbolic")
+-                .apply(button::icon)
+-                .padding(8)
+-                .on_press(Message::SearchActivate)
+-                .into()
+-        });
+-
+-        widgets
++        // Demesne: search is the ask field at the top of the front page.
++        Vec::new()
+     }
+ 
+     fn on_app_exit(&mut self) -> Option<Self::Message> {
+@@ -313,8 +302,14 @@ impl cosmic::Application for SettingsApp {
+     }
+ 
+     fn on_search(&mut self) -> Task<Self::Message> {
++        // Demesne: Ctrl F goes to the front page's ask field.
++        let go_home = if self.active_page == self.home {
++            Task::none()
++        } else {
++            self.activate_page(self.home)
++        };
+         self.search_active = true;
+-        cosmic::widget::text_input::focus(self.search_id.clone())
++        go_home.chain(cosmic::widget::text_input::focus(self.search_id.clone()))
+     }
+ 
+     fn subscription(&self) -> Subscription<Message> {
+@@ -397,6 +392,7 @@ impl cosmic::Application for SettingsApp {
+             Message::SetWindowTitle => return self.set_title(),
+ 
+             Message::SearchChanged(phrase) => {
++                self.search_active = true;
+                 return self.search_changed(phrase);
+             }
+ 
+@@ -412,12 +408,29 @@ impl cosmic::Application for SettingsApp {
+             }
+ 
+             Message::SearchSubmit => {
+-                self.search_active = true;
++                // Demesne: a setting's name opens it; anything else is a
++                // request, and the composer takes it.
++                let phrase = self.search_input.trim().to_string();
++                if phrase.is_empty() {
++                    self.search_active = true;
++                } else if let Some((page, _)) = self.search_selections.first().copied() {
++                    return self.activate_page(page);
++                } else {
++                    demesne::spawn(&["demesne-composer", "--ask", &phrase]);
++                    self.search_active = false;
++                    self.search_clear();
++                }
+             }
+ 
+             Message::PageMessage(message) => match message {
+                 crate::pages::Message::CloseContextDrawer => return self.close_context_drawer(),
+ 
++                crate::pages::Message::Demesne(message) => {
++                    return demesne::update(&mut self.pages, message)
++                        .map(Message::PageMessage)
++                        .map(Into::into);
++                }
++
+                 #[cfg(feature = "page-accessibility")]
+                 crate::pages::Message::Accessibility(message) => {
+                     if let Some(page) = self.pages.page_mut::<accessibility::Page>() {
+@@ -943,7 +956,8 @@ impl cosmic::Application for SettingsApp {
+     }
+ 
+     fn view(&self) -> Element<'_, Message> {
+-        let view = if self.search_active && !self.search_input.is_empty() {
++        let searching = self.search_active && !self.search_input.is_empty();
++        let view = if searching {
+             self.search_view()
+         } else if let Some(content) = self.pages.content(self.active_page) {
+             self.page_view(content)
+@@ -953,6 +967,16 @@ impl cosmic::Application for SettingsApp {
+             return self.page_container(cosmic::widget::space());
+         };
+ 
++        // Demesne: the ask field stays in one place while you type, so it
++        // keeps focus as the front page turns into search results.
++        if searching || self.active_page == self.home {
++            return column::with_capacity(2)
++                .push(self.page_container(self.ask_field()))
++                .push(view)
++                .height(Length::Fill)
++                .into();
++        }
++
+         container(view).into()
+     }
+ 
+@@ -1051,10 +1075,7 @@ impl SettingsApp {
+ 
+     fn set_title(&mut self) -> Task<crate::Message> {
+         self.set_window_title(
+-            format!(
+-                "{} - COSMIC Settings",
+-                self.pages.info[self.active_page].title
+-            ),
++            self.pages.info[self.active_page].title.clone(),
+             self.core.main_window_id().unwrap(),
+         )
+     }
+@@ -1110,9 +1131,11 @@ impl SettingsApp {
+         let page_info = &self.pages.info[self.active_page];
+         let mut sections_column = Vec::with_capacity(content.len());
+ 
+-        let header = if let Some(custom_header) = page.header() {
++        let header = if self.active_page == self.home {
++            cosmic::widget::space().height(Length::Shrink).into()
++        } else if let Some(custom_header) = page.header() {
+             custom_header.map(Message::from)
+-        } else if let Some(parent) = page_info.parent {
++        } else if let Some(parent) = self.back_target(self.active_page) {
+             let page_header = crate::widget::sub_page_header(
+                 page.title().unwrap_or(page_info.title.as_str()),
+                 self.pages.info[parent].title.as_str(),
+@@ -1156,6 +1179,11 @@ impl SettingsApp {
+             .height(Length::Fill)
+             .apply(|w| id_container(w, self.id()));
+ 
++        if self.active_page == self.home {
++            // Demesne: the ask field above stands in for the title.
++            return view.into();
++        }
++
+         column::with_capacity(2)
+             .push(self.page_container(header))
+             .push(view)
+@@ -1243,6 +1271,21 @@ impl SettingsApp {
+     fn search_view(&self) -> cosmic::Element<'_, Message> {
+         let mut sections: Vec<cosmic::Element<Message>> = Vec::new();
+ 
++        if self.search_selections.is_empty() {
++            sections.push(
++                settings::section()
++                    .add(settings::item_row(vec![
++                        icon::from_name("mail-send-symbolic").size(16).icon().into(),
++                        cosmic::widget::text::body(format!(
++                            "Enter asks Demesne: \u{201c}{}\u{201d}",
++                            self.search_input.trim()
++                        ))
++                        .into(),
++                    ]))
++                    .into(),
++            );
++        }
++
+         let mut current_page = page::Entity::default();
+         for (page, section) in self.search_selections.iter().copied() {
+             let section = &self.pages.sections[section];
+@@ -1270,9 +1313,40 @@ impl SettingsApp {
+         self.page_container(settings::view_column(sections))
+             .apply(scrollable)
+             .id(self.search_scroll_id.clone())
++            .height(Length::Fill)
+             .into()
+     }
+ 
++    /// Demesne: the front page's search box, which is also a way to ask.
++    fn ask_field(&self) -> Element<'_, Message> {
++        text_input::search_input(
++            "Find a setting, or ask Demesne to change one",
++            &self.search_input,
++        )
++        .id(self.search_id.clone())
++        .width(Length::Fill)
++        .on_input(Message::SearchChanged)
++        .on_clear(Message::SearchClear)
++        .on_submit(|_| Message::SearchSubmit)
++        .into()
++    }
++
++    /// Demesne: where a page's back button goes. Pages on the front page go
++    /// back to it; a page inside one of them goes back to that page.
++    fn back_target(&self, page: page::Entity) -> Option<page::Entity> {
++        if page == self.home {
++            return None;
++        }
++        match self.pages.info[page].parent {
++            Some(parent)
++                if parent != self.home && demesne::on_home(&self.pages.info[parent].id) =>
++            {
++                Some(parent)
++            }
++            _ => Some(self.home),
++        }
++    }
++
+     /// Displays the sub-pages view of a page.
+     fn sub_page_view(&self, sub_pages: &[page::Entity]) -> cosmic::Element<'_, Message> {
+         let page_list = sub_pages
+@@ -1297,8 +1371,17 @@ impl SettingsApp {
+             .apply(Element::from)
+             .map(Message::Page);
+ 
++        let header = match self.back_target(self.active_page) {
++            Some(parent) => crate::widget::sub_page_header(
++                self.pages.info[self.active_page].title.as_str(),
++                self.pages.info[parent].title.as_str(),
++                Message::Page(parent),
++            ),
++            None => page_title(&self.pages.info[self.active_page]),
++        };
++
+         column::with_capacity(2)
+-            .push(self.page_container(page_title(&self.pages.info[self.active_page])))
++            .push(self.page_container(header))
+             .push(page_list)
+             .height(Length::Fill)
+             .into()
+@@ -1318,8 +1401,16 @@ impl SettingsApp {
+         // prevents content from touching window edge on bottom of scroll
+         let bottom_spacer = theme.cosmic().space_m();
+ 
++        // Demesne: the front page is two columns wide; other pages are one
++        // centred column.
++        let max_width = if self.active_page == self.home {
++            860
++        } else {
++            640
++        };
++
+         container(content.into())
+-            .max_width(800)
++            .max_width(max_width)
+             .width(Length::Fill)
+             .apply(container)
+             .center_x(Length::Fill)
+diff --git a/cosmic-settings/src/pages/demesne/mod.rs b/cosmic-settings/src/pages/demesne/mod.rs
+new file mode 100644
+index 0000000..31c220d
+--- /dev/null
++++ b/cosmic-settings/src/pages/demesne/mod.rs
+@@ -0,0 +1,985 @@
++// Copyright 2026 Demesne Developers
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! Demesne's front page and its own pages: Models & providers, Composer,
++//! Trust & safety and Ledger. What they show comes from
++//! `/usr/libexec/demesne-settings-info` (demesne-shell); what they change goes
++//! through Demesne's own commands (`demesne-providers`, `demesne undo`,
++//! `demesne charter`, `demesne-composer`), so Settings never holds state of
++//! its own about agents.
++
++use cosmic::iced::{Alignment, Border, Color, Length};
++use cosmic::widget::{self, button, column, container, icon, list, row, settings, text};
++use cosmic::{Apply, Element, Task};
++use cosmic_settings_page::{self as page, Section, section};
++use slotmap::SlotMap;
++
++const INFO_HELPER: &str = "/usr/libexec/demesne-settings-info";
++
++/// The page ids on the front page, in the order they appear, by group.
++/// A page that isn't built into this Settings is left out.
++pub const HOME_GROUPS: &[(&str, &[&str])] = &[
++    (
++        "Demesne",
++        &[
++            "demesne-models",
++            "demesne-composer",
++            "demesne-trust",
++            "demesne-ledger",
++        ],
++    ),
++    (
++        "Look",
++        &[
++            "appearance",
++            "wallpaper",
++            "dock",
++            "panel",
++            "workspaces",
++            "window-management",
++        ],
++    ),
++    (
++        "This computer",
++        &[
++            "network-and-wireless",
++            "bluetooth",
++            "sound",
++            "display",
++            "power",
++        ],
++    ),
++    (
++        "System",
++        &[
++            "input-devices",
++            "accessibility",
++            "applications",
++            "time",
++            "users",
++            "about",
++        ],
++    ),
++];
++
++/// Whether a page has its own row on the front page.
++pub fn on_home(id: &str) -> bool {
++    HOME_GROUPS.iter().any(|(_, ids)| ids.contains(&id))
++}
++
++/// Front-page names where Demesne's differ from COSMIC's.
++fn row_title<'a>(id: &str, title: &'a str) -> &'a str {
++    match id {
++        "panel" => "Top bar",
++        "network-and-wireless" => "Network",
++        "input-devices" => "Keyboard & mouse",
++        _ => title,
++    }
++}
++
++// ---------------------------------------------------------------- data
++
++#[derive(Clone, Debug, Default)]
++pub struct Provider {
++    pub key: String,
++    pub kind: String,
++    pub label: String,
++    pub detail: String,
++    pub status: String,
++}
++
++impl Provider {
++    pub fn on(&self) -> bool {
++        matches!(self.status.as_str(), "signed-in" | "local" | "key")
++    }
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct Agent {
++    pub name: String,
++    pub title: String,
++    pub revoked: bool,
++    pub sites: usize,
++    pub rw: Vec<String>,
++    pub ro: Vec<String>,
++    pub steward_writes: bool,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct Session {
++    pub id: String,
++    pub agent: String,
++    pub when: String,
++    pub project: String,
++    pub files: usize,
++    pub sites: usize,
++    pub blocked: usize,
++    pub today: bool,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct Info {
++    /// The helper ran (it is part of demesne-shell).
++    pub installed: bool,
++    pub loaded: bool,
++    pub release: String,
++    pub host: String,
++    pub engine_running: bool,
++    pub model: String,
++    pub provider: String,
++    pub providers: Vec<Provider>,
++    pub agents: Vec<Agent>,
++    pub default_agent: String,
++    pub running: usize,
++    pub snapshots: bool,
++    pub sessions: Vec<Session>,
++    pub today: usize,
++    /// The outcome of the last thing done from these pages.
++    pub note: String,
++    /// What is being done right now ("Waiting for the browser…").
++    pub busy: String,
++}
++
++fn parse(out: &str) -> Info {
++    let mut info = Info {
++        installed: true,
++        loaded: true,
++        ..Info::default()
++    };
++    for line in out.lines() {
++        let f: Vec<&str> = line.split('\t').collect();
++        let get = |i: usize| f.get(i).copied().unwrap_or("").to_string();
++        let num = |i: usize| f.get(i).and_then(|s| s.parse().ok()).unwrap_or(0usize);
++        let list = |i: usize| -> Vec<String> {
++            f.get(i)
++                .map(|s| {
++                    s.split(',')
++                        .filter(|s| !s.is_empty())
++                        .map(String::from)
++                        .collect()
++                })
++                .unwrap_or_default()
++        };
++        match f[0] {
++            "release" => info.release = get(1),
++            "host" => info.host = get(1),
++            "engine" => {
++                info.engine_running = get(1) == "running";
++                info.model = get(2);
++                info.provider = get(3);
++            }
++            "provider" => info.providers.push(Provider {
++                key: get(1),
++                kind: get(2),
++                label: get(3),
++                detail: get(4),
++                status: get(5),
++            }),
++            "agent" => info.agents.push(Agent {
++                name: get(1),
++                title: get(2),
++                revoked: get(3) == "1",
++                sites: num(4),
++                rw: list(5),
++                ro: list(6),
++                steward_writes: get(7) == "1",
++            }),
++            "default" => info.default_agent = get(1),
++            "running" => info.running = num(1),
++            "snapshots" => info.snapshots = get(1) == "yes",
++            "session" => info.sessions.push(Session {
++                id: get(1),
++                agent: get(2),
++                when: get(3),
++                project: get(4),
++                files: num(5),
++                sites: num(6),
++                blocked: num(7),
++                today: get(8) == "1",
++            }),
++            "today" => info.today = num(1),
++            _ => (),
++        }
++    }
++    info
++}
++
++pub async fn load() -> Info {
++    match tokio::process::Command::new(INFO_HELPER).output().await {
++        Ok(output) => parse(&String::from_utf8_lossy(&output.stdout)),
++        Err(_) => Info {
++            loaded: true,
++            ..Info::default()
++        },
++    }
++}
++
++/// Runs a command; the note says how it went, in words.
++async fn run(cmd: Vec<String>, ok: String) -> Message {
++    let output = tokio::process::Command::new(&cmd[0])
++        .args(&cmd[1..])
++        .stdin(std::process::Stdio::null())
++        .output()
++        .await;
++    let note = match output {
++        Ok(o) if o.status.success() => ok,
++        Ok(o) => String::from_utf8_lossy(&o.stderr)
++            .lines()
++            .rev()
++            .find(|l| !l.trim().is_empty())
++            .map_or_else(
++                || format!("{} didn't finish.", cmd[0]),
++                |l| l.trim().to_string(),
++            ),
++        Err(why) => format!("Couldn't run {}: {why}", cmd[0]),
++    };
++    Message::Done(note)
++}
++
++/// Starts a program and doesn't wait for it (the composer).
++pub fn spawn(cmd: &[&str]) {
++    if let Err(why) = std::process::Command::new(cmd[0])
++        .args(&cmd[1..])
++        .stdin(std::process::Stdio::null())
++        .stdout(std::process::Stdio::null())
++        .stderr(std::process::Stdio::null())
++        .spawn()
++    {
++        tracing::error!("failed to start {}: {why}", cmd[0]);
++    }
++}
++
++// ---------------------------------------------------------------- messages
++
++#[derive(Clone, Debug)]
++pub enum Message {
++    Loaded(Box<Info>),
++    Reload,
++    Done(String),
++    SignIn(String),
++    SignOut(String),
++    Restore(String),
++    Charter(String, bool),
++    ChangeModel,
++    OpenComposer,
++    StartEngine,
++}
++
++impl From<Message> for crate::pages::Message {
++    fn from(message: Message) -> Self {
++        crate::pages::Message::Demesne(message)
++    }
++}
++
++impl From<Message> for crate::app::Message {
++    fn from(message: Message) -> Self {
++        crate::pages::Message::Demesne(message).into()
++    }
++}
++
++fn reload() -> Task<crate::pages::Message> {
++    Task::future(async { Message::Loaded(Box::new(load().await)).into() })
++}
++
++/// Handles a Demesne message. All Demesne pages read one shared [`Info`].
++pub fn update(
++    binder: &mut page::Binder<crate::pages::Message>,
++    message: Message,
++) -> Task<crate::pages::Message> {
++    binder.resource_register::<Info>();
++    let Some(info) = binder.resource_mut::<Info>() else {
++        return Task::none();
++    };
++    let task = |cmd: &[&str], ok: &str| {
++        let cmd: Vec<String> = cmd.iter().map(|s| (*s).to_string()).collect();
++        let ok = ok.to_string();
++        Task::future(async move { run(cmd, ok).await.into() })
++    };
++    match message {
++        Message::Loaded(new) => {
++            let (note, busy) = (
++                std::mem::take(&mut info.note),
++                std::mem::take(&mut info.busy),
++            );
++            *info = *new;
++            info.note = note;
++            info.busy = busy;
++        }
++        Message::Reload => return reload(),
++        Message::Done(note) => {
++            info.note = note;
++            info.busy.clear();
++            return reload();
++        }
++        Message::SignIn(key) => {
++            info.busy = "Finish signing in in your browser. This waits until you do.".into();
++            return task(&["demesne-providers", "signin", &key], "Signed in.");
++        }
++        Message::SignOut(key) => {
++            return task(&["demesne-providers", "signout", &key], "Signed out.");
++        }
++        Message::Restore(session) => {
++            info.busy = "Restoring the files that session changed…".into();
++            return task(
++                &["demesne", "undo", &session],
++                "Restored. The files are back as they were before that session.",
++            );
++        }
++        Message::Charter(agent, allowed) => {
++            let action = if allowed { "restore" } else { "revoke" };
++            let ok = if allowed {
++                format!("{agent} may run again.")
++            } else {
++                format!("{agent} is revoked: it can't run until you allow it again.")
++            };
++            return task(&["demesne", "charter", action, &agent], &ok);
++        }
++        Message::ChangeModel => spawn(&["demesne-composer", "--model"]),
++        Message::OpenComposer => spawn(&["demesne-composer"]),
++        Message::StartEngine => {
++            return task(
++                &["systemctl", "--user", "start", "demesne-engine.service"],
++                "The Demesne engine is running.",
++            );
++        }
++    }
++    Task::none()
++}
++
++// ---------------------------------------------------------------- pieces
++
++fn muted<'a>(s: impl Into<std::borrow::Cow<'a, str>> + 'a) -> Element<'a, crate::pages::Message> {
++    text::caption(s)
++        .class(cosmic::theme::Text::Custom(|theme| {
++            let mut c: Color = theme.cosmic().background(false).on.into();
++            c.a = 0.6;
++            let mut fill: Color = theme.cosmic().accent_color().into();
++            fill.a = 0.3;
++            cosmic::iced::widget::text::Style {
++                color: Some(c),
++                selected_fill: fill,
++                selected_text_color: None,
++            }
++        }))
++        .into()
++}
++
++fn two_line<'a>(title: String, sub: String) -> Element<'a, crate::pages::Message> {
++    let mut col = column::with_capacity(2).push(text::body(title));
++    if !sub.is_empty() {
++        col = col.push(muted(sub));
++    }
++    col.width(Length::Fill).into()
++}
++
++/// A front-page row: icon, name, the value it's set to, chevron.
++fn nav_row<'a>(
++    icon_name: &'a str,
++    title: &'a str,
++    value: String,
++    to: page::Entity,
++) -> list::ListButton<'a, crate::pages::Message> {
++    settings::item_row(vec![
++        icon::from_name(icon_name).size(16).icon().into(),
++        text::body(title).width(Length::Fill).into(),
++        muted(value),
++        icon::from_name("go-next-symbolic").size(16).icon().into(),
++    ])
++    .align_y(Alignment::Center)
++    .apply(list::button)
++    .on_press(crate::pages::Message::Page(to))
++}
++
++/// The value a front-page row shows on its right, where Demesne knows it.
++fn row_value(id: &str, info: &Info) -> String {
++    match id {
++        "demesne-models" => {
++            let on: Vec<&str> = info
++                .providers
++                .iter()
++                .filter(|p| p.on())
++                .map(|p| p.label.as_str())
++                .collect();
++            if on.is_empty() {
++                if info.model.is_empty() {
++                    String::new()
++                } else {
++                    info.model.clone()
++                }
++            } else {
++                on.join(", ")
++            }
++        }
++        "demesne-composer" => "Super".into(),
++        "demesne-trust" if info.installed => "Sandbox on".into(),
++        "demesne-ledger" if info.installed => format!("{} today", info.today),
++        _ => String::new(),
++    }
++}
++
++/// The note under a page: what just happened, or what is happening.
++fn note_section<'a>(info: &'a Info) -> Element<'a, crate::pages::Message> {
++    let line = if !info.busy.is_empty() {
++        &info.busy
++    } else {
++        &info.note
++    };
++    if line.is_empty() {
++        return widget::space().into();
++    }
++    muted(line.as_str())
++}
++
++fn not_installed<'a>() -> Element<'a, crate::pages::Message> {
++    settings::section()
++        .add(settings::item_row(vec![two_line(
++            "Demesne's shell isn't installed".into(),
++            "Install demesne-shell to see models, trust and the ledger here.".into(),
++        )]))
++        .into()
++}
++
++fn info_of<'a>(binder: &'a page::Binder<crate::pages::Message>) -> Option<&'a Info> {
++    binder.resource::<Info>()
++}
++
++// ---------------------------------------------------------------- front page
++
++#[derive(Default)]
++pub struct Home {
++    entity: page::Entity,
++}
++
++impl page::AutoBind<crate::pages::Message> for Home {
++    fn sub_pages(page: page::Insert<crate::pages::Message>) -> page::Insert<crate::pages::Message> {
++        page.sub_page::<Models>()
++            .sub_page::<Composer>()
++            .sub_page::<Trust>()
++            .sub_page::<Ledger>()
++    }
++}
++
++impl page::Page<crate::pages::Message> for Home {
++    fn set_id(&mut self, entity: page::Entity) {
++        self.entity = entity;
++    }
++
++    fn info(&self) -> page::Info {
++        page::Info::new("home", "preferences-system-symbolic").title("Settings")
++    }
++
++    fn content(
++        &self,
++        sections: &mut SlotMap<section::Entity, Section<crate::pages::Message>>,
++    ) -> Option<page::Content> {
++        Some(vec![
++            sections.insert(home_card()),
++            sections.insert(home_groups()),
++        ])
++    }
++
++    fn on_enter(&mut self) -> Task<crate::pages::Message> {
++        reload()
++    }
++}
++
++fn home_card() -> Section<crate::pages::Message> {
++    Section::default()
++        .search_ignore()
++        .view::<Home>(move |binder, _page, _section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return widget::space().into();
++            };
++            let mut who = vec![info.host.clone()];
++            if !info.model.is_empty() {
++                who.push(info.model.clone());
++            }
++            if info.running > 0 {
++                who.push(format!(
++                    "{} agent{} running",
++                    info.running,
++                    if info.running == 1 { "" } else { "s" }
++                ));
++            }
++            let mark = container(text::title3("d.").class(cosmic::theme::Text::Accent))
++                .width(Length::Fixed(44.0))
++                .height(Length::Fixed(44.0))
++                .center_x(Length::Fixed(44.0))
++                .center_y(Length::Fixed(44.0))
++                .class(cosmic::theme::Container::custom(|theme| {
++                    let c = theme.cosmic();
++                    let mut edge: Color = c.accent_color().into();
++                    edge.a = 0.3;
++                    container::Style {
++                        background: Some(Color::from(c.background(false).component.base).into()),
++                        border: Border {
++                            radius: 22.0.into(),
++                            width: 1.0,
++                            color: edge,
++                        },
++                        ..Default::default()
++                    }
++                }));
++            let sandbox = container(text::caption("Sandboxed"))
++                .padding([3, 10])
++                .class(cosmic::theme::Container::custom(|theme| {
++                    let c = theme.cosmic();
++                    let mut bg: Color = c.success_color().into();
++                    bg.a = 0.14;
++                    container::Style {
++                        text_color: Some(c.success_color().into()),
++                        background: Some(bg.into()),
++                        border: Border {
++                            radius: 12.0.into(),
++                            ..Default::default()
++                        },
++                        ..Default::default()
++                    }
++                }));
++            row::with_capacity(3)
++                .push(mark)
++                .push(
++                    column::with_capacity(2)
++                        .push(text::heading(if info.release.is_empty() {
++                            "Demesne".to_string()
++                        } else {
++                            info.release.clone()
++                        }))
++                        .push(muted(who.join(" · ")))
++                        .width(Length::Fill),
++                )
++                .push(sandbox)
++                .spacing(14)
++                .align_y(Alignment::Center)
++                .apply(container)
++                .padding([14, 16])
++                .width(Length::Fill)
++                .class(cosmic::theme::Container::custom(|theme| {
++                    let c = theme.cosmic();
++                    let mut edge: Color = c.accent_color().into();
++                    edge.a = 0.16;
++                    container::Style {
++                        background: Some(Color::from(c.background(false).component.base).into()),
++                        border: Border {
++                            radius: c.corner_radii.radius_m.into(),
++                            width: 1.0,
++                            color: edge,
++                        },
++                        ..Default::default()
++                    }
++                }))
++                .into()
++        })
++}
++
++fn home_groups() -> Section<crate::pages::Message> {
++    Section::default()
++        .search_ignore()
++        .view::<Home>(move |binder, _page, _section| {
++            let empty = Info::default();
++            let info = info_of(binder).unwrap_or(&empty);
++            let group = |&(name, ids): &(&'static str, &'static [&'static str])| {
++                let mut section = settings::section().title(name);
++                for id in ids {
++                    if let Some((entity, page_info)) = binder.find_page_by_id(id) {
++                        section = section.add(nav_row(
++                            &page_info.icon_name,
++                            row_title(id, &page_info.title),
++                            row_value(id, info),
++                            entity,
++                        ));
++                    }
++                }
++                Element::from(section)
++            };
++            let half = |groups: &[(&'static str, &'static [&'static str])]| {
++                groups
++                    .iter()
++                    .map(group)
++                    .fold(column::with_capacity(2).spacing(24), column::Column::push)
++                    .width(Length::Fill)
++            };
++            row::with_capacity(2)
++                .push(half(&[HOME_GROUPS[0], HOME_GROUPS[1]]))
++                .push(half(&[HOME_GROUPS[2], HOME_GROUPS[3]]))
++                .spacing(20)
++                .into()
++        })
++}
++
++// ---------------------------------------------------------------- pages
++
++macro_rules! demesne_page {
++    ($name:ident, $id:literal, $icon:literal, $title:literal, $desc:literal, [$($section:ident),*]) => {
++        #[derive(Default)]
++        pub struct $name {
++            entity: page::Entity,
++        }
++
++        impl page::AutoBind<crate::pages::Message> for $name {}
++
++        impl page::Page<crate::pages::Message> for $name {
++            fn set_id(&mut self, entity: page::Entity) {
++                self.entity = entity;
++            }
++
++            fn info(&self) -> page::Info {
++                page::Info::new($id, $icon).title($title).description($desc)
++            }
++
++            fn content(
++                &self,
++                sections: &mut SlotMap<section::Entity, Section<crate::pages::Message>>,
++            ) -> Option<page::Content> {
++                Some(vec![$(sections.insert($section())),*])
++            }
++
++            fn on_enter(&mut self) -> Task<crate::pages::Message> {
++                reload()
++            }
++        }
++    };
++}
++
++demesne_page!(
++    Models,
++    "demesne-models",
++    "starred-symbolic",
++    "Models & providers",
++    "The model Demesne uses and the accounts it can use",
++    [models_model, models_providers]
++);
++demesne_page!(
++    Composer,
++    "demesne-composer",
++    "document-edit-symbolic",
++    "Composer",
++    "Ask Demesne from anywhere with Super",
++    [composer_main]
++);
++demesne_page!(
++    Trust,
++    "demesne-trust",
++    "security-high-symbolic",
++    "Trust & safety",
++    "The sandbox, what agents can reach, and undo snapshots",
++    [trust_sandbox, trust_reach, trust_snapshots]
++);
++demesne_page!(
++    Ledger,
++    "demesne-ledger",
++    "view-list-symbolic",
++    "Ledger",
++    "Everything agents did, with Undo",
++    [ledger_sessions]
++);
++
++fn models_model() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("Model")
++        .view::<Models>(move |binder, _page, section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return not_installed();
++            };
++            let model = if info.engine_running {
++                settings::item_row(vec![
++                    two_line(
++                        if info.model.is_empty() {
++                            "No model chosen".into()
++                        } else {
++                            info.model.clone()
++                        },
++                        if info.provider.is_empty() {
++                            "Used by the composer and new chats".into()
++                        } else {
++                            format!(
++                                "Through {} · used by the composer and new chats",
++                                info.provider
++                            )
++                        },
++                    ),
++                    button::standard("Change")
++                        .on_press(Message::ChangeModel.into())
++                        .into(),
++                ])
++                .align_y(Alignment::Center)
++            } else {
++                settings::item_row(vec![
++                    two_line(
++                        "The Demesne engine isn't running".into(),
++                        "Models and chats need it".into(),
++                    ),
++                    button::suggested("Start it")
++                        .on_press(Message::StartEngine.into())
++                        .into(),
++                ])
++                .align_y(Alignment::Center)
++            };
++            column::with_capacity(2)
++                .push(settings::section().title(&section.title).add(model))
++                .push(note_section(info))
++                .spacing(8)
++                .into()
++        })
++}
++
++fn models_providers() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("Providers")
++        .view::<Models>(move |binder, _page, section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return widget::space().into();
++            };
++            let mut list = settings::section().title(&section.title);
++            if info.providers.is_empty() {
++                list = list.add(settings::item_row(vec![two_line(
++                    "No providers yet".into(),
++                    "Sign in from the composer's model picker".into(),
++                )]));
++            }
++            for p in &info.providers {
++                let action: Element<_> = if p.status == "signed-in"
++                    && matches!(
++                        p.kind.as_str(),
++                        "codex" | "chatgpt" | "openrouter" | "anthropic" | "google"
++                    ) {
++                    button::text("Sign out")
++                        .on_press(Message::SignOut(p.key.clone()).into())
++                        .into()
++                } else if p.status == "signed-out"
++                    && matches!(p.kind.as_str(), "codex" | "chatgpt" | "openrouter")
++                {
++                    button::suggested("Sign in")
++                        .on_press_maybe(
++                            info.busy
++                                .is_empty()
++                                .then(|| Message::SignIn(p.key.clone()).into()),
++                        )
++                        .into()
++                } else if p.status == "signed-out" && p.kind == "anthropic" {
++                    // Pasting a key needs the composer's key box.
++                    button::standard("Add key")
++                        .on_press(Message::ChangeModel.into())
++                        .into()
++                } else {
++                    muted(if p.on() { "On" } else { "" })
++                };
++                list = list.add(
++                    settings::item_row(vec![two_line(p.label.clone(), p.detail.clone()), action])
++                        .align_y(Alignment::Center),
++                );
++            }
++            list.into()
++        })
++}
++
++fn composer_main() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("Composer")
++        .view::<Composer>(move |binder, _page, section| {
++            let Some(info) = info_of(binder) else {
++                return not_installed();
++            };
++            let engine: Element<_> = if info.engine_running {
++                muted("Running")
++            } else {
++                button::suggested("Start it")
++                    .on_press(Message::StartEngine.into())
++                    .into()
++            };
++            column::with_capacity(2)
++                .push(
++                    settings::section()
++                        .title(&section.title)
++                        .add(settings::item("Open the composer", text::body("Super")))
++                        .add(settings::item(
++                            "Take a screenshot",
++                            text::body("Super Shift S"),
++                        ))
++                        .add(
++                            settings::item_row(vec![
++                                two_line(
++                                    "Demesne engine".into(),
++                                    "Runs turns for the composer and the dock's agents".into(),
++                                ),
++                                engine,
++                            ])
++                            .align_y(Alignment::Center),
++                        )
++                        .add(
++                            settings::item_row(vec![
++                                two_line(
++                                    "Model".into(),
++                                    if info.model.is_empty() {
++                                        "Not chosen yet".into()
++                                    } else {
++                                        info.model.clone()
++                                    },
++                                ),
++                                button::standard("Change")
++                                    .on_press(Message::ChangeModel.into())
++                                    .into(),
++                            ])
++                            .align_y(Alignment::Center),
++                        ),
++                )
++                .push(row::with_capacity(1).push(
++                    button::suggested("Open the composer").on_press(Message::OpenComposer.into()),
++                ))
++                .push(note_section(info))
++                .spacing(12)
++                .into()
++        })
++}
++
++fn trust_sandbox() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("Sandbox")
++        .view::<Trust>(move |binder, _page, _section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return not_installed();
++            };
++            let default = info
++                .agents
++                .iter()
++                .find(|a| a.name == info.default_agent)
++                .map_or_else(|| "None chosen".to_string(), |a| a.title.clone());
++            column::with_capacity(2)
++                .push(
++                    settings::section()
++                        .add(
++                            settings::item_row(vec![
++                                icon::from_name("security-high-symbolic").size(16).icon().into(),
++                                two_line(
++                                    "Every agent runs in the sandbox".into(),
++                                    "It sees only its project folder, reaches only the sites its charter lists, and can't use sudo".into(),
++                                ),
++                            ])
++                            .align_y(Alignment::Center),
++                        )
++                        .add(settings::item("Default agent", text::body(default))),
++                )
++                .push(note_section(info))
++                .spacing(8)
++                .into()
++        })
++}
++
++fn trust_reach() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("What agents can reach")
++        .view::<Trust>(move |binder, _page, section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return widget::space().into();
++            };
++            let mut list = settings::section().title(&section.title);
++            for a in &info.agents {
++                let mut reach = vec!["its project folder".to_string()];
++                reach.extend(a.rw.iter().map(|p| format!("{p} (read and write)")));
++                reach.extend(a.ro.iter().map(|p| format!("{p} (read only)")));
++                reach.push(format!(
++                    "{} site{}",
++                    a.sites,
++                    if a.sites == 1 { "" } else { "s" }
++                ));
++                if a.steward_writes {
++                    reach.push("can change system settings".into());
++                }
++                let name = a.name.clone();
++                list = list.add(
++                    settings::item_row(vec![
++                        two_line(a.title.clone(), reach.join(" · ")),
++                        widget::toggler(!a.revoked)
++                            .on_toggle(move |on| Message::Charter(name.clone(), on).into())
++                            .into(),
++                    ])
++                    .align_y(Alignment::Center),
++                );
++            }
++            list.into()
++        })
++}
++
++fn session_row<'a>(
++    s: &'a Session,
++    busy: bool,
++    snapshots: bool,
++) -> Element<'a, crate::pages::Message> {
++    let title = if s.project.is_empty() {
++        s.agent.clone()
++    } else {
++        format!("{} in {}", s.agent, s.project)
++    };
++    let mut sub = vec![
++        s.when.clone(),
++        format!("{} file{}", s.files, if s.files == 1 { "" } else { "s" }),
++        format!("{} site{}", s.sites, if s.sites == 1 { "" } else { "s" }),
++    ];
++    if s.blocked > 0 {
++        sub.push(format!("{} blocked", s.blocked));
++    }
++    let mut children = vec![two_line(title, sub.join(" · "))];
++    if snapshots && s.files > 0 {
++        children.push(
++            button::standard("Restore")
++                .on_press_maybe((!busy).then(|| Message::Restore(s.id.clone()).into()))
++                .into(),
++        );
++    }
++    settings::item_row(children)
++        .align_y(Alignment::Center)
++        .into()
++}
++
++fn trust_snapshots() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("Undo snapshots")
++        .view::<Trust>(move |binder, _page, section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return widget::space().into();
++            };
++            let mut list = settings::section()
++                .title(&section.title)
++                .add(settings::item_row(vec![
++                    two_line(
++                        "Snapshot before every agent session".into(),
++                        if info.snapshots {
++                            "Restore puts back the files a session changed".into()
++                        } else {
++                            "Snapshots need btrfs and snapper, which this system doesn't have"
++                                .into()
++                        },
++                    ),
++                    muted(if info.snapshots { "On" } else { "Off" }),
++                ]));
++            for s in info.sessions.iter().take(3) {
++                list = list.add(session_row(s, !info.busy.is_empty(), info.snapshots));
++            }
++            list.into()
++        })
++}
++
++fn ledger_sessions() -> Section<crate::pages::Message> {
++    Section::default()
++        .title("Agent sessions this week")
++        .view::<Ledger>(move |binder, _page, section| {
++            let Some(info) = info_of(binder).filter(|i| i.installed) else {
++                return not_installed();
++            };
++            let mut list = settings::section().title(&section.title);
++            if info.sessions.is_empty() {
++                list = list.add(settings::item_row(vec![two_line(
++                    "Nothing yet".into(),
++                    "Agents run with `demesne agent run` are written down here".into(),
++                )]));
++            }
++            for s in &info.sessions {
++                list = list.add(session_row(s, !info.busy.is_empty(), info.snapshots));
++            }
++            column::with_capacity(2)
++                .push(list)
++                .push(note_section(info))
++                .spacing(8)
++                .into()
++        })
++}
+diff --git a/cosmic-settings/src/pages/mod.rs b/cosmic-settings/src/pages/mod.rs
+index 0df7d58..53687bc 100644
+--- a/cosmic-settings/src/pages/mod.rs
++++ b/cosmic-settings/src/pages/mod.rs
+@@ -8,6 +8,7 @@ pub mod accessibility;
+ pub mod applications;
+ #[cfg(feature = "page-bluetooth")]
+ pub mod bluetooth;
++pub mod demesne;
+ pub mod desktop;
+ #[cfg(feature = "page-display")]
+ pub mod display;
+@@ -49,6 +50,7 @@ pub enum Message {
+     DateAndTime(time::date::Message),
+     #[cfg(feature = "page-default-apps")]
+     DefaultApps(applications::default_apps::Message),
++    Demesne(demesne::Message),
+     Desktop(desktop::Message),
+     DesktopWallpaper(desktop::wallpaper::Message),
+     #[cfg(feature = "page-workspaces")]

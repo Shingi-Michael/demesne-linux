@@ -40,6 +40,15 @@ try:
 except ImportError:
     errands = None
 import time  # noqa: E402
+import subprocess  # noqa: E402
+
+
+def pulse_running():
+    """Whether the top bar's middle island (demesne-pulse) is up."""
+    try:
+        return subprocess.run(["pgrep", "-x", "demesne-pulse"], capture_output=True, timeout=1).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 HOME = pathlib.Path.home()
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "composer.json"
@@ -1209,11 +1218,40 @@ class Composer(Gtk.Application):
         elif kind == "turn.reverted":
             self.changes = []
             self._update_cards()
+        self._write_pulse()
         return False
+
+    def _write_pulse(self):
+        """Tell the top bar's middle island what the turn is doing:
+        $XDG_RUNTIME_DIR/demesne/pulse.json, read by demesne-pulse."""
+        ask = getattr(self, "pulse_ask", None)
+        data = {
+            "session": self.session_id,
+            "state": "ask" if ask else ("work" if self.working else "idle"),
+            "started": getattr(self, "turn_started", None),
+            "tools": getattr(self, "pulse_tools", 0),
+            "used": getattr(self, "used", 0),
+            "capacity": getattr(self, "capacity", 0),
+            "model": self.model,
+            "ask": ask,
+            "updated": time.time(),
+        }
+        if data == getattr(self, "_pulse_last", None):
+            return
+        self._pulse_last = data
+        try:
+            d = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "demesne"
+            d.mkdir(parents=True, exist_ok=True)
+            tmp = d / "pulse.json.tmp"
+            tmp.write_text(json.dumps(data))
+            tmp.replace(d / "pulse.json")
+        except OSError:
+            pass
 
     def _start_turn(self, turn_id, content):
         self.turn_id = turn_id
         self.turn_started = self._now()
+        self.pulse_tools = 0
         self.changes = []
         self._update_cards()
         self.reply_box = None
@@ -1258,6 +1296,7 @@ class Composer(Gtk.Application):
         return self.steps_box
 
     def _step(self, p):
+        self.pulse_tools = getattr(self, "pulse_tools", 0) + 1
         name = p.get("name", "")
         verb, icon, color = TOOLS.get(name, (name.replace("_", " ").capitalize(), "cube", BLUE))
         row = Gtk.Box(spacing=10, margin_top=4, margin_bottom=4)
@@ -1361,6 +1400,7 @@ class Composer(Gtk.Application):
         q.set_hexpand(True)
         row.append(q)
         pid = p.get("permissionId")
+        self.pulse_ask = {"id": pid, "summary": summary}
         row.append(flat_button(label("Allow ↵", "strong", "semibold"), lambda: self._decide(pid, "allow_once")))
         row.append(flat_button(label("Always", "sec"), lambda: self._decide(pid, "allow_always")))
         row.append(flat_button(label("Deny Esc", "sec"), lambda: self._decide(pid, "deny")))
@@ -1369,10 +1409,13 @@ class Composer(Gtk.Application):
         self.convo.append(row)
         self.convo_reveal.set_reveal_child(True)
         self._scroll_down()
-        if not self.window.get_visible():
+        # With the top bar's middle island running, the ask shows there (and
+        # drops its card on a click) instead of the composer taking the screen.
+        if not self.window.get_visible() and not pulse_running():
             self.show()
 
     def _clear_ask(self):
+        self.pulse_ask = None
         if self.ask:
             self.convo.remove(self.ask[1])
             self.ask = None

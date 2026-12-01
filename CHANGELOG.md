@@ -15,6 +15,14 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Settings**: a front page instead of a side panel. An ask field at the top
+  (type a setting's name to open it, or a sentence and Enter hands it to the
+  composer), a Demesne card (release, model, agents running, sandbox), then
+  every page in four groups: Demesne, Look, This computer, System. Pages open
+  as one centred column with a back button. New Demesne pages: Models &
+  providers (sign in and out), Composer, Trust & safety (the sandbox, what each
+  agent can reach with an on/off per charter, undo snapshots with Restore) and
+  Ledger (this week's agent sessions).
 - **Text Editor**: lines an agent wrote are marked in blue in the gutter, and
   a strip above the text says which agent and when, with Pause while it works
   and Review or Undo (this file only) afterwards. Select text and "Ask about
@@ -87,6 +95,12 @@ The OS now wears the Demesne app's Milky Way look.
   apps as planets: a breathing blue ring while one works, an amber ring when
   it waits for you, dimmed when asleep. Click one to open that chat in the
   composer.
+- **Quick settings**: the top bar's right island opens one glass sheet: the
+  date with Settings, Lock and Power; anything an agent is waiting on, as the
+  slim ask pill; Wi-Fi, Bluetooth, Focus and Appearance tiles; volume with the
+  output device and brightness with the battery; a row per agent with Pause
+  all; and notifications grouped by app. Focus holds notifications but not
+  agent asks.
 - **The engine**: the Demesne app's own daemon (from demesne-cli) runs as a
   user service, so the composer shares the app's chats, models, tools and
   permissions. On first run it points at the local model; add Claude from the

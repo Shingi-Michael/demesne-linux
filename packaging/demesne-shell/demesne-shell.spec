@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        14
+Release:        16
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -62,6 +62,7 @@ install -Dm0644 $S/markdown_gtk.py %{buildroot}%{_datadir}/demesne/shell/markdow
 install -Dm0644 $S/point.py %{buildroot}%{_datadir}/demesne/shell/point.py
 install -Dm0644 $S/capture.py %{buildroot}%{_datadir}/demesne/shell/capture.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
+install -Dm0755 $S/demesne-settings-info %{buildroot}%{_libexecdir}/demesne-settings-info
 install -Dm0755 $S/demesne-point %{buildroot}%{_bindir}/demesne-point
 install -Dm0755 $S/demesne-capture %{buildroot}%{_bindir}/demesne-capture
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
@@ -79,6 +80,7 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/shell
 %{_bindir}/demesne-composer
+%{_libexecdir}/demesne-settings-info
 %{_bindir}/demesne-point
 %{_bindir}/demesne-capture
 %{_datadir}/applications/org.demesne.Composer.desktop
@@ -87,10 +89,20 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.1-14
+* Tue Dec 01 2026 Demesne Developers - 0.1-16
 - The composer tells the compositor what the agent is doing
   ($XDG_RUNTIME_DIR/demesne/agent: working, asking or idle), so the window
   it works in carries the same light
+
+* Tue Dec 01 2026 Demesne Developers - 0.1-15
+- demesne-settings-info: what Settings' Demesne pages show (model,
+  providers, charters, snapshots, recent agent sessions). Sentences typed
+  in Settings' ask field go to `demesne-composer --ask`.
+
+* Tue Dec 01 2026 Demesne Developers - 0.1-14
+- The composer tells the top bar's middle island what the turn is doing
+  ($XDG_RUNTIME_DIR/demesne/pulse.json); with the island running, an ask
+  shows there instead of the composer taking the screen
 
 * Tue Dec 01 2026 Demesne Developers - 0.1-13
 - Errands: when what you type has a when in it ("every weekday at 7",

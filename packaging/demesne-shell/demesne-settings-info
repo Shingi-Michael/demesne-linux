@@ -1,0 +1,152 @@
+#!/usr/bin/python3
+"""What Demesne's pages in Settings show, as tab-separated lines.
+
+Settings (the patched cosmic-settings) runs this when a Demesne page opens and
+draws what it prints. One record per line, the record's kind first:
+
+    release   <name and version>
+    host      <hostname>
+    engine    <running|stopped>  <model>  <provider>
+    provider  <key>  <kind>  <label>  <detail>  <status>
+    agent     <name>  <title>  <revoked 0|1>  <sites>  <rw paths,>  <ro paths,>  <steward writes 0|1>
+    default   <agent>
+    running   <count>
+    snapshots <yes|no>
+    session   <id>  <agent>  <when>  <project>  <files>  <sites>  <blocked>  <today 0|1>
+    today     <sessions today>
+
+Every source is optional: a part that can't be read is left out.
+"""
+import datetime
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import tomllib
+
+sys.path.insert(0, "/usr/share/demesne/shell")
+
+HOME = pathlib.Path.home()
+CONF = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "demesne"
+SYSTEM_CHARTERS = pathlib.Path("/etc/demesne/charters")
+WRITE_TOOLS = {"flatpak_install", "flatpak_remove", "set_setting"}
+
+
+def out(*fields):
+    print("\t".join(str(f).replace("\t", " ").replace("\n", " ") for f in fields))
+
+
+def run(cmd, timeout=10):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.stdout if p.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def release():
+    fields = {}
+    try:
+        for line in open("/usr/lib/os-release"):
+            k, _, v = line.strip().partition("=")
+            fields[k] = v.strip('"')
+    except OSError:
+        return
+    out("release", f"{fields.get('NAME', 'Demesne')} {fields.get('VERSION', '')}".strip())
+
+
+def engine():
+    try:
+        import demesne_engine
+        st = demesne_engine.status()
+        out("engine", "running", st.get("model") or "", st.get("provider") or "")
+    except Exception:
+        out("engine", "stopped", "", "")
+
+
+def providers():
+    try:
+        items = json.loads(run(["demesne-providers", "list"], timeout=20) or "[]")
+    except ValueError:
+        return
+    for p in items:
+        out("provider", p.get("key", ""), p.get("kind", ""), p.get("label", ""),
+            p.get("detail", ""), p.get("status", ""))
+
+
+def merge(a, b):
+    for k, v in b.items():
+        a[k] = merge(dict(a.get(k, {})), v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
+    return a
+
+
+def agents():
+    names = set()
+    for d in (SYSTEM_CHARTERS, CONF / "charters"):
+        if d.is_dir():
+            names |= {p.stem for p in d.glob("*.toml")}
+    for name in sorted(names):
+        charter = {}
+        for f in (SYSTEM_CHARTERS / f"{name}.toml", CONF / "charters" / f"{name}.toml"):
+            try:
+                with open(f, "rb") as fh:
+                    charter = merge(charter, tomllib.load(fh))
+            except (OSError, tomllib.TOMLDecodeError):
+                pass
+        perms = charter.get("permissions", {})
+        writes = bool(WRITE_TOOLS & set(perms.get("steward_tools", [])))
+        out("agent", name, charter.get("agent", {}).get("title", name),
+            1 if charter.get("revoked") else 0, len(perms.get("hosts", [])),
+            ",".join(perms.get("paths_rw", [])), ",".join(perms.get("paths_ro", [])), 1 if writes else 0)
+    try:
+        out("default", (CONF / "default-agent").read_text().strip())
+    except OSError:
+        pass
+
+
+def keep():
+    try:
+        out("running", len(json.loads(run(["demesne", "agent", "ps", "--json"]) or "[]")))
+    except ValueError:
+        pass
+    has = bool(run(["snapper", "-c", "home", "list", "--columns", "number"]))
+    out("snapshots", "yes" if has else "no")
+    try:
+        sessions = json.loads(run(["demesne", "ledger", "--since", "7 days ago", "--json"], timeout=20) or "[]")
+    except ValueError:
+        return
+    today = datetime.date.today()
+    count = 0
+    for s in sessions[:30]:
+        start = datetime.datetime.fromtimestamp(s.get("start") or 0)
+        is_today = start.date() == today
+        count += is_today
+        if is_today:
+            when = start.strftime("Today %H:%M")
+        elif start.date() == today - datetime.timedelta(days=1):
+            when = start.strftime("Yesterday %H:%M")
+        else:
+            when = start.strftime("%a %-d %b %H:%M")
+        project = s.get("project") or ""
+        if project.startswith(str(HOME)):
+            project = "~" + project[len(str(HOME)):]
+        out("session", s.get("session", ""), s.get("agent") or "", when, project,
+            len(s.get("files") or []), len(s.get("allowed") or {}), len(s.get("blocked") or {}),
+            1 if is_today else 0)
+    out("today", count)
+
+
+def main():
+    release()
+    out("host", socket.gethostname())
+    for part in (engine, providers, agents, keep):
+        try:
+            part()
+        except Exception as e:  # one broken source shouldn't blank the page
+            print(f"demesne-settings-info: {part.__name__}: {e}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
