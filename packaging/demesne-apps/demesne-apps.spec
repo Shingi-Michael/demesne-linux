@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        7
+Release:        8
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -61,12 +61,16 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.3-7
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
 - New System Monitor (demesne-monitor), "Quiet tools": processor, memory,
   disk and network meters, then Agents above Apps. Each running Keep session
   shows the processes it started, its share of the processor and memory, its
   folder, and Pause/Resume and Stop (demesne agent ...). Apps are grouped the
   way the desktop launched them. Search filters; a sentence asks Demesne.
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-7
+- Super + . points at anything (demesne-point): pick a window, a panel, a
+  button or an area and the composer opens holding it.
 
 * Tue Dec 01 2026 Demesne Developers - 0.3-6
 - New first run, "learn by doing". demesne-hello makes the first account
