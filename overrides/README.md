@@ -14,6 +14,7 @@ installed systems pick up the new build.
 | cosmic-greeter | `0001-demesne-milky-way-login.patch` | The Milky Way login screen: wallpaper as a band across the top, "Welcome back, <name>" and the password box on the black of space below, the d mark bottom-left and system controls (session, on-screen keyboard, accessibility, power) bottom-right. Colours and font come from the Demesne theme. |
 | cosmic-greeter | `0002-demesne-milky-way-lock.patch` | The lock screen in the same layout: the wallpaper band, "Locked · date · time", "Welcome back, <name>" and the password box, the d mark bottom-left, on-screen keyboard and suspend bottom-right. |
 | cosmic-notifications | `0001-demesne-milky-way-cards.patch` | Notifications as Demesne cards, like the composer's: 340 px wide with 12 px corners, the app on a header row over a hairline, then the summary in semibold over the body. |
+| cosmic-panel | `0001-demesne-top-bar-islands.patch` | The top bar as three glass islands (the d. mark and workspaces; the Demesne pulse; status) floating under the screen edge, with blur behind each island only. On for a horizontal panel with `expand_to_edges` and `anchor_gap`; `DEMESNE_PANEL_NO_ISLANDS=1` turns it off. |
 
 Only the desktop image uses these, so the base-image CI does not build them;
 `.github/workflows/overrides.yml` builds them on pull requests that touch this

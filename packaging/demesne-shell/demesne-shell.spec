@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        9
+Release:        10
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -59,6 +59,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-10
+- The composer tells the top bar's middle island what the turn is doing
+  ($XDG_RUNTIME_DIR/demesne/pulse.json); with the island running, an ask
+  shows there instead of the composer taking the screen
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-9
 - The composer restarts itself on new code after `demesne update` (at once
   when idle, else when the turn ends or it is put away), keeping the chat,

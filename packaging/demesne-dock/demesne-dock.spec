@@ -4,8 +4,8 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        1
-Summary:        Demesne's agents as planets in the COSMIC dock
+Release:        2
+Summary:        Demesne's agents in the COSMIC dock and top bar
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 
@@ -26,6 +26,11 @@ One planet per recent chat in the Demesne engine, with a dot for its state:
 amber working, red asks you, green ready, grey asleep. Hover for its name,
 click to open it in the composer.
 
+And the middle island of the top bar (demesne-pulse): the date and time at
+rest; while an agent works, what it is doing, its tools, time, context and
+model in a breathing blue light; when it asks, amber, with a card to allow or
+deny the step.
+
 %prep
 
 %build
@@ -35,12 +40,20 @@ cargo build --release --locked --target-dir %{_builddir}/target
 
 %install
 install -Dm0755 %{_builddir}/target/release/demesne-agent-planets %{buildroot}%{_bindir}/demesne-agent-planets
+install -Dm0755 %{_builddir}/target/release/demesne-pulse %{buildroot}%{_bindir}/demesne-pulse
+install -Dm0644 %{_sourcedir}/org.demesne.Pulse.desktop %{buildroot}%{_datadir}/applications/org.demesne.Pulse.desktop
 install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_datadir}/applications/org.demesne.AgentPlanets.desktop
+%{_bindir}/demesne-pulse
+%{_datadir}/applications/org.demesne.Pulse.desktop
 
 %files
 %{_bindir}/demesne-agent-planets
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-2
+- demesne-pulse: the top bar's middle island (clock, the running turn, and
+  the ask card)
+
 * Mon Nov 30 2026 Demesne Developers - 0.1-1
 - Agents as planets in the dock.
