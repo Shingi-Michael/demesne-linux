@@ -30,6 +30,7 @@ The OS now wears the Demesne app's Milky Way look.
   every app A to Z in one box. Typing turns it into rows; a sentence (or
   nothing that matches) makes "Ask Demesne" the first row, naming the folder
   and model, and Enter hands it to the composer. No folders to manage.
+  It opens with Super+A; starting your default agent moved to Super+Shift+D.
 - **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
   the greeting and the password box on the black of space.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as

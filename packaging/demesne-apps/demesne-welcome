@@ -153,7 +153,8 @@ class Welcome(Adw.ApplicationWindow):
 
     def page_done(self):
         tips = Gtk.Label(wrap=True, xalign=0, use_markup=True, label=(
-            "<b>Super + A</b>  opens your agent in the Keep\n"
+            "<b>Super + A</b>  opens the app library\n"
+            "<b>Super + Shift + D</b>  opens your agent in the Keep\n"
             "<b>Agents</b>  shows what's running and what each agent may do\n"
             "<b>Ledger</b>  shows everything agents did, with an Undo for each session\n"
             "<b>demesne undo</b>  rolls back an update or an agent session\n"

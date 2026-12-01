@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        5
+Release:        6
 Summary:        Demesne desktop apps: Welcome, Ledger and Agents
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -53,6 +53,10 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-6
+- Super+A opens the app library ("Ask or open"), as COSMIC and the library's
+  design expect; starting your default agent moves to Super+Shift+D.
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-5
 - Super+Space opens Demesne quick search (demesne-search). It replaces
   COSMIC's Super+Space keyboard layout switch; switching layouts is still in
