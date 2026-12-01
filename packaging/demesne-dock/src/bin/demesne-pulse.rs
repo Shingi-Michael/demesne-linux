@@ -29,6 +29,23 @@ const BRIGHT: u32 = 0xA9C4FF;
 const AMBER: u32 = 0xE7B96A;
 const MUTED: u32 = 0x80858C;
 const STRONG: u32 = 0xE8EBF4;
+const SECONDARY: u32 = 0xB3B7BD;
+
+// The planets' colours, as in the dock (demesne-agent-planets).
+const PLANET_COLOURS: [u32; 5] = [0x8FB0FB, 0xC9A27A, 0x7FC4C0, 0xB79BE8, 0xE0A3B5];
+
+fn planet_colour(id: &str) -> Color {
+    let h = id.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    rgb(PLANET_COLOURS[(h as usize) % PLANET_COLOURS.len()])
+}
+
+fn pill_button(bg: Color) -> widget::button::Style {
+    widget::button::Style {
+        background: Some(Background::Color(bg)),
+        border_radius: 999.0.into(),
+        ..widget::button::Style::new()
+    }
+}
 
 fn rgb(hex: u32) -> Color {
     Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -72,6 +89,8 @@ struct Pulse {
     tracker: Option<RectangleTracker<u32>>,
     phase: f32,
     started_at: Instant,
+    /// The ask's reason and "Always allow", opened from the agent's name.
+    details: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -82,6 +101,7 @@ enum Message {
     Clicked,
     Decide(String, &'static str),
     Decided,
+    ToggleDetails,
     Rectangle(RectangleUpdate<u32>),
     CloseRequested(window::Id),
     #[allow(dead_code)]
@@ -225,6 +245,7 @@ impl cosmic::Application for Pulse {
             tracker: None,
             phase: 0.0,
             started_at: Instant::now(),
+            details: false,
         };
         (app, refresh())
     }
@@ -278,6 +299,7 @@ impl cosmic::Application for Pulse {
                     return destroy_popup(p);
                 }
                 if asking {
+                    self.details = false;
                     return self.open_card();
                 }
                 let mut cmd = std::process::Command::new("demesne-composer");
@@ -300,6 +322,7 @@ impl cosmic::Application for Pulse {
                 };
             }
             Message::Decided => return refresh(),
+            Message::ToggleDetails => self.details = !self.details,
             Message::Rectangle(u) => match u {
                 RectangleUpdate::Rectangle(r) => self.rectangle = r.1,
                 RectangleUpdate::Init(t) => self.tracker = Some(t),
@@ -353,38 +376,80 @@ impl cosmic::Application for Pulse {
         self.core.applet.autosize_window(tracked).into()
     }
 
+    /// The ask, as Demesne's shared slim pill: one 44 px glass line reading
+    /// planet · agent · "wants to run" · command · Deny · Allow. The reason
+    /// and "Always allow" open from the agent's name.
     fn view_window(&self, _id: window::Id) -> Element<'_, Message> {
         let Some((turn, ask)) = self.snap.turn.as_ref().and_then(|t| t.ask.as_ref().map(|a| (t, a))) else {
             return self.core.applet.popup_container(widget::text::body("Nothing to answer")).into();
         };
-        let head = widget::row::with_children(vec![
-            mark(14.0),
-            widget::text::body(format!("{} · step {}", short(&turn.title, 40), turn.tools.max(1))).class(muted()).into(),
+        let id = ask.id.clone();
+        let planet_colour = planet_colour(&turn.session);
+        let planet = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
+            .width(Length::Fixed(11.0))
+            .height(Length::Fixed(11.0))
+            .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
+                background: Some(Background::Color(planet_colour)),
+                border: Border { radius: 6.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.35) },
+                ..Default::default()
+            }));
+        let name = widget::button::custom(widget::text::body(short(&turn.title, 24)).font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(STRONG))))
+            .padding(0)
+            .class(cosmic::theme::Button::Text)
+            .on_press(Message::ToggleDetails);
+        let deny = widget::button::custom(widget::text::body("Deny").class(cosmic::theme::Text::Color(rgb(SECONDARY))))
+            .padding([6, 10])
+            .class(cosmic::theme::Button::Text)
+            .on_press(Message::Decide(id.clone(), "deny"));
+        let allow = widget::button::custom(widget::text::body("Allow").font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(0x0B1020))))
+            .padding([6, 14])
+            .class(cosmic::theme::Button::Custom {
+                active: Box::new(|_, _| pill_button(rgb(BLUE))),
+                disabled: Box::new(|_| pill_button(rgb(BLUE))),
+                hovered: Box::new(|_, _| pill_button(rgb(BRIGHT))),
+                pressed: Box::new(|_, _| pill_button(rgb(BRIGHT))),
+            })
+            .on_press(Message::Decide(id.clone(), "allow_once"));
+        let pill = widget::row::with_children(vec![
+            planet.into(),
+            name.into(),
+            widget::text::body("wants to run").class(cosmic::theme::Text::Color(rgb(SECONDARY))).into(),
+            widget::text::monotext(short(&ask.summary, 48)).class(cosmic::theme::Text::Color(rgb(STRONG))).into(),
+            widget::space::horizontal().into(),
+            deny.into(),
+            allow.into(),
         ])
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let what = widget::container(widget::text::monotext(ask.summary.clone()))
-            .padding([10, 12])
-            .width(Length::Fill)
+        .spacing(9)
+        .align_y(Alignment::Center)
+        .height(Length::Fixed(44.0))
+        .padding([0, 6, 0, 16]);
+        let mut col: Vec<Element<'_, Message>> = Vec::new();
+        if self.details {
+            let always = widget::button::custom(widget::text::body(format!("Always allow {}", short(&ask.summary, 40))).class(cosmic::theme::Text::Color(rgb(BLUE))))
+                .padding(0)
+                .class(cosmic::theme::Button::Text)
+                .on_press(Message::Decide(id, "allow_always"));
+            let why = format!("{} · step {} · runs in the sandbox", short(&turn.title, 40), turn.tools.max(1));
+            col.push(
+                widget::column::with_children(vec![
+                    widget::text::caption(why).class(muted()).into(),
+                    always.into(),
+                ])
+                .spacing(6)
+                .padding([10, 16, 0, 16])
+                .into(),
+            );
+        }
+        col.push(pill.into());
+        let body = widget::container(widget::column::with_children(col))
+            .width(Length::Fixed(500.0))
             .class(cosmic::theme::Container::custom(|_| widget::container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.3))),
-                border: Border { radius: 10.0.into(), ..Default::default() },
+                background: Some(Background::Color(Color::from_rgba8(30, 33, 42, 0.92))),
+                border: Border { radius: 22.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.10) },
                 text_color: Some(rgb(STRONG)),
                 ..Default::default()
             }));
-        let id = ask.id.clone();
-        let buttons = widget::row::with_children(vec![
-            widget::space::horizontal().into(),
-            widget::button::standard("Deny").on_press(Message::Decide(id.clone(), "deny")).into(),
-            widget::button::standard("Always").on_press(Message::Decide(id.clone(), "allow_always")).into(),
-            widget::button::suggested("Allow").on_press(Message::Decide(id, "allow_once")).into(),
-        ])
-        .spacing(8);
-        let card = widget::column::with_children(vec![head.into(), what.into(), buttons.into()])
-            .spacing(12)
-            .padding([16, 18])
-            .width(Length::Fixed(420.0));
-        self.core.applet.popup_container(card).into()
+        self.core.applet.popup_container(body).into()
     }
 
     fn on_close_requested(&self, id: window::Id) -> Option<Message> {
@@ -458,8 +523,8 @@ impl Pulse {
             }));
         widget::row::with_children(vec![
             dot.into(),
-            widget::text::body(short(&format!("Asks: {summary}"), 46)).font(cosmic::font::semibold()).into(),
-            widget::text::body("Click to answer").class(muted()).into(),
+            widget::text::body("Waiting for you").font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(AMBER))).into(),
+            widget::text::monotext(short(summary, 40)).class(muted()).into(),
         ])
         .spacing(10)
         .align_y(Alignment::Center)

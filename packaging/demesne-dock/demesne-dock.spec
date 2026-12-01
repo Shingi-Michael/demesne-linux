@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        2
+Release:        3
 Summary:        Demesne's agents in the COSMIC dock and top bar
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -51,6 +51,11 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-3
+- demesne-pulse: the ask as Demesne's shared slim pill (planet, agent,
+  "wants to run", command, Deny, Allow; reason and Always allow from the
+  agent's name); the island reads "Waiting for you"
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-2
 - demesne-pulse: the top bar's middle island (clock, the running turn, and
   the ask card)
