@@ -5,7 +5,8 @@
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$SRC/mkosi.packages"
-TOP="$(mktemp -d)"
+# Not /tmp: in the Lima builder that is a small tmpfs and a Rust build fills it.
+TOP="$(mktemp -d /var/tmp/demesne-packages-XXXX)"
 SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
 trap 'rm -rf "$TOP"' EXIT
 # DEMESNE_RPM_CACHE (CI): compiled packages (Rust) are reused from an earlier
