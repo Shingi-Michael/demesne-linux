@@ -15,6 +15,13 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **First run, learn by doing**: first boot says hello in the composer's glass
+  panel (your name, a password, then the language, keyboard, time zone and
+  network it found, each one click to change) and makes the account, with
+  COSMIC Initial Setup as a fallback. After you sign in, the composer opens by
+  itself and shows you round: provider chips that sign in right there, how
+  agents should work, a real ask pill to allow, and the keys that summon
+  Demesne, each ticked when you press it.
 - **The composer**: press Super anywhere and a glass bar comes up over what's
   open. Say what to do; pick Ask, Auto or Plan, the folder, the model and how
   hard it thinks, with the context ring beside it. The turn runs in place and
@@ -30,6 +37,11 @@ The OS now wears the Demesne app's Milky Way look.
   every app A to Z in one box. Typing turns it into rows; a sentence (or
   nothing that matches) makes "Ask Demesne" the first row, naming the folder
   and model, and Enter hands it to the composer. No folders to manage.
+- **Files**: knows who touched what. No side panel: your places are chips
+  under the header. A "Changed by" column says "You" or names the agent, whose
+  rows get a thin blue edge and their own Undo. While an agent works in the
+  folder a strip above the list says so, with Pause; afterwards it says what
+  changed, with Review and Undo all (from the snapshot taken before it began).
 - **Lock and sign-in screens**: part of the desktop. The wallpaper softly
   blurred, the Islands top bar, one glass sheet with your planet, name and a
   pill password field, and a shelf where the dock sits. When locked the shelf

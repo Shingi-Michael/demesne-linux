@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        10
+Release:        11
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -15,7 +15,8 @@ Requires:       python3dist(markdown-it-py)
 Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       demesne-engine >= 0.1-2
-Requires:       demesne-dock
+Requires:       demesne-dock >= 0.1-2
+Requires:       at-spi2-core
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
 
@@ -28,6 +29,12 @@ on the right edge show the environment, context, changes (with Undo) and your
 agents. Esc, Super or a click on another window puts it away; the turn keeps
 running.
 
+Super + . points at anything: the screen dims, whatever is under the pointer
+stays lit with its name, scroll widens the pick to its panel, window or the
+whole screen, drag picks an area and Shift picks several. The composer then
+opens beside what you picked, holding it, and the agent light laps it while
+the turn runs.
+
 %prep
 
 %build
@@ -37,7 +44,9 @@ S=%{_sourcedir}
 install -Dm0644 $S/composer.py %{buildroot}%{_datadir}/demesne/shell/composer.py
 install -Dm0644 $S/demesne_engine.py %{buildroot}%{_datadir}/demesne/shell/demesne_engine.py
 install -Dm0644 $S/markdown_gtk.py %{buildroot}%{_datadir}/demesne/shell/markdown_gtk.py
+install -Dm0644 $S/point.py %{buildroot}%{_datadir}/demesne/shell/point.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
+install -Dm0755 $S/demesne-point %{buildroot}%{_bindir}/demesne-point
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
 install -Dm0644 $S/org.demesne.ComposerButton.desktop %{buildroot}%{_datadir}/applications/org.demesne.ComposerButton.desktop
 install -Dm0644 $S/branding/mark.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
@@ -53,12 +62,22 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/shell
 %{_bindir}/demesne-composer
+%{_bindir}/demesne-point
 %{_datadir}/applications/org.demesne.Composer.desktop
 %{_datadir}/applications/org.demesne.ComposerButton.desktop
 %{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-11
+- Point at anything (Super + ., or the target button in the composer): the
+  screen dims and the window, panel or button under the pointer stays lit
+  with its name (COSMIC's window positions + the accessibility tree); scroll
+  widens, drag picks an area, Shift picks several, Enter or a click finishes.
+  The composer opens beside the targets holding them as chips, tells the agent
+  where each is with a picture of it, and the agent light laps them while the
+  turn runs.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-10
 - `demesne-composer --ask "<text>"` shows the composer and sends the text, for
   the app library's "Ask Demesne" row. The composer keeps its model in its
