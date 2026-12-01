@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        9
+Release:        10
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -38,6 +38,7 @@ install -Dm0644 $S/composer.py %{buildroot}%{_datadir}/demesne/shell/composer.py
 install -Dm0644 $S/demesne_engine.py %{buildroot}%{_datadir}/demesne/shell/demesne_engine.py
 install -Dm0644 $S/markdown_gtk.py %{buildroot}%{_datadir}/demesne/shell/markdown_gtk.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
+install -Dm0755 $S/demesne-settings-info %{buildroot}%{_libexecdir}/demesne-settings-info
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
 install -Dm0644 $S/org.demesne.ComposerButton.desktop %{buildroot}%{_datadir}/applications/org.demesne.ComposerButton.desktop
 install -Dm0644 $S/branding/mark.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
@@ -53,12 +54,19 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/shell
 %{_bindir}/demesne-composer
+%{_libexecdir}/demesne-settings-info
 %{_datadir}/applications/org.demesne.Composer.desktop
 %{_datadir}/applications/org.demesne.ComposerButton.desktop
 %{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-10
+- `demesne-composer --ask "<request>"` shows the composer and sends the
+  request; Settings uses it for sentences typed in its ask field.
+- demesne-settings-info: what Settings' Demesne pages show (model,
+  providers, charters, snapshots, recent agent sessions).
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-9
 - The composer restarts itself on new code after `demesne update` (at once
   when idle, else when the turn ends or it is put away), keeping the chat,

@@ -15,6 +15,14 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Settings**: a front page instead of a side panel. An ask field at the top
+  (type a setting's name to open it, or a sentence and Enter hands it to the
+  composer), a Demesne card (release, model, agents running, sandbox), then
+  every page in four groups: Demesne, Look, This computer, System. Pages open
+  as one centred column with a back button. New Demesne pages: Models &
+  providers (sign in and out), Composer, Trust & safety (the sandbox, what each
+  agent can reach with an on/off per charter, undo snapshots with Restore) and
+  Ledger (this week's agent sessions).
 - **The composer**: press Super anywhere and a glass bar comes up over what's
   open. Say what to do; pick Ask, Auto or Plan, the folder, the model and how
   hard it thinks, with the context ring beside it. The turn runs in place and

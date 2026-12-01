@@ -491,6 +491,11 @@ class Composer(Gtk.Application):
             self.picker.set_reveal_child(True)
             if "--providers" in args and not self.setup.get_visible():
                 self._toggle_providers()
+        elif "--ask" in args and args.index("--ask") + 1 < len(args):
+            # Settings (and anything else) hands over a request: show it and send it.
+            self.show()
+            self.input.get_buffer().set_text(args[args.index("--ask") + 1])
+            self.submit_or_stop()
         elif "--session" in args and args.index("--session") + 1 < len(args):
             self.open_session(args[args.index("--session") + 1])
         else:
