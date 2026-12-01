@@ -14,6 +14,7 @@ Requires:       demesne-cli
 Requires:       demesne-logos
 Requires:       demesne-shell >= 0.1-10
 Requires:       gtk4-layer-shell
+Requires:       demesne-search
 
 %description
 Demesne's first run: before the first login, demesne-hello makes your account
@@ -65,9 +66,14 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
   network it found, each one click to change).
 - After the first login the composer shows you round on the real desktop:
   provider chips that sign in right there, a choice between agents asking
-  before each change or working freely, then a real ask card dropping from
+  before each change or working freely, then a real ask pill dropping from
   the top (allow it to save those choices), then the Demesne keys COSMIC has
   bound, each ticked when you press it. Replaces the old Welcome window.
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-5
+- Super+Space opens Demesne quick search (demesne-search). It replaces
+  COSMIC's Super+Space keyboard layout switch; switching layouts is still in
+  Settings › Keyboard and the panel.
 
 * Tue Dec 01 2026 Demesne Developers - 0.3-4
 - Super+Shift+S takes a screenshot (cosmic-screenshot): Mac keyboards in UTM

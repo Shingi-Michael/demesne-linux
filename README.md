@@ -74,6 +74,7 @@ checkout lives elsewhere. `build-packages.sh` builds Demesne's own RPMs (`packag
 | `packaging/demesne-release` | os-release, issue, motd, package repo; replaces fedora-release |
 | `packaging/demesne-cli` | `demesne` command, Keep, Steward, Ledger, theme and model tools, default charters |
 | `packaging/demesne-apps` | Welcome, Agents and Ledger apps (GTK 4 / libadwaita), shortcuts |
+| `packaging/demesne-search` | Quick search on Super Space: apps, files, Settings, Ledger, sums, Ask Demesne |
 | `packaging/demesne-themes` | Milky Way Night / Dawn themes, wallpapers, boot splashes |
 | `packaging/demesne-logos` | The mark as system logos and icons |
 | `packaging/demesne-desktop` | First-boot account setup, shared folder service |

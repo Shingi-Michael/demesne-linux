@@ -27,6 +27,11 @@ The OS now wears the Demesne app's Milky Way look.
   hard it thinks, with the context ring beside it. The turn runs in place and
   asks there before it changes anything (Allow ↵, Always, Deny Esc). Cards on
   the right edge show Environment, Context, Changes (with Undo) and Agents.
+- **Quick search**: press Super Space anywhere and a glass pill comes up with
+  the results in a card under it. It finds apps, files and folders in your
+  home, Settings pages (Dark style and Do not disturb switch in the row), what
+  agents did (the Ledger, with Undo) and sums. A sentence offers "Ask
+  Demesne" and Enter hands it to the composer.
 - **App library**: one glass sheet under the top bar, "Ask or open". The
   field opens apps or asks Demesne; under it your dock's pinned apps, then
   every app A to Z in one box. Typing turns it into rows; a sentence (or
