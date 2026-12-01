@@ -43,10 +43,10 @@ install -Dm0755 %{_builddir}/target/release/demesne-agent-planets %{buildroot}%{
 install -Dm0755 %{_builddir}/target/release/demesne-pulse %{buildroot}%{_bindir}/demesne-pulse
 install -Dm0644 %{_sourcedir}/org.demesne.Pulse.desktop %{buildroot}%{_datadir}/applications/org.demesne.Pulse.desktop
 install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_datadir}/applications/org.demesne.AgentPlanets.desktop
-%{_bindir}/demesne-pulse
-%{_datadir}/applications/org.demesne.Pulse.desktop
 
 %files
+%{_bindir}/demesne-pulse
+%{_datadir}/applications/org.demesne.Pulse.desktop
 %{_bindir}/demesne-agent-planets
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 

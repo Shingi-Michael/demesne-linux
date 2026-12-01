@@ -84,6 +84,7 @@ enum Message {
     Decided,
     Rectangle(RectangleUpdate<u32>),
     CloseRequested(window::Id),
+    #[allow(dead_code)]
     Surface(cosmic::surface::Action<Message>),
 }
 
