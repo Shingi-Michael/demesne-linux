@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Demesne quick search
+Comment=Press Super Space anywhere to find anything, or ask Demesne
+Exec=demesne-search --background
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications
+OnlyShowIn=COSMIC;
