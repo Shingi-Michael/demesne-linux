@@ -75,6 +75,9 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 - demesne-term: per-command snapshots and Undo, "why" for failed commands,
   and the demesne-term: link handler behind the terminal's quiet line
 
+* Tue Dec 01 2026 Demesne Developers - 0.1-7
+- demesne ledger --tsv and agent ps --tsv for Files; demesne undo <session> FILE... restores single files
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-6
 - Themes renamed to milky-way-night / milky-way-dawn (old names still work)
 

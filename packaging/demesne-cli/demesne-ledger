@@ -3,6 +3,8 @@
 
     demesne ledger [--agent NAME] [--since WHEN] [--json]
     demesne ledger --session ID [--json]
+    demesne ledger --tsv            one line per changed file, for Files:
+                                    <end>\t<agent>\t<session>\t<path>
 
 WHEN is anything journalctl --since accepts ("today", "2 days ago", "2026-11-29").
 """
@@ -94,8 +96,16 @@ def main():
     ap.add_argument("--since")
     ap.add_argument("--session")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--tsv", action="store_true")
     a = ap.parse_args()
     ss = sessions(entries(a.since, a.agent, a.session))
+    if a.tsv:
+        for s in ss:
+            if not s["end"]:
+                continue
+            for f in s["files"]:
+                print(f"{s['end']}\t{s['agent'] or ''}\t{s['session']}\t{f}")
+        return
     if a.json:
         json.dump(ss, sys.stdout, indent=1)
         print()
