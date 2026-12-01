@@ -366,9 +366,11 @@ class Composer(Gtk.Application):
             self.hold()
         elif "--hide" in args:
             self.hide()
-        elif "--model" in args:
+        elif "--model" in args or "--providers" in args:
             self.show()
             self.picker.set_reveal_child(True)
+            if "--providers" in args and not self.setup.get_visible():
+                self._toggle_providers()
         elif "--session" in args and args.index("--session") + 1 < len(args):
             self.open_session(args[args.index("--session") + 1])
         else:
@@ -574,22 +576,35 @@ class Composer(Gtk.Application):
         think.append(self.think_track)
         self.think_box = think
         box.append(think)
+        # Providers: the harness's Settings › Providers (demesne-providers).
         self.setup = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=4, margin_end=4)
-        self.setup.append(label("Add Claude with an Anthropic API key. It is kept in ~/.demesne/config.toml, readable only by you.",
-                                "small", "sec", wrap=True))
+        head = Gtk.Box()
+        head.append(label("PROVIDERS", "caps"))
+        self.setup.append(head)
+        self.provider_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.provider_rows.add_css_class("models")
+        self.setup.append(self.provider_rows)
+        self.key_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.key_box.append(label("Anthropic API key. Kept in ~/.demesne/config.toml, readable only by you.",
+                                  "small", "sec", wrap=True))
         self.key_entry = Gtk.Text(placeholder_text="sk-ant-…", visibility=False)
         keybox = Gtk.Box()
         keybox.add_css_class("key-entry")
         self.key_entry.set_hexpand(True)
         keybox.append(self.key_entry)
         self.key_entry.connect("activate", lambda *_: self._save_key())
-        self.setup.append(keybox)
-        local = flat_button(label("Start the local model instead", "small", "blue"), self._start_local)
+        self.key_box.append(keybox)
+        self.key_box.set_visible(False)
+        self.setup.append(self.key_box)
+        self.provider_note = label("", "small", "sec", wrap=True, xalign=0)
+        self.provider_note.set_visible(False)
+        self.setup.append(self.provider_note)
+        local = flat_button(label("Start the local model", "small", "blue"), self._start_local)
         local.set_halign(Gtk.Align.START)
         self.setup.append(local)
         self.setup.set_visible(False)
         box.append(self.setup)
-        more = flat_button(label("More models", "small", "blue"), lambda: self.setup.set_visible(not self.setup.get_visible()))
+        more = flat_button(label("Providers", "small", "blue"), self._toggle_providers)
         more.set_halign(Gtk.Align.START)
         more.set_margin_start(4)
         box.append(more)
@@ -1024,12 +1039,14 @@ class Composer(Gtk.Application):
             row.add_controller(click)
             self.model_list.append(row)
         if not shown:
-            self.model_list.append(label("No models yet. Add one below.", "small", "muted",
+            self.model_list.append(label("No models yet. Sign in to a provider below.", "small", "muted",
                                          xalign=0))
             self.model_list.get_last_child().set_margin_top(10)
             self.model_list.get_last_child().set_margin_bottom(10)
             self.model_list.get_last_child().set_margin_start(14)
-            self.setup.set_visible(True)
+            if not self.setup.get_visible():
+                self.setup.set_visible(True)
+                self._load_providers()
         self._fill_thinking()
 
     def _current_model(self):
@@ -1061,8 +1078,125 @@ class Composer(Gtk.Application):
         if not key:
             return
         self.key_entry.set_text("")
-        self.setup.set_visible(False)
-        self._bg(lambda: engine.add_anthropic(key), lambda _r: GLib.timeout_add(1500, lambda: self.refresh_engine() and False))
+        self.key_box.set_visible(False)
+        self._provider_note("Checking the key with Anthropic…")
+
+        def done(ok, out, err):
+            if ok:
+                try:
+                    model = json.loads(out).get("model", "")
+                except ValueError:
+                    model = ""
+                self._provider_note(f"Anthropic added{' · ' + pretty_model(model) if model else ''}.", GREEN)
+            else:
+                self._provider_note(err.splitlines()[-1] if err else "Couldn't save the key.", RED)
+            self._load_providers()
+            GLib.timeout_add(800, lambda: self.refresh_engine() and False)
+        self._providers_run(["anthropic", "-"], done, stdin=key + "\n")
+
+    # ---- providers -----------------------------------------------------
+    def _toggle_providers(self):
+        show = not self.setup.get_visible()
+        self.setup.set_visible(show)
+        if show:
+            self._load_providers()
+
+    def _providers_run(self, args, done, stdin=None):
+        """Run demesne-providers off the main loop; done(ok, stdout, stderr)."""
+        try:
+            flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+            if stdin is not None:
+                flags |= Gio.SubprocessFlags.STDIN_PIPE
+            proc = Gio.Subprocess.new(["demesne-providers", *args], flags)
+        except GLib.Error as e:
+            done(False, "", e.message)
+            return None
+
+        def finished(p, res):
+            try:
+                _, out, err = p.communicate_utf8_finish(res)
+            except GLib.Error as e:
+                out, err = "", e.message
+            done(p.get_successful(), out or "", (err or "").strip())
+        proc.communicate_utf8_async(stdin, None, finished)
+        return proc
+
+    def _load_providers(self):
+        def done(ok, out, err):
+            if not ok:
+                self._provider_note(err or "Couldn't list providers.", RED)
+                return
+            try:
+                self.providers = json.loads(out)
+            except ValueError:
+                self.providers = []
+            self._fill_providers()
+        self._providers_run(["list"], done)
+
+    def _provider_note(self, text, color=None):
+        self.provider_note.set_markup(f'<span foreground="{color or SEC}">{GLib.markup_escape_text(text)}</span>')
+        self.provider_note.set_visible(bool(text))
+
+    def _fill_providers(self):
+        while (child := self.provider_rows.get_first_child()):
+            self.provider_rows.remove(child)
+        signing = getattr(self, "signing_in", None)
+        for p in getattr(self, "providers", []):
+            row = Gtk.Box(spacing=10, margin_top=7, margin_bottom=7, margin_start=10, margin_end=10)
+            on = p["status"] in ("signed-in", "local", "key")
+            row.append(dot(GREEN if on else EDGE, 7))
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            text.set_hexpand(True)
+            text.append(label(p["label"], "small", "strong" if on else "paper", xalign=0, ellipsize=True))
+            text.append(label(p["detail"], "small", "muted", xalign=0, ellipsize=True))
+            row.append(text)
+            key, kind = p["key"], p["kind"]
+            if signing == key:
+                row.append(flat_button(label("Waiting for browser · Cancel", "small", "amber"), self._cancel_signin))
+            elif p["status"] == "signed-in" and kind in ("codex", "chatgpt", "openrouter", "anthropic", "google"):
+                row.append(flat_button(label("Sign out", "small", "sec"), lambda k=key: self._provider_signout(k)))
+            elif p["status"] == "signed-out" and kind in ("codex", "chatgpt", "openrouter"):
+                row.append(flat_button(label("Sign in", "small", "blue"), lambda k=key: self._provider_signin(k)))
+            elif p["status"] == "signed-out" and kind == "anthropic":
+                row.append(flat_button(label("Add key", "small", "blue"),
+                                       lambda: (self.key_box.set_visible(True), self.key_entry.grab_focus())))
+            wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            if self.provider_rows.get_first_child():
+                wrap.add_css_class("hair-top")
+            wrap.append(row)
+            self.provider_rows.append(wrap)
+
+    def _provider_signin(self, key):
+        self.signing_in = key
+        self._provider_note("Finish signing in in your browser. This waits until you do.")
+        self._fill_providers()
+
+        def done(ok, out, err):
+            self.signing_in = None
+            self.signin_proc = None
+            if ok:
+                try:
+                    name = json.loads(out).get("label", "Provider")
+                except ValueError:
+                    name = "Provider"
+                self._provider_note(f"Signed in to {name}. Its models are in the list above.", GREEN)
+            else:
+                self._provider_note(err.splitlines()[-1] if err else "Sign-in didn't finish.", RED)
+            self._load_providers()
+            GLib.timeout_add(800, lambda: self.refresh_engine() and False)
+        self.signin_proc = self._providers_run(["signin", key], done)
+
+    def _cancel_signin(self):
+        proc = getattr(self, "signin_proc", None)
+        if proc:
+            proc.send_signal(15)
+
+    def _provider_signout(self, key):
+        def done(ok, out, err):
+            self._provider_note("" if ok else (err or "Couldn't sign out."), None if ok else RED)
+            self._load_providers()
+            GLib.timeout_add(800, lambda: self.refresh_engine() and False)
+        self._providers_run(["signout", key], done)
 
     def _start_local(self):
         Gio.Subprocess.new(["systemctl", "--user", "start", "demesne-model.service"], Gio.SubprocessFlags.NONE)

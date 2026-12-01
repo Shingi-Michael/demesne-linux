@@ -16,7 +16,11 @@ git -C "$WORK/harness" checkout -q FETCH_HEAD
 cd "$WORK/harness"
 bun install --frozen-lockfile --production
 bun run scripts/build-daemon.ts
+# The OS's Settings › Providers: the harness's own ProviderAccounts, bundled
+# for the engine binary's Bun runtime (see packaging/demesne-engine/demesne-providers).
+cp "$PKG/providers-cli.ts" apps/desktop/workspace/demesne-providers-cli.ts
+bun build apps/desktop/workspace/demesne-providers-cli.ts --target=bun --outfile dist/providers.js
 # sharp ships musl builds too; Fedora is glibc.
 find dist/node_modules -maxdepth 2 -name "*linuxmusl*" -exec rm -r {} +
-tar -czf "$PKG/engine.tar.gz" -C dist demesned node_modules
+tar -czf "$PKG/engine.tar.gz" -C dist demesned providers.js node_modules
 ls -la "$PKG/engine.tar.gz"

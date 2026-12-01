@@ -7,7 +7,7 @@
 
 Name:           demesne-engine
 Version:        0.1
-Release:        1
+Release:        2
 Summary:        The Demesne agent engine: models, turns, tools and permissions
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-cli
@@ -18,6 +18,7 @@ Source1:        demesne-engine.service
 Source2:        90-demesne-engine.preset
 Source3:        demesne-engine-setup
 Source4:        HARNESS_COMMIT
+Source5:        demesne-providers
 BuildRequires:  systemd-rpm-macros
 Requires:       python3
 Recommends:     demesne-cli
@@ -39,6 +40,7 @@ install -Dm0644 %{SOURCE4} %{buildroot}%{_prefix}/lib/demesne/engine/HARNESS_COM
 install -Dm0644 %{SOURCE1} %{buildroot}%{_userunitdir}/demesne-engine.service
 install -Dm0644 %{SOURCE2} %{buildroot}%{_userpresetdir}/90-demesne-engine.preset
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-engine-setup
+install -Dm0755 %{SOURCE5} %{buildroot}%{_bindir}/demesne-providers
 
 %post
 %systemd_user_post demesne-engine.service
@@ -52,7 +54,12 @@ install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-engine-setup
 %{_userunitdir}/demesne-engine.service
 %{_userpresetdir}/90-demesne-engine.preset
 %{_libexecdir}/demesne-engine-setup
+%{_bindir}/demesne-providers
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-2
+- demesne-providers: the harness's Settings › Providers (Codex, ChatGPT,
+  OpenRouter, Anthropic sign-in) for the composer
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-1
 - First package: demesned from demesne-cli, as a user service.
