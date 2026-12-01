@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        8
+Release:        9
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -94,7 +94,7 @@ install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
 install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-desktop
 install -Dm0644 %{SOURCE5} %{buildroot}%{_sysconfdir}/profile.d/demesne-prompt.sh
-# Line icons for the dock's apps; everything else falls back to COSMIC's icons.
+# Demesne app, folder and file icons; interface icons fall back to COSMIC's.
 install -d %{buildroot}%{_datadir}/icons
 cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
 # COSMIC theme (computed + builder) that demesne-apply-cosmic-theme installs.
@@ -160,9 +160,14 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.3-8
+* Tue Dec 01 2026 Demesne Developers - 0.3-9
 - Dock: the slim capsule (52 px instead of 58, size S, fully round at 26 px,
   islands' glass) to sit with the top bar's islands
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
+- Plain, familiar app icons: a rounded square in each app's colour with a
+  simple white drawing, for 23 apps and their common aliases (the composer
+  keeps the d mark tile); blue folders and white file pages to match
 
 * Mon Nov 30 2026 Demesne Developers - 0.3-7
 - The rest of the desktop in the Milky Way look: a new boot splash (the
