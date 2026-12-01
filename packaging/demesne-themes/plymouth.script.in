@@ -1,7 +1,8 @@
-# Demesne boot splash (generated from a Demesne theme). The black of space
-# with stars that twinkle, the lit edge of a dark planet rising from the bottom
-# (the wallpaper's planet, seen straight on), and the mark with "Demesne" and
-# "Milky Way" under it, above a thin accent-coloured progress line.
+# Demesne boot splash (generated from a Demesne theme): the sign-in screen with
+# nothing on it yet. The same softly blurred, darkened wallpaper the lock and
+# sign-in screens draw, the mark, and a short line of light sweeping under it.
+# When sign-in takes over, the background stays the same and only its pieces
+# appear. The disk password asks in the sign-in screen's glass sheet.
 # Images come from branding/generate.py (plymouth_assets).
 Window.SetBackgroundTopColor(@BG@);
 Window.SetBackgroundBottomColor(@BG@);
@@ -13,93 +14,81 @@ y0 = Window.GetY();
 cx = x0 + sw / 2;
 cy = y0 + sh / 2;
 
-# Stars: two layers that twinkle out of step.
-stars_a.sprite = Sprite(Image("stars-a.png").Scale(sw, sh));
-stars_a.sprite.SetPosition(x0, y0, 0);
-stars_a.sprite.SetOpacity(0);
-stars_b.sprite = Sprite(Image("stars-b.png").Scale(sw, sh));
-stars_b.sprite.SetPosition(x0, y0, 0);
-stars_b.sprite.SetOpacity(0);
+# The backdrop covers the screen (cropped, never stretched), as the greeter's.
+bg.raw = Image("backdrop.png");
+bg.k = Math.Max(sw / bg.raw.GetWidth(), sh / bg.raw.GetHeight());
+bg.w = Math.Int(bg.raw.GetWidth() * bg.k + 1);
+bg.h = Math.Int(bg.raw.GetHeight() * bg.k + 1);
+bg.sprite = Sprite(bg.raw.Scale(bg.w, bg.h));
+bg.sprite.SetPosition(x0 + (sw - bg.w) / 2, y0 + (sh - bg.h) / 2, 0);
+bg.sprite.SetOpacity(0);
 
-# The planet's edge, full width along the bottom; it rises into place.
-hz.raw = Image("horizon.png");
-hz.h = Math.Int(hz.raw.GetHeight() * sw / hz.raw.GetWidth());
-hz.sprite = Sprite(hz.raw.Scale(sw, hz.h));
-hz.y = y0 + sh - hz.h;
-hz.sprite.SetPosition(x0, hz.y + 60, 1);
-hz.sprite.SetOpacity(0);
-
-# The mark, and the words under it.
-mark.image = Image("mark.png").Scale(112, 112);
+# The mark, a little above the middle, and the line under it.
+mark.image = Image("mark.png");
 mark.sprite = Sprite(mark.image);
-mark.sprite.SetPosition(cx - 56, cy - 112, 3);
+mark.sprite.SetPosition(cx - mark.image.GetWidth() / 2, cy - 54 - mark.image.GetHeight() / 2, 2);
 mark.sprite.SetOpacity(0);
 
-words.image = Image("words.png");
-words.sprite = Sprite(words.image);
-words.sprite.SetPosition(cx - words.image.GetWidth() / 2, cy + 8, 3);
-words.sprite.SetOpacity(0);
-
-# Progress: a hairline under the words.
-bar_w = 160;
-bar_h = 2;
-bar_x = cx - bar_w / 2;
-bar_y = cy + 8 + words.image.GetHeight() + 30;
-
-track.sprite = Sprite(Image("track.png").Scale(bar_w, bar_h));
-track.sprite.SetPosition(bar_x, bar_y, 3);
+track.image = Image("track.png");
+track.x = cx - track.image.GetWidth() / 2;
+track.y = cy + 12;
+track.sprite = Sprite(track.image);
+track.sprite.SetPosition(track.x, track.y, 2);
 track.sprite.SetOpacity(0);
 
-fill.original = Image("bar.png");
-fill.sprite = Sprite();
-fill.sprite.SetPosition(bar_x, bar_y, 4);
-fill.sprite.SetOpacity(0);
+# The light runs along the line, fading at its ends (sprites can't be clipped).
+sweep.image = Image("sweep.png");
+sweep.travel = track.image.GetWidth() - sweep.image.GetWidth();
+sweep.sprite = Sprite(sweep.image);
+sweep.sprite.SetPosition(track.x, track.y, 3);
+sweep.sprite.SetOpacity(0);
 
-fun progress_callback(duration, progress) {
-    w = Math.Int(bar_w * progress);
-    if (w < 1) w = 1;
-    fill.sprite.SetImage(fill.original.Scale(w, bar_h));
-}
-Plymouth.SetBootProgressFunction(progress_callback);
-
-# About 50 frames a second: fade in, rise, then let the stars twinkle.
-# While a password is asked for, the progress line gives way to the box.
-t = 0;
-asking = 0;
-fun refresh_callback() {
-    t++;
-    k = t / 120;
-    if (k > 1) k = 1;
-    e = 1 - (1 - k) * (1 - k) * (1 - k);
-    hz.sprite.SetY(hz.y + Math.Int(60 * (1 - e)));
-    hz.sprite.SetOpacity(e);
-    f = t / 40;
-    if (f > 1) f = 1;
-    mark.sprite.SetOpacity(f);
-    words.sprite.SetOpacity(f);
-    track.sprite.SetOpacity(f * (1 - asking));
-    fill.sprite.SetOpacity(f * (1 - asking));
-    stars_a.sprite.SetOpacity(f * (0.7 + 0.3 * Math.Sin(t / 31)));
-    stars_b.sprite.SetOpacity(f * (0.7 + 0.3 * Math.Sin(t / 23 + 2)));
-}
-Plymouth.SetRefreshFunction(refresh_callback);
-
-# Disk unlock and other prompts: a glass pill under the words, a dot per
-# character typed, and the question above it.
-entry.image = Image("entry.png");
-entry.sprite = Sprite(entry.image);
-entry.x = cx - entry.image.GetWidth() / 2;
-entry.y = bar_y + 22;
-entry.sprite.SetPosition(entry.x, entry.y, 5);
-entry.sprite.SetOpacity(0);
+# The disk password: the sign-in sheet, centred where sign-in's sheet sits.
+sheet.image = Image("sheet.png");
+sheet.x = cx - sheet.image.GetWidth() / 2;
+sheet.y = cy - 40 - sheet.image.GetHeight() / 2;
+sheet.sprite = Sprite(sheet.image);
+sheet.sprite.SetPosition(sheet.x, sheet.y, 5);
+sheet.sprite.SetOpacity(0);
+# Inside sheet.png the sheet starts 48 px in; its field is at y 146, 44 tall,
+# with text from x 38 and the go button from x 300.
+field.x = sheet.x + 48 + 38;
+field.y = sheet.y + 48 + 146 + 22;
+field.max = 20;
 bullet.image = Image("bullet.png");
-prompt.sprite = Sprite();
-prompt.sprite.SetOpacity(0);
 # Made here so the array is global (assignments in a function are local).
 dots[0] = Sprite(bullet.image);
 dots[0].SetOpacity(0);
 dots_made = 1;
 dots_shown = 0;
+
+# About 50 frames a second: the backdrop and mark fade in, the light sweeps.
+# While a password is asked for, the mark and line give way to the sheet.
+t = 0;
+asking = 0;
+ask = 0;
+fun refresh_callback() {
+    t++;
+    a = t / 25;
+    if (a > 1) a = 1;
+    bg.sprite.SetOpacity(a);
+    if (asking) ask = ask + 0.1; else ask = ask - 0.1;
+    if (ask > 1) ask = 1;
+    if (ask < 0) ask = 0;
+    f = (t - 10) / 30;
+    if (f < 0) f = 0;
+    if (f > 1) f = 1;
+    f = f * (1 - ask);
+    mark.sprite.SetOpacity(f);
+    track.sprite.SetOpacity(f);
+    p = (t % 90) / 90;
+    e = p * p * (3 - 2 * p);
+    sweep.sprite.SetX(track.x + Math.Int(sweep.travel * e));
+    sweep.sprite.SetOpacity(f * Math.Sin(Math.Pi * p));
+    sheet.sprite.SetOpacity(ask);
+    for (i = 0; i < dots_shown; i++) dots[i].SetOpacity(ask);
+}
+Plymouth.SetRefreshFunction(refresh_callback);
 
 fun hide_dots() {
     for (i = 0; i < dots_shown; i++) dots[i].SetOpacity(0);
@@ -108,29 +97,21 @@ fun hide_dots() {
 
 fun display_normal_callback() {
     asking = 0;
-    entry.sprite.SetOpacity(0);
-    prompt.sprite.SetOpacity(0);
     hide_dots();
 }
 
 fun display_password_callback(text, bullets) {
     asking = 1;
-    entry.sprite.SetOpacity(1);
-    prompt.sprite.SetImage(Image.Text(text, @FG@));
-    prompt.sprite.SetPosition(cx - prompt.sprite.GetImage().GetWidth() / 2, entry.y - 28, 5);
-    prompt.sprite.SetOpacity(1);
     hide_dots();
     n = bullets;
-    if (n > 24) n = 24;
-    gap = 14;
-    left = cx - (n * gap) / 2;
+    if (n > field.max) n = field.max;
     for (i = 0; i < n; i++) {
         if (i >= dots_made) {
             dots[i] = Sprite(bullet.image);
             dots_made = i + 1;
         }
-        dots[i].SetPosition(left + i * gap + 2, entry.y + entry.image.GetHeight() / 2 - 5, 6);
-        dots[i].SetOpacity(1);
+        dots[i].SetPosition(field.x + i * 13, field.y - bullet.image.GetHeight() / 2, 6);
+        dots[i].SetOpacity(ask);
     }
     dots_shown = n;
 }

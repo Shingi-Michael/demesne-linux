@@ -17,6 +17,20 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Text Editor**: lines an agent wrote are marked in blue in the gutter, and
+  a strip above the text says which agent and when, with Pause while it works
+  and Review or Undo (this file only) afterwards. Select text and "Ask about
+  this" hands it to the composer.
+- **Store**: no side panel. Its pages are chips across the top, and apps are
+  rows in one box with hairlines, the Install or Open button on the right.
+- **System Monitor**: a new app in the "Quiet tools" look. Four meters
+  (processor, memory, disk, network), then Agents above Apps: each running
+  agent with the processes it started, its share of the machine, its folder,
+  and Pause and Stop. Apps are one row each, however many processes they run.
+- **Volume and brightness pop-ups**: pressing the volume, mute or brightness
+  keys no longer shows a card at the bottom. The top bar's right island grows
+  a little to the left with a thin level and the number, then settles back
+  after 1.5 seconds.
 - **First run, learn by doing**: first boot says hello in the composer's glass
   panel (your name, a password, then the language, keyboard, time zone and
   network it found, each one click to change) and makes the account, with
@@ -29,6 +43,14 @@ The OS now wears the Demesne app's Milky Way look.
   hard it thinks, with the context ring beside it. The turn runs in place and
   asks there before it changes anything (Allow ↵, Always, Deny Esc). Cards on
   the right edge show Environment, Context, Changes (with Undo) and Agents.
+- **Power menu**: the power key, and Log out, Restart or Shut down from the
+  panel, open a row of five round glass buttons (Lock, Sleep, Log out,
+  Restart, Shut down) over the blurred desktop. If agents are still working,
+  a slim pill names them and offers "Pause and restart" (their turns stop now
+  and carry on, asking before changes, after you sign back in) or "Restart
+  when done" (a small pill under the top bar waits for them, with Cancel). The
+  agents shelf in the dock's spot shows who is busy. Nothing running means no
+  countdown: the choice happens straight away.
 - **Quick search**: press Super Space anywhere and a glass pill comes up with
   the results in a card under it. It finds apps, files and folders in your
   home, Settings pages (Dark style and Do not disturb switch in the row), what
@@ -46,9 +68,11 @@ The OS now wears the Demesne app's Milky Way look.
   changed, with Review and Undo all (from the snapshot taken before it began).
 - **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
   the greeting and the password box on the black of space.
-- **Dock**: the d mark opens the composer, and your agents follow the apps as
-  planets with a state dot (amber working, red asks you, green ready, grey
-  asleep). Click one to open that chat in the composer.
+- **Dock**: a slim glass capsule (52 px) that matches the top bar's islands.
+  The d mark opens the composer, and after a hairline your agents follow the
+  apps as planets: a breathing blue ring while one works, an amber ring when
+  it waits for you, dimmed when asleep. Click one to open that chat in the
+  composer.
 - **The engine**: the Demesne app's own daemon (from demesne-cli) runs as a
   user service, so the composer shares the app's chats, models, tools and
   permissions. On first run it points at the local model; add Claude from the

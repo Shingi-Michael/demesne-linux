@@ -1,0 +1,59 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: click the shell's quiet line without Ctrl
+
+The shell prints Ask why, Show diff and Undo as OSC 8 links with the
+demesne-term: scheme. Those open on a plain click (and show a pointer);
+every other link still needs Ctrl, as upstream.
+---
+diff --git a/src/terminal_box.rs b/src/terminal_box.rs
+index d3b743a..bf80b01 100644
+--- a/src/terminal_box.rs
++++ b/src/terminal_box.rs
+@@ -384,15 +384,18 @@ where
+                 && y >= 0.0
+                 && y < buffer_size.1.unwrap_or(0.0)
+             {
++                let col = x / terminal.size().cell_width;
++                let row = y / terminal.size().cell_height;
++                let location = terminal
++                    .viewport_to_point(TermPoint::new(row as usize, TermColumn(col as usize)));
+                 if state.modifiers.contains(Modifiers::CTRL) {
+-                    let col = x / terminal.size().cell_width;
+-                    let row = y / terminal.size().cell_height;
+-
+-                    let location = terminal
+-                        .viewport_to_point(TermPoint::new(row as usize, TermColumn(col as usize)));
+                     if get_hyperlink(&terminal, location).is_some() {
+                         return mouse::Interaction::Pointer;
+                     }
++                } else if is_demesne_action(&terminal, location) {
++                    // Demesne: the shell's quiet line (Ask why, Show diff, Undo) is
++                    // clickable without Ctrl.
++                    return mouse::Interaction::Pointer;
+                 }
+ 
+                 return mouse::Interaction::Text;
+@@ -1410,7 +1413,7 @@ where
+ 
+                     let location = terminal
+                         .viewport_to_point(TermPoint::new(row as usize, TermColumn(col as usize)));
+-                    if state.modifiers.control()
++                    if (state.modifiers.control() || is_demesne_action(&terminal, location))
+                         && let Some(on_open_hyperlink) = &self.on_open_hyperlink
+                         && let Some(hyperlink) = get_hyperlink(&terminal, location)
+                     {
+@@ -1633,6 +1636,14 @@ fn get_hyperlink(
+     }
+ }
+ 
++/// Demesne: an OSC 8 link the shell printed for one of its actions
++/// (demesne-term:why, :diff, :undo). Only real OSC 8 links count, never text
++/// that merely looks like one.
++fn is_demesne_action(terminal: &std::sync::MutexGuard<'_, Terminal>, location: TermPoint) -> bool {
++    osc8_hyperlink_at(terminal, location)
++        .is_some_and(|link| link.uri().starts_with("demesne-term:"))
++}
++
+ fn get_hyperlink_id(
+     terminal: &std::sync::MutexGuard<'_, Terminal>,
+     location: TermPoint,
