@@ -25,6 +25,10 @@ The OS now wears the Demesne app's Milky Way look.
   (processor, memory, disk, network), then Agents above Apps: each running
   agent with the processes it started, its share of the machine, its folder,
   and Pause and Stop. Apps are one row each, however many processes they run.
+- **Volume and brightness pop-ups**: pressing the volume, mute or brightness
+  keys no longer shows a card at the bottom. The top bar's right island grows
+  a little to the left with a thin level and the number, then settles back
+  after 1.5 seconds.
 - **First run, learn by doing**: first boot says hello in the composer's glass
   panel (your name, a password, then the language, keyboard, time zone and
   network it found, each one click to change) and makes the account, with
