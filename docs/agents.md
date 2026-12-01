@@ -7,7 +7,7 @@ pieces make that work: the Keep, the Charter, the Ledger, Undo and the Steward.
 
 ```sh
 demesne agent list                 # agents with a charter
-demesne agent default claude       # Super+A will start it
+demesne agent default claude       # Super+Shift+D will start it
 demesne agent run claude ~/Work    # or: cd ~/Work && demesne agent
 demesne ledger                     # what happened
 demesne undo <session>             # put its changes back
