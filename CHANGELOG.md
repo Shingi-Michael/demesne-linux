@@ -59,6 +59,7 @@ The OS now wears the Demesne app's Milky Way look.
   every app A to Z in one box. Typing turns it into rows; a sentence (or
   nothing that matches) makes "Ask Demesne" the first row, naming the folder
   and model, and Enter hands it to the composer. No folders to manage.
+  It opens with Super+A; starting your default agent moved to Super+Shift+D.
 - **Files**: knows who touched what. No side panel: your places are chips
   under the header. A "Changed by" column says "You" or names the agent, whose
   rows get a thin blue edge and their own Undo. While an agent works in the

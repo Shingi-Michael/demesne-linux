@@ -27,7 +27,7 @@ More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design
 
 ## Using it
 
-- **Super+A** starts your default agent in `~/Work`. **Agents** (in the dock) shows what's
+- **Super+A** opens the app library. **Super+Shift+D** starts your default agent in `~/Work`. **Agents** (in the dock) shows what's
   running, with a stop button and a *Stop all* kill switch. **Ledger** shows what agents did,
   with an Undo for each session.
 - First login runs **Welcome** ("Claim your demesne"): pick an agent (or none), privacy

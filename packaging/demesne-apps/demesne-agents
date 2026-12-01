@@ -54,7 +54,7 @@ class Agents(Adw.ApplicationWindow):
         except ValueError:
             sessions = []
         if not sessions:
-            r = Adw.ActionRow(title="No agents running", subtitle="Press Super+A to start your default agent.")
+            r = Adw.ActionRow(title="No agents running", subtitle="Press Super+Shift+D to start your default agent.")
             self.running.add(r)
             self.running_rows.append(r)
         for s in sessions:
@@ -113,7 +113,7 @@ class Agents(Adw.ApplicationWindow):
                     k, v = line.split("=", 1)
                     r = Adw.ActionRow(title=k.strip(), subtitle=GLib.markup_escape_text(v.strip()))
                     row.add_row(r)
-            make_default = Adw.ActionRow(title="Make this my default agent (Super+A)")
+            make_default = Adw.ActionRow(title="Make this my default agent (Super+Shift+D)")
             b = Gtk.Button(label="Make default", valign=Gtk.Align.CENTER)
             b.connect("clicked", lambda *_, n=name: (ui.run("demesne", "agent", "default", n),
                                                      self.toasts.add_toast(Adw.Toast(title=f"{n} is now your default."))))

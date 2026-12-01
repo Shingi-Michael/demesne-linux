@@ -1,0 +1,4 @@
+#!/bin/sh
+# While you were away: the sheet of what your errands did. With no arguments
+# it shows the last 12 hours now; --background runs the watcher (at login).
+exec /usr/bin/python3 /usr/share/demesne/automation/away.py "$@"
