@@ -2,14 +2,11 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        3
+Release:        4
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
-BuildRequires:  gcc
-BuildRequires:  pkgconfig(wayland-client)
-BuildRequires:  wayland-protocols-devel
-BuildRequires:  wayland-devel
+BuildArch:      noarch
 
 Requires:       python3
 Requires:       python3-gobject
@@ -32,12 +29,10 @@ agents. Esc puts it away; the turn keeps running.
 %prep
 
 %build
-sh %{_sourcedir}/blur/build.sh
 
 %install
 S=%{_sourcedir}
 install -Dm0644 $S/composer.py %{buildroot}%{_datadir}/demesne/shell/composer.py
-install -Dm0755 $S/blur/libdemesne-blur.so %{buildroot}%{_libdir}/demesne/libdemesne-blur.so
 install -Dm0644 $S/demesne_engine.py %{buildroot}%{_datadir}/demesne/shell/demesne_engine.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
@@ -46,8 +41,6 @@ install -Dm0644 $S/branding/mark.svg %{buildroot}%{_datadir}/icons/hicolor/scala
 install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %files
-%dir %{_libdir}/demesne
-%{_libdir}/demesne/libdemesne-blur.so
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/shell
 %{_bindir}/demesne-composer
@@ -57,6 +50,11 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-4
+- Fix the composer dying with a Wayland protocol error on COSMIC: GTK 4.22+
+  already owns each surface's background-effect object, so drop
+  libdemesne-blur and ask for the blur with CSS backdrop-filter instead
+
 * Mon Nov 30 2026 Demesne Developers - 0.1-3
 - Real glass: COSMIC blurs behind the composer, the model picker and the
   cards (ext-background-effect-v1, via libdemesne-blur)
