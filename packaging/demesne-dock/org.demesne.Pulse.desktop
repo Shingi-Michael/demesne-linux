@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Demesne Pulse
+Comment=The top bar's middle island: the time, or what your agent is doing
+Type=Application
+Exec=demesne-pulse
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Demesne;Clock;Agents;
+Icon=org.demesne.Composer
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-OverflowPriority=0

@@ -22,21 +22,24 @@ put() {
 }
 put_own() { mkdir -p "$(dirname "$1")"; rm -f "$1"; printf '%s' "$2" > "$1"; }
 
-# ---- Top bar (the board's "desktop at rest"): one slim strip of translucent
-# ink that COSMIC blurs. Left: the app library (a constellation) and the
-# workspaces; middle: the day and time; right: only the status that matters.
+# ---- Top bar: three glass islands floating 8 px under the screen edge
+# (cosmic-panel carries Demesne's islands patch; overrides/cosmic-panel).
+# Left: the d. mark (opens the composer) and the workspaces. Middle: the
+# Demesne pulse, the time at rest and the agent while it works. Right: only
+# the status that matters.
 P="$D/com.system76.CosmicPanel.Panel/v1"
-put "$P/anchor_gap" 'false'
+put "$P/anchor_gap" 'true'
+put "$P/margin" '8'
 put "$P/expand_to_edges" 'true'
 put "$P/background" 'ThemeDefault'
-put "$P/opacity" '0.72'
+put "$P/opacity" '0.6'
 put "$P/size" 'XS'
 put "$P/padding_override" 'Some(4)'
-put "$P/spacing" '2'
-put "$P/border_radius_override" 'Some(0)'
-put "$P/border_width" '0.0'
-put "$P/plugins_wings" 'Some((["com.system76.CosmicPanelAppButton", "com.system76.CosmicAppletWorkspaces"], ["com.system76.CosmicAppletStatusArea", "com.system76.CosmicAppletAudio", "com.system76.CosmicAppletBluetooth", "com.system76.CosmicAppletNetwork", "com.system76.CosmicAppletBattery", "com.system76.CosmicAppletNotifications", "com.system76.CosmicAppletPower"]))'
-put "$P/plugins_center" 'Some(["com.system76.CosmicAppletTime"])'
+put "$P/spacing" '4'
+put "$P/border_radius_override" 'Some(18)'
+put "$P/border_width" '1.0'
+put "$P/plugins_wings" 'Some((["org.demesne.ComposerButton", "com.system76.CosmicAppletWorkspaces"], ["com.system76.CosmicAppletStatusArea", "com.system76.CosmicAppletAudio", "com.system76.CosmicAppletNetwork", "com.system76.CosmicAppletBattery", "com.system76.CosmicAppletNotifications", "com.system76.CosmicAppletPower"]))'
+put "$P/plugins_center" 'Some(["org.demesne.Pulse"])'
 
 # Panel buttons as icons (the Demesne line icons), not words, in both bars.
 put_own "$D/com.system76.CosmicPanelButton/v1/configs" '{
@@ -44,7 +47,7 @@ put_own "$D/com.system76.CosmicPanelButton/v1/configs" '{
     "Dock": (force_presentation: Some(Icon)),
 }'
 
-# The clock: "Monday · 6:59 PM", as on the board.
+# The clock (when COSMIC's own time applet is used): "Monday · 6:59 PM".
 C="$D/com.system76.CosmicAppletTime/v1"
 put_own "$C/format_strftime" '"%A · %-I:%M %p"'
 

@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        13
+Release:        14
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -157,6 +157,11 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-14
+- The top bar as three glass islands 8 px under the screen edge: the d. mark
+  and workspaces, the Demesne pulse (the time, or the running agent) in the
+  middle, and sound, network, battery, notifications and power
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-13
 - A softly blurred copy of each Milky Way wallpaper (wallpaper-blur.png) for
   the lock and sign-in screens, which draw it under their glass
