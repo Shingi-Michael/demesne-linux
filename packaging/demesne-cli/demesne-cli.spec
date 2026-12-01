@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        7
+Release:        8
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -14,6 +14,8 @@ Source4:        demesne-steward-mcp
 Source5:        AGENTS.md
 Source6:        demesne-model
 Source7:        demesne-model.service
+Source8:        demesne-term
+Source9:        demesne-term-handler.desktop
 
 Requires:       dnf5
 Requires:       util-linux
@@ -47,6 +49,8 @@ install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-steward-mcp
 install -Dm0644 %{SOURCE5} %{buildroot}%{_datadir}/demesne/AGENTS.md
 install -Dm0755 %{SOURCE6} %{buildroot}%{_libexecdir}/demesne-model
 install -Dm0644 %{SOURCE7} %{buildroot}%{_userunitdir}/demesne-model.service
+install -Dm0755 %{SOURCE8} %{buildroot}%{_libexecdir}/demesne-term
+install -Dm0644 %{SOURCE9} %{buildroot}%{_datadir}/applications/demesne-term-handler.desktop
 install -d %{buildroot}%{_sysconfdir}/demesne/charters
 install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/charters/
 
@@ -60,11 +64,17 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %{_datadir}/demesne/AGENTS.md
 %{_libexecdir}/demesne-model
 %{_userunitdir}/demesne-model.service
+%{_libexecdir}/demesne-term
+%{_datadir}/applications/demesne-term-handler.desktop
 %dir %{_sysconfdir}/demesne
 %dir %{_sysconfdir}/demesne/charters
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-8
+- demesne-term: per-command snapshots and Undo, "why" for failed commands,
+  and the demesne-term: link handler behind the terminal's quiet line
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-7
 - demesne ledger --tsv and agent ps --tsv for Files; demesne undo <session> FILE... restores single files
 
