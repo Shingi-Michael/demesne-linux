@@ -15,7 +15,7 @@ Requires:       python3dist(markdown-it-py)
 Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       demesne-engine >= 0.1-2
-Requires:       demesne-dock >= 0.1-3
+Requires:       demesne-dock >= 0.1-4
 Requires:       at-spi2-core
 # Screenshots: the clipboard; recordings: GStreamer (rawvideoparse,
 # videoconvert, vp8enc, webmmux) and gst-launch-1.0.
