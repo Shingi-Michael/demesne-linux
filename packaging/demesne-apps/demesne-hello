@@ -1,0 +1,5 @@
+#!/bin/sh
+# Demesne's first boot: make the first account, in the composer's look.
+# Started by /usr/libexec/demesne-first-boot as the cosmic-initial-setup user.
+export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
+exec /usr/bin/python3 /usr/share/demesne/welcome/hello.py "$@"
