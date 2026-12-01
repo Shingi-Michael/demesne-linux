@@ -23,6 +23,10 @@ fn main() {
             b.text_tint = rgb(0.141, 0.157, 0.227);
         }
         b.frosted = BlurStrength::Medium;
+        // Glass windows: the title bar and window backdrop are frosted, lists,
+        // cards and the terminal stay solid; maximised windows go solid.
+        b.frosted_windows = true;
+        b.frosted_maximized_apps = false;
         b.frosted_panel = true;
         b.frosted_applets = true;
         b.frosted_system_interface = true;

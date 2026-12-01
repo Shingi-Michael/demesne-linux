@@ -1,0 +1,277 @@
+From 20230713bbf7eaa40a314727eb9e83a44b341562 Mon Sep 17 00:00:00 2001
+From: Demesne <dev@demesne.invalid>
+Date: Tue, 1 Dec 2026 11:25:36 +0000
+Subject: [PATCH] Demesne: the agent's light on the window it works in
+
+---
+ src/backend/render/mod.rs   |   2 +
+ src/demesne.rs              | 139 ++++++++++++++++++++++++++++++++++++
+ src/lib.rs                  |   2 +
+ src/shell/element/window.rs |  58 +++++++++++++++
+ src/shell/mod.rs            |   2 +-
+ 5 files changed, 202 insertions(+), 1 deletion(-)
+ create mode 100644 src/demesne.rs
+
+diff --git a/src/backend/render/mod.rs b/src/backend/render/mod.rs
+index 9ad6158..5cc6ba2 100644
+--- a/src/backend/render/mod.rs
++++ b/src/backend/render/mod.rs
+@@ -143,6 +143,8 @@ pub enum Usage {
+     PotentialGroupIndicator,
+     SnappingIndicator,
+     Border,
++    /// Demesne: the agent's light on the window it works in.
++    AgentLight(u8),
+ }
+ 
+ #[derive(Clone)]
+diff --git a/src/demesne.rs b/src/demesne.rs
+new file mode 100644
+index 0000000..096aa95
+--- /dev/null
++++ b/src/demesne.rs
+@@ -0,0 +1,139 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++//! Demesne: mark the window an agent is working in, like the composer's halo.
++//!
++//! The Demesne composer writes the turn's state to
++//! `$XDG_RUNTIME_DIR/demesne/agent`: `working`, `asking` or `idle`. When a turn
++//! starts, the window that had focus is the one the agent is working in. While
++//! it works, a line of blue light runs along that window's title bar once
++//! every 3.2 s; while it waits on you, the window gets a quiet amber hairline.
++
++use std::{
++    path::PathBuf,
++    sync::Mutex,
++    time::{Duration, Instant},
++};
++
++use calloop::{
++    LoopHandle,
++    timer::{TimeoutAction, Timer},
++};
++
++use crate::{
++    shell::{CosmicSurface, element::surface::WeakCosmicSurface, focus::FocusTarget},
++    state::State,
++    utils::prelude::*,
++};
++
++/// One lap of the light, as in the composer's rim.
++pub const PERIOD: f32 = 3.2;
++/// #A9C4FF, the Milky Way bright blue.
++pub const BLUE: [f32; 3] = [0.663, 0.769, 1.0];
++/// #E7B96A, the Milky Way amber.
++pub const AMBER: [f32; 3] = [0.906, 0.725, 0.416];
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub enum Agent {
++    Idle,
++    Working,
++    Asking,
++}
++
++struct Mark {
++    state: Agent,
++    window: Option<WeakCosmicSurface>,
++    since: Instant,
++}
++
++static MARK: Mutex<Option<Mark>> = Mutex::new(None);
++
++/// The agent's state and the seconds since it changed, if `window` is the
++/// window the agent is working in.
++pub fn state_for(window: &CosmicSurface) -> Option<(Agent, f32)> {
++    let guard = MARK.lock().ok()?;
++    let mark = guard.as_ref()?;
++    if mark.state == Agent::Idle {
++        return None;
++    }
++    let marked = mark.window.as_ref()?;
++    if window != marked {
++        return None;
++    }
++    Some((mark.state, mark.since.elapsed().as_secs_f32()))
++}
++
++/// Whether the light is running, so outputs keep drawing frames.
++pub fn animating() -> bool {
++    MARK.lock()
++        .ok()
++        .and_then(|guard| {
++            guard.as_ref().map(|mark| {
++                mark.state == Agent::Working
++                    && mark.window.as_ref().is_some_and(|w| w.upgrade().is_some())
++            })
++        })
++        .unwrap_or(false)
++}
++
++fn state_file() -> Option<PathBuf> {
++    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join("demesne/agent"))
++}
++
++fn read_state() -> Agent {
++    let Some(path) = state_file() else {
++        return Agent::Idle;
++    };
++    match std::fs::read_to_string(path).as_deref().map(str::trim) {
++        Ok("working") => Agent::Working,
++        Ok("asking") => Agent::Asking,
++        _ => Agent::Idle,
++    }
++}
++
++fn focused_window(state: &State) -> Option<CosmicSurface> {
++    let shell = state.common.shell.read();
++    let seat = shell.seats.last_active();
++    let output = seat.active_output();
++    let workspace = shell.active_space(&output)?;
++    let stack = workspace.focus_stack.get(seat);
++    match stack.iter().next()? {
++        FocusTarget::Window(mapped) => Some(mapped.active_window()),
++        FocusTarget::Fullscreen(surface) => Some(surface.clone()),
++    }
++}
++
++/// Polls the composer's state file four times a second.
++pub fn watch_agent(handle: LoopHandle<'_, State>) {
++    let interval = Duration::from_millis(250);
++    if let Err(err) = handle.insert_source(Timer::from_duration(interval), move |_, _, state| {
++        let new = read_state();
++        let (old, old_window) = {
++            let guard = MARK.lock().unwrap();
++            match guard.as_ref() {
++                Some(mark) => (mark.state, mark.window.clone()),
++                None => (Agent::Idle, None),
++            }
++        };
++        if new != old {
++            // A new turn marks the window that has focus; asking keeps the
++            // window the turn started in.
++            let window = match (old, new) {
++                (_, Agent::Idle) => None,
++                (Agent::Idle, _) => focused_window(state).map(|w| w.downgrade()),
++                _ => old_window,
++            };
++            *MARK.lock().unwrap() = Some(Mark {
++                state: new,
++                window,
++                since: Instant::now(),
++            });
++            let outputs: Vec<_> = state.common.shell.read().outputs().cloned().collect();
++            for output in outputs {
++                state.backend.schedule_render(&output);
++            }
++        }
++        TimeoutAction::ToDuration(interval)
++    }) {
++        tracing::warn!(?err, "Demesne: could not watch the agent's state");
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index f88cf75..b200aef 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -41,6 +41,7 @@ pub mod config;
+ pub mod dbus;
+ #[cfg(feature = "debug")]
+ pub mod debug;
++pub mod demesne;
+ pub mod hooks;
+ pub mod input;
+ pub mod libei;
+@@ -194,6 +195,7 @@ pub fn run(hooks: crate::hooks::Hooks) -> Result<(), Box<dyn Error>> {
+     if let Err(err) = theme::watch_theme(event_loop.handle()) {
+         warn!(?err, "Failed to watch theme");
+     }
++    demesne::watch_agent(event_loop.handle());
+ 
+     // run the event loop
+     event_loop.run(None, &mut state, |state| {
+diff --git a/src/shell/element/window.rs b/src/shell/element/window.rs
+index 7550210..94004b7 100644
+--- a/src/shell/element/window.rs
++++ b/src/shell/element/window.rs
+@@ -535,6 +535,64 @@ impl CosmicWindow {
+             push_above(elem);
+         }
+ 
++        // Demesne: the agent's light along the top of the window it works in.
++        if let Some((agent, t)) = self.0.with_program(|p| crate::demesne::state_for(&p.window)) {
++            let window_key =
++                CosmicMappedKey(CosmicMappedKeyInner::Window(Arc::downgrade(&self.0.0)));
++            let g = geo.to_i32_round().as_local();
++            // Keep clear of the rounded top corners.
++            let r = if is_maximized { 0 } else { radii[0].max(radii[1]) as i32 };
++            let (left, right) = (r, g.size.w - r);
++            let mut bar = |i: u8, x0: i32, x1: i32, a: f32, color: [f32; 3]| {
++                let (x0, x1) = (x0.max(left), x1.min(right));
++                if x1 > x0 {
++                    push_above(CosmicWindowRenderElement::Border(IndicatorShader::element(
++                        renderer,
++                        Key::Window(Usage::AgentLight(i), window_key.clone()),
++                        Rectangle::new((g.loc.x + x0, g.loc.y).into(), (x1 - x0, 2).into()),
++                        0,
++                        [1; 4],
++                        a * alpha,
++                        scale.x,
++                        color,
++                    )));
++                }
++            };
++            match agent {
++                crate::demesne::Agent::Working => {
++                    // A light 30% as wide as the window laps it every 3.2 s,
++                    // brightest in the middle.
++                    let w = right - left;
++                    let seg = (w as f32 * 0.3) as i32;
++                    let p = (t % crate::demesne::PERIOD) / crate::demesne::PERIOD;
++                    let x = left + (p * (w + seg) as f32) as i32 - seg;
++                    for (i, (inset, a)) in [(0, 0.3), (seg / 6, 0.6), (seg / 3, 1.0)]
++                        .into_iter()
++                        .enumerate()
++                    {
++                        bar(i as u8, x + inset, x + seg - inset, a, crate::demesne::BLUE);
++                    }
++                }
++                crate::demesne::Agent::Asking => {
++                    // Only a quiet amber hairline: the ask itself is the
++                    // composer's slim pill on the window's bottom edge.
++                    if !is_maximized {
++                        push_above(CosmicWindowRenderElement::Border(IndicatorShader::element(
++                            renderer,
++                            Key::Window(Usage::AgentLight(3), window_key.clone()),
++                            g,
++                            1,
++                            radii,
++                            0.6 * alpha,
++                            scale.x,
++                            crate::demesne::AMBER,
++                        )));
++                    }
++                }
++                crate::demesne::Agent::Idle => {}
++            }
++        }
++
+         self.0.with_program(|p| {
+             let mut radii = radii;
+             if has_ssd {
+diff --git a/src/shell/mod.rs b/src/shell/mod.rs
+index be53df4..f5f00e2 100644
+--- a/src/shell/mod.rs
++++ b/src/shell/mod.rs
+@@ -2422,7 +2422,7 @@ impl Shell {
+     }
+ 
+     pub fn animations_going(&self) -> bool {
+-        self.workspaces.sets.values().any(|set| {
++        crate::demesne::animating() || self.workspaces.sets.values().any(|set| {
+             set.previously_active
+                 .as_ref()
+                 .is_some_and(|(_, delta)| delta.is_animating())
+-- 
+2.43.0
+

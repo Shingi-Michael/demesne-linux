@@ -35,6 +35,8 @@ for t in Dark Light; do
     for k in frosted frosted_panel frosted_applets frosted_system_interface icon_theme; do
         KEYS="$KEYS com.system76.CosmicTheme.$t.Builder/v2/$k"
     done
+    # Glass windows: COSMIC reads the flag from the computed theme too.
+    KEYS="$KEYS com.system76.CosmicTheme.$t.Builder/v2/frosted_windows com.system76.CosmicTheme.$t/v2/frosted_windows"
 done
 
 if [ "${1:-}" = "--undo" ]; then
@@ -49,5 +51,12 @@ rm -rf "$ICONS/Demesne"
 cp -a "$REPO/packaging/demesne-themes/icons/Demesne" "$ICONS/"
 DEMESNE_COSMIC_DIR="$CFG" sh "$REPO/packaging/demesne-themes/demesne-apply-cosmic-dock"
 DEMESNE_COSMIC_DIR="$CFG" sh "$REPO/packaging/demesne-themes/demesne-apply-cosmic-desktop"
-echo "Applied the dock, glass and icons from $REPO."
+for t in Dark Light; do
+    for d in "" .Builder; do
+        mkdir -p "$CFG/com.system76.CosmicTheme.$t$d/v2"
+        cp "$REPO/packaging/demesne-themes/cosmic/com.system76.CosmicTheme.$t$d/v2/frosted_windows" \
+            "$CFG/com.system76.CosmicTheme.$t$d/v2/frosted_windows"
+    done
+done
+echo "Applied the dock, glass windows and icons from $REPO."
 echo "If the dock doesn't change within a few seconds: log out and back in. Undo: $0 --undo"

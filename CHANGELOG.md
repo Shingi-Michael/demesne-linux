@@ -85,6 +85,11 @@ The OS now wears the Demesne app's Milky Way look.
   and the middle island turns amber, but the command stays hidden and nothing
   can be allowed until you unlock. Sign-in keeps session, keyboard,
   accessibility and power on the shelf.
+- **Windows**: glass title bars, the same frosted glass as the islands and
+  the dock, over each window's backdrop; lists, cards and the terminal stay
+  solid so text is crisp, and maximised windows go solid. The window an agent
+  is working in carries the composer's light: blue along its title bar while
+  it works, a quiet amber hairline while it waits on you.
 - **Dock**: a slim glass capsule (52 px) that matches the top bar's islands.
   The d mark opens the composer, and after a hairline your agents follow the
   apps as planets: a breathing blue ring while one works, an amber ring when
