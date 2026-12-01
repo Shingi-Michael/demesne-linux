@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        7
+Release:        12
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -60,13 +60,13 @@ ln -s ../../demesne/themes/milky-way-dawn/wallpaper.jxl $bg/images/default.jxl
 ln -s ../../demesne/themes/milky-way-night/wallpaper.jxl $bg/images/default-dark.jxl
 
 # One Plymouth theme per Demesne theme (colours can't be read at boot). The
-# images are branding/generate.py's: stars, the planet's lit edge, the mark
-# and its words, the progress line and the disk-unlock box.
+# images are branding/generate.py's: the theme's blurred backdrop (as the lock
+# and sign-in screens draw it), the mark, its line of light and the disk sheet.
 mk_ply() {
-    name=$1 bg=$2 fg=$3 sfx=$4 bar=$5 stars=$6
+    name=$1 bg=$2 sfx=$3
     d=%{buildroot}%{_datadir}/plymouth/themes/$name
     install -d $d
-    sed -e "s/@BG@/$bg/" -e "s/@FG@/$fg/" %{SOURCE0} > $d/$name.script
+    sed -e "s/@BG@/$bg/" %{SOURCE0} > $d/$name.script
     cat > $d/$name.plymouth <<PLY
 [Plymouth Theme]
 Name=$name
@@ -77,24 +77,20 @@ ModuleName=script
 ImageDir=/usr/share/plymouth/themes/$name
 ScriptFile=/usr/share/plymouth/themes/$name/$name.script
 PLY
-    for f in mark track words horizon entry bullet; do
-        install -m0644 $B/plymouth/$f$sfx.png $d/$f.png
-    done
-    install -m0644 $B/plymouth/$bar $d/bar.png
-    for f in stars-a stars-b; do
-        if [ "$stars" = yes ]; then install -m0644 $B/plymouth/$f.png $d/$f.png
-        else install -m0644 $B/plymouth/none.png $d/$f.png; fi
+    install -m0644 $B/plymouth/backdrop$sfx.png $d/backdrop.png
+    for f in mark track sweep sheet bullet; do
+        install -m0644 $B/plymouth/$f.png $d/$f.png
     done
 }
-mk_ply demesne-milky-way-night "0.031, 0.035, 0.051" "0.86, 0.87, 0.89" ""      bar.png      yes
-mk_ply demesne-milky-way-dawn  "0.969, 0.969, 0.988" "0.14, 0.16, 0.23" "-dawn" bar-vert.png no
+mk_ply demesne-milky-way-night "0.031, 0.035, 0.051" ""
+mk_ply demesne-milky-way-dawn  "0.031, 0.035, 0.051" "-dawn"
 
 install -Dm0755 %{SOURCE1} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-theme
 install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
 install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-desktop
 install -Dm0644 %{SOURCE5} %{buildroot}%{_sysconfdir}/profile.d/demesne-prompt.sh
-# Line icons for the dock's apps; everything else falls back to COSMIC's icons.
+# Demesne app, folder and file icons; interface icons fall back to COSMIC's.
 install -d %{buildroot}%{_datadir}/icons
 cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
 # COSMIC theme (computed + builder) that demesne-apply-cosmic-theme installs.
@@ -160,6 +156,26 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-12
+- Terminal: "demesne-linux main ›" prompt and one quiet line under a command
+  when it helps (Failed · Ask why, Changed N files · Show diff · Undo,
+  Done in 4m); "? text" asks Demesne; why / undo / changes commands
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-11
+- Dock: the slim capsule (52 px instead of 58, size S, fully round at 26 px,
+  islands' glass) to sit with the top bar's islands
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-10
+- Boot splash, "Same room": the sign-in screen with nothing on it yet (the
+  same blurred, darkened wallpaper, the mark and a short sweeping line of
+  light), so sign-in arrives without the background changing; the disk
+  password asks in the sign-in screen's glass sheet
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
+- Plain, familiar app icons: a rounded square in each app's colour with a
+  simple white drawing, for 23 apps and their common aliases (the composer
+  keeps the d mark tile); blue folders and white file pages to match
+
 * Mon Nov 30 2026 Demesne Developers - 0.3-7
 - The rest of the desktop in the Milky Way look: a new boot splash (the
   planet's lit edge rising under twinkling stars, a glass unlock box), a slim

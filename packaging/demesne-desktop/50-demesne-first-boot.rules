@@ -1,0 +1,12 @@
+// Demesne's first boot (demesne-hello) runs as the cosmic-initial-setup user.
+// When the account is made it restarts the greeter, so greetd switches from
+// the first-boot config to the normal sign-in screen. Allow exactly that.
+polkit.addRule(function(action, subject) {
+    if (subject.user === "cosmic-initial-setup" && subject.local &&
+        action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "cosmic-greeter.service" &&
+        action.lookup("verb") === "restart") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+Comment=How busy this computer is, and which agents and apps are making it busy
+Exec=demesne-monitor
+Icon=org.demesne.Monitor
+Categories=System;Monitor;
+Keywords=cpu;memory;processes;task;manager;top;agents;usage;
+StartupNotify=true
+Actions=agents;
+
+[Desktop Action agents]
+Name=What agents are using
+Exec=demesne-monitor --agents
