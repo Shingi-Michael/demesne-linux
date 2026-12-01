@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        3
+Release:        4
 Summary:        Demesne's agents as planets in the COSMIC dock, and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -48,6 +48,10 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-4
+- demesne-look stream: raw frames of the screen (or an area of it) at a
+  steady rate on stdout, for screen recordings with demesne-capture.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-3
 - Planets for the slim dock: smaller, a hairline before them, a breathing
   blue ring while working and an amber ring (not red) when waiting

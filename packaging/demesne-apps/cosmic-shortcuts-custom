@@ -5,5 +5,8 @@
     (modifiers: [Super, Shift], key: "a", description: Some("Demesne: Agents")): Spawn("demesne-agents"),
     (modifiers: [Super, Shift], key: "l", description: Some("Demesne: Ledger")): Spawn("demesne-ledger-app"),
     (modifiers: [Super], key: "period", description: Some("Demesne: point at anything")): Spawn("demesne-point"),
-    (modifiers: [Super, Shift], key: "s", description: Some("Screenshot (Mac keyboards have no Print key)")): Spawn("cosmic-screenshot"),
+    (modifiers: [], key: "Print", description: Some("Demesne: screenshot")): Spawn("demesne-capture"),
+    (modifiers: [Shift], key: "Print", description: Some("Demesne: screenshot of an area")): Spawn("demesne-capture --area"),
+    (modifiers: [Super, Shift], key: "s", description: Some("Demesne: screenshot (Mac keyboards have no Print key)")): Spawn("demesne-capture"),
+    (modifiers: [Super, Shift], key: "r", description: Some("Demesne: record the screen (again to stop)")): Spawn("demesne-capture --record"),
 }

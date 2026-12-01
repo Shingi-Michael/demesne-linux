@@ -4,10 +4,17 @@
 //!                             workspaces you can see, with where they are
 //!   demesne-look shot FILE    a PNG of every output (one FILE per output:
 //!                             FILE for the first, FILE.<name>.png for others)
+//!   demesne-look stream [--fps N] [X Y W H]
+//!                             raw RGBA frames of the first output (or that
+//!                             area of it, in logical pixels) on stdout, N a
+//!                             second (default 30), for `demesne-capture` to
+//!                             pipe into an encoder. The first line on stderr
+//!                             is "size W H". Close stdin to stop.
 //!
 //! COSMIC tells clients where windows are (cosmic-toplevel-info v2) and lets
-//! them copy the screen (ext-image-copy-capture). `demesne-point`, the Python
-//! overlay, asks this helper instead of speaking Wayland itself.
+//! them copy the screen (ext-image-copy-capture). `demesne-point` and
+//! `demesne-capture`, the Python overlays, ask this helper instead of
+//! speaking Wayland themselves.
 
 use cosmic::cctk::{
     self,
@@ -37,7 +44,15 @@ use cosmic::cctk::{
 };
 use cctk::cosmic_protocols::toplevel_info::v1::client::zcosmic_toplevel_handle_v1;
 use serde_json::json;
-use std::{fs, io, sync::Mutex};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
 
 struct App {
     registry_state: RegistryState,
@@ -48,6 +63,19 @@ struct App {
     screencopy: Option<ScreencopyState>,
     shots_done: usize,
     shots_ok: usize,
+    stream: Option<Stream>,
+}
+
+/// A running `stream`: one buffer captured again and again; the newest
+/// frame (cropped) waits in `latest` for the writer thread.
+struct Stream {
+    /// Logical area of the output, or None for all of it.
+    area: Option<(i32, i32, i32, i32)>,
+    logical: (i32, i32),
+    buffer: Option<(RawPool, wl_buffer::WlBuffer, (u32, u32))>,
+    session: Option<CaptureSession>,
+    crop: (usize, usize, usize, usize),
+    latest: Arc<Mutex<Option<Vec<u8>>>>,
 }
 
 impl ProvidesRegistryState for App {
@@ -102,7 +130,8 @@ impl ScreencopySessionDataExt for SessionData {
 struct FrameData {
     frame_data: ScreencopyFrameData,
     path: String,
-    pool: Mutex<RawPool>,
+    /// None while streaming: the buffer lives in `App::stream`.
+    pool: Option<Mutex<RawPool>>,
     size: (u32, u32),
 }
 
@@ -118,6 +147,10 @@ impl ScreencopyHandler for App {
     }
 
     fn init_done(&mut self, _: &Connection, qh: &QueueHandle<Self>, session: &CaptureSession, formats: &Formats) {
+        if self.stream.is_some() {
+            self.stream_init(qh, session, formats);
+            return;
+        }
         let (width, height) = formats.buffer_size;
         let shm = self.shm.as_ref().expect("wl_shm");
         let mut pool = RawPool::new(width as usize * height as usize * 4, shm).expect("shm pool");
@@ -127,16 +160,20 @@ impl ScreencopyHandler for App {
         session.capture(&buffer, &[], qh, FrameData {
             frame_data: ScreencopyFrameData::default(),
             path,
-            pool: Mutex::new(pool),
+            pool: Some(Mutex::new(pool)),
             size: formats.buffer_size,
         });
     }
 
     fn stopped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &CaptureSession) {}
 
-    fn ready(&mut self, _: &Connection, _: &QueueHandle<Self>, frame: &CaptureFrame, _: cctk::screencopy::Frame) {
+    fn ready(&mut self, _: &Connection, qh: &QueueHandle<Self>, frame: &CaptureFrame, _: cctk::screencopy::Frame) {
         let data = frame.data::<FrameData>().expect("frame data");
-        let mut pool = data.pool.lock().unwrap();
+        let Some(pool) = data.pool.as_ref() else {
+            self.stream_ready(qh);
+            return;
+        };
+        let mut pool = pool.lock().unwrap();
         let written = (|| -> Result<(), Box<dyn std::error::Error>> {
             let file = io::BufWriter::new(fs::File::create(&data.path)?);
             let mut encoder = png::Encoder::new(file, data.size.0, data.size.1);
@@ -154,9 +191,112 @@ impl ScreencopyHandler for App {
         self.shots_done += 1;
     }
 
-    fn failed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &CaptureFrame, reason: WEnum<FailureReason>) {
+    fn failed(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &CaptureFrame, reason: WEnum<FailureReason>) {
+        if self.stream.is_some() {
+            // A missed frame (say, mid-resize): ask again, the writer keeps
+            // repeating the last good one meanwhile.
+            if matches!(reason, WEnum::Value(FailureReason::Stopped)) {
+                eprintln!("demesne-look: the compositor stopped the stream");
+                std::process::exit(1);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            self.stream_capture(qh);
+            return;
+        }
         eprintln!("demesne-look: capture failed: {reason:?}");
         self.shots_done += 1;
+    }
+}
+
+impl App {
+    fn stream_init(&mut self, qh: &QueueHandle<Self>, session: &CaptureSession, formats: &Formats) {
+        let (bw, bh) = formats.buffer_size;
+        let shm = self.shm.as_ref().expect("wl_shm");
+        let st = self.stream.as_mut().unwrap();
+        let first = st.buffer.is_none();
+        let mut pool = RawPool::new(bw as usize * bh as usize * 4, shm).expect("shm pool");
+        let buffer = pool.create_buffer(0, bw as i32, bh as i32, bw as i32 * 4, wl_shm::Format::Abgr8888, (), qh);
+        st.buffer = Some((pool, buffer, (bw, bh)));
+        st.session = Some(session.clone());
+        if first {
+            // Logical area -> buffer pixels, even sizes for the encoder.
+            let sx = bw as f64 / st.logical.0.max(1) as f64;
+            let sy = bh as f64 / st.logical.1.max(1) as f64;
+            let (x, y, w, h) = st.area.unwrap_or((0, 0, st.logical.0, st.logical.1));
+            let x0 = ((x as f64 * sx).round().max(0.0) as usize).min(bw as usize - 2);
+            let y0 = ((y as f64 * sy).round().max(0.0) as usize).min(bh as usize - 2);
+            let mut w = ((w as f64 * sx).round() as usize).min(bw as usize - x0).max(2);
+            let mut h = ((h as f64 * sy).round() as usize).min(bh as usize - y0).max(2);
+            w -= w % 2;
+            h -= h % 2;
+            st.crop = (x0, y0, w, h);
+            eprintln!("size {w} {h}");
+        }
+        self.stream_capture(qh);
+    }
+
+    fn stream_capture(&mut self, qh: &QueueHandle<Self>) {
+        let st = self.stream.as_ref().unwrap();
+        if let (Some(session), Some((_, buffer, size))) = (st.session.as_ref(), st.buffer.as_ref()) {
+            session.capture(buffer, &[], qh, FrameData {
+                frame_data: ScreencopyFrameData::default(),
+                path: String::new(),
+                pool: None,
+                size: *size,
+            });
+        }
+    }
+
+    fn stream_ready(&mut self, qh: &QueueHandle<Self>) {
+        {
+            let st = self.stream.as_mut().unwrap();
+            let (x0, y0, w, h) = st.crop;
+            if let Some((pool, _, (bw, _))) = st.buffer.as_mut() {
+                let stride = *bw as usize * 4;
+                let src = pool.mmap();
+                let mut out = Vec::with_capacity(w * h * 4);
+                for row in y0..y0 + h {
+                    let start = row * stride + x0 * 4;
+                    out.extend_from_slice(&src[start..start + w * 4]);
+                }
+                *st.latest.lock().unwrap() = Some(out);
+            }
+        }
+        self.stream_capture(qh);
+    }
+}
+
+/// Write the newest frame `fps` times a second, so the video keeps time even
+/// when nothing on screen changes (and no new frame arrives). Ends the
+/// process when stdin closes or stdout goes away.
+fn stream_writer(latest: Arc<Mutex<Option<Vec<u8>>>>, fps: u32, stop: Arc<AtomicBool>) {
+    let mut out = io::stdout().lock();
+    let tick = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+    let mut start = None;
+    let mut written: u32 = 0;
+    loop {
+        let frame = latest.lock().unwrap().clone();
+        let Some(frame) = frame else {
+            if stop.load(Ordering::Relaxed) {
+                std::process::exit(1);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        let t0 = *start.get_or_insert_with(Instant::now);
+        if out.write_all(&frame).is_err() {
+            std::process::exit(0);
+        }
+        written += 1;
+        if stop.load(Ordering::Relaxed) {
+            let _ = out.flush();
+            std::process::exit(0);
+        }
+        let next = t0 + tick * written;
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        }
     }
 }
 
@@ -224,10 +364,32 @@ fn windows(app: &App) -> serde_json::Value {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("");
-    if !matches!(cmd, "windows" | "shot") || (cmd == "shot" && args.len() < 3) {
-        eprintln!("usage: demesne-look windows | demesne-look shot FILE.png");
-        std::process::exit(2);
+    fn usage() -> ! {
+        eprintln!("usage: demesne-look windows | demesne-look shot FILE.png | demesne-look stream [--fps N] [X Y W H]");
+        std::process::exit(2)
     }
+    if !matches!(cmd, "windows" | "shot" | "stream") || (cmd == "shot" && args.len() < 3) {
+        usage();
+    }
+    let mut fps = 30u32;
+    let mut area = None;
+    if cmd == "stream" {
+        let mut nums = Vec::new();
+        let mut it = args[2..].iter();
+        while let Some(a) = it.next() {
+            if a == "--fps" {
+                fps = it.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage());
+            } else {
+                nums.push(a.parse::<i32>().unwrap_or_else(|_| usage()));
+            }
+        }
+        match nums.len() {
+            0 => {}
+            4 => area = Some((nums[0], nums[1], nums[2], nums[3])),
+            _ => usage(),
+        }
+    }
+    let capturing = cmd == "shot" || cmd == "stream";
     let conn = Connection::connect_to_env().unwrap_or_else(|e| {
         eprintln!("demesne-look: no Wayland display: {e}");
         std::process::exit(1)
@@ -237,14 +399,15 @@ fn main() {
     let registry_state = RegistryState::new(&globals);
     let output_state = OutputState::new(&globals, &qh);
     let mut app = App {
-        shm: if cmd == "shot" { Shm::bind(&globals, &qh).ok() } else { None },
+        shm: if capturing { Shm::bind(&globals, &qh).ok() } else { None },
         toplevels: if cmd == "windows" { ToplevelInfoState::try_new(&registry_state, &qh) } else { None },
         workspaces: if cmd == "windows" { Some(WorkspaceState::new(&registry_state, &qh)) } else { None },
-        screencopy: if cmd == "shot" { Some(ScreencopyState::new(&globals, &qh)) } else { None },
+        screencopy: if capturing { Some(ScreencopyState::new(&globals, &qh)) } else { None },
         registry_state,
         output_state,
         shots_done: 0,
         shots_ok: 0,
+        stream: None,
     };
     // Outputs, then toplevel handles, then their cosmic details and done.
     for _ in 0..3 {
@@ -263,6 +426,47 @@ fn main() {
         eprintln!("demesne-look: no wl_shm");
         std::process::exit(1);
     }
+    if cmd == "stream" {
+        let Some(output) = app.output_state.outputs().next() else {
+            eprintln!("demesne-look: no output");
+            std::process::exit(1);
+        };
+        let logical = app.output_state.info(&output).and_then(|i| i.logical_size).unwrap_or((0, 0));
+        let latest = Arc::new(Mutex::new(None));
+        app.stream = Some(Stream {
+            area,
+            logical,
+            buffer: None,
+            session: None,
+            crop: (0, 0, 0, 0),
+            latest: latest.clone(),
+        });
+        let capturer = app.screencopy.as_ref().unwrap().capturer().clone();
+        let _session = capturer
+            .create_session(&CaptureSource::Output(output.clone()), CaptureOptions::empty(), &qh, SessionData {
+                session_data: ScreencopySessionData::default(),
+                path: String::new(),
+            })
+            .unwrap_or_else(|e| {
+                eprintln!("demesne-look: can't capture: {e:?}");
+                std::process::exit(1)
+            });
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut sink = [0u8; 256];
+                let mut stdin = io::stdin();
+                while matches!(stdin.read(&mut sink), Ok(n) if n > 0) {}
+                stop.store(true, Ordering::Relaxed);
+            });
+        }
+        std::thread::spawn(move || stream_writer(latest, fps, stop));
+        loop {
+            queue.blocking_dispatch(&mut app).expect("dispatch");
+        }
+    }
+
     let base = args[2].clone();
     let outputs: Vec<_> = app.output_state.outputs().collect();
     let mut sessions = Vec::new();

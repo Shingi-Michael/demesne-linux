@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        8
+Release:        9
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -12,7 +12,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       demesne-cli
 Requires:       demesne-logos
-Requires:       demesne-shell >= 0.1-10
+Requires:       demesne-shell >= 0.1-12
 Requires:       gtk4-layer-shell
 Requires:       demesne-search
 
@@ -61,6 +61,11 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-9
+- Print, Shift + Print and Super + Shift + S take screenshots with
+  demesne-capture (the Lens) instead of COSMIC's picker; Super + Shift + R
+  records the screen (press it again to stop).
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-8
 - New System Monitor (demesne-monitor), "Quiet tools": processor, memory,
   disk and network meters, then Agents above Apps. Each running Keep session
