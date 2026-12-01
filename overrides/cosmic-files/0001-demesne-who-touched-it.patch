@@ -1,0 +1,860 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: Files knows who touched what ("Who touched it")
+
+No side panel: the places become a row of chips under the header (the
+header's sidebar button still brings the full list back). The list view
+gains a "Changed by" column: "You", or the agent that changed the file with
+a thin accent edge on the row and Undo for that one file. Above the list, a
+strip says what is going on in this folder: an agent working here (Pause /
+Resume), or what an agent changed here in the last day (Review opens the
+Ledger, Undo all puts every file back from the snapshot taken before it
+started).
+
+Data comes from the Demesne tools, read every 4 seconds off the UI thread:
+`demesne ledger --tsv` (finished sessions and their files) and
+`demesne agent ps --tsv` (running ones). Undo runs `demesne undo <session>
+[file]`. Without those tools the column and strip stay hidden, so this is
+plain COSMIC Files. Written against COSMIC epoch-1.12.0.
+---
+diff --git a/src/app.rs b/src/app.rs
+index 375c1d9..feaeb36 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -480,6 +480,15 @@ pub enum Message {
+     #[cfg(all(feature = "wayland", feature = "desktop-applet"))]
+     OutputEvent(OutputEvent, WlOutput),
+     Cosmic(app::Action),
++    /// Demesne: read the ledger again (every few seconds).
++    DemesneTick,
++    DemesneRefreshed,
++    /// Demesne: a place chip under the header was pressed.
++    DemesnePlace(Entity),
++    DemesneUndoAll(String),
++    DemesnePause(String),
++    DemesneResume(String),
++    DemesneReview,
+     None,
+     Surface(surface::Action<Message>),
+     CutPaths(Vec<PathBuf>),
+@@ -1703,6 +1712,50 @@ impl App {
+         Task::batch(commands)
+     }
+ 
++    /// Demesne: the places from the (hidden) side panel, as a row of chips.
++    fn demesne_places(&self) -> Element<'_, Message> {
++        let cosmic_theme::Spacing {
++            space_xxs, space_s, ..
++        } = theme::spacing();
++        let active = self.nav_model.active();
++        let mut row = widget::row::with_capacity(8)
++            .spacing(space_xxs)
++            .align_y(Alignment::Center);
++        for id in self.nav_model.iter() {
++            let Some(location) = self.nav_model.data::<Location>(id) else {
++                continue;
++            };
++            if !matches!(
++                location,
++                Location::Path(_) | Location::Trash | Location::Recents
++            ) {
++                continue;
++            }
++            let label = self.nav_model.text(id).unwrap_or_default().to_string();
++            let mut content = widget::row::with_capacity(2)
++                .spacing(space_xxs + 2)
++                .align_y(Alignment::Center);
++            if let Some(icon) = self.nav_model.icon(id) {
++                content = content.push(icon.clone().size(14));
++            }
++            content = content.push(widget::text::body(label));
++            row = row.push(
++                widget::button::custom(content)
++                    .padding([5, 12])
++                    .class(if id == active {
++                        theme::Button::Standard
++                    } else {
++                        theme::Button::Text
++                    })
++                    .on_press(Message::DemesnePlace(id)),
++            );
++        }
++        widget::container(widget::scrollable::horizontal(row))
++            .padding([space_xxs, space_s, 0, space_s])
++            .width(Length::Fill)
++            .into()
++    }
++
+     fn activate_nav_model_location(&mut self, location: &Location) {
+         let nav_bar_id = self.nav_model.iter().find(|&id| {
+             self.nav_model
+@@ -2328,6 +2381,10 @@ impl Application for App {
+         match flags.mode {
+             Mode::App => {
+                 core.window.show_context = flags.config.show_details;
++                // Demesne: no side panel. Places are chips under the header; the
++                // header's sidebar button still brings the full list back.
++                core.nav_bar_set_toggled(false);
++                std::thread::spawn(crate::demesne::refresh);
+             }
+             Mode::Desktop => {
+                 core.window.content_container = false;
+@@ -4763,9 +4820,10 @@ impl Application for App {
+                             for path in &*recently_trashed {
+                                 for item in &items {
+                                     if let ItemMetadata::Trash { ref entry, .. } = item.metadata
+-                                        && &entry.original_path == path {
+-                                            paths.push(entry.clone());
+-                                        }
++                                        && &entry.original_path == path
++                                    {
++                                        paths.push(entry.clone());
++                                    }
+                                 }
+                             }
+                         }
+@@ -5286,6 +5344,28 @@ impl Application for App {
+                 // Forward cosmic messages
+                 return Task::perform(async move { cosmic }, cosmic::action::cosmic);
+             }
++            Message::DemesneTick => {
++                return cosmic::task::future(async {
++                    let _ = tokio::task::spawn_blocking(crate::demesne::refresh).await;
++                    Message::DemesneRefreshed
++                });
++            }
++            Message::DemesneRefreshed => {}
++            Message::DemesnePlace(entity) => {
++                return self.on_nav_select(entity);
++            }
++            Message::DemesneUndoAll(session) => {
++                crate::demesne::undo_session(&session);
++            }
++            Message::DemesnePause(session) => {
++                crate::demesne::pause(&session);
++            }
++            Message::DemesneResume(session) => {
++                crate::demesne::resume(&session);
++            }
++            Message::DemesneReview => {
++                crate::demesne::review();
++            }
+             Message::None => {}
+             #[cfg(all(feature = "wayland", feature = "desktop-applet"))]
+             Message::Overlap(w_id, overlap_notify_event) => match overlap_notify_event {
+@@ -6493,6 +6573,16 @@ impl Application for App {
+         }
+ 
+         let entity = self.tab_model.active();
++        if matches!(self.mode, Mode::App)
++            && let Some(tab) = self.tab_model.data::<Tab>(entity)
++        {
++            tab_column = tab_column.push(self.demesne_places());
++            if let Location::Path(dir) = &tab.location
++                && let Some(strip) = crate::demesne::strip_for(dir)
++            {
++                tab_column = tab_column.push(demesne_strip(strip));
++            }
++        }
+         if let Some(tab) = self.tab_model.data::<Tab>(entity) {
+             let tab_view = tab
+                 .view(
+@@ -6850,6 +6940,11 @@ impl Application for App {
+             }),
+         ];
+ 
++        if matches!(self.mode, Mode::App) {
++            subscriptions
++                .push(iced::time::every(Duration::from_secs(4)).map(|_| Message::DemesneTick));
++        }
++
+         if let Some(scroll_speed) = self.auto_scroll_speed {
+             subscriptions.push(
+                 iced::time::every(time::Duration::from_millis(10))
+@@ -7247,3 +7342,157 @@ pub(crate) mod test_utils {
+         );
+     }
+ }
++
++/// Demesne: the strip above the file list. While an agent works in this folder it
++/// says so with Pause; afterwards it says what changed here with Review and Undo all.
++fn demesne_strip(strip: crate::demesne::Strip) -> Element<'static, Message> {
++    use crate::demesne::{Strip, agent_title, ago, is_paused};
++    let cosmic_theme::Spacing {
++        space_xxs,
++        space_xs,
++        space_s,
++        ..
++    } = theme::spacing();
++    let (title, detail, working, buttons): (String, String, bool, Vec<Element<'static, Message>>) =
++        match strip {
++            Strip::Working {
++                agent,
++                session,
++                since,
++            } => {
++                let paused = is_paused(&session);
++                let name = agent_title(&agent);
++                (
++                    if paused {
++                        format!("{name} is paused in this folder")
++                    } else {
++                        format!("{name} is working in this folder")
++                    },
++                    format!(
++                        "Started {} · files it changes light up below · a snapshot was taken first",
++                        ago(since)
++                    ),
++                    !paused,
++                    vec![if paused {
++                        widget::button::standard("Resume")
++                            .leading_icon(icon::from_name("media-playback-start-symbolic"))
++                            .on_press(Message::DemesneResume(session))
++                            .into()
++                    } else {
++                        widget::button::standard("Pause")
++                            .leading_icon(icon::from_name("media-playback-pause-symbolic"))
++                            .on_press(Message::DemesnePause(session))
++                            .into()
++                    }],
++                )
++            }
++            Strip::Changed {
++                agent,
++                session,
++                here,
++                total,
++                time,
++            } => {
++                let files = |n: usize| {
++                    if n == 1 {
++                        "1 file".to_string()
++                    } else {
++                        format!("{n} files")
++                    }
++                };
++                (
++                    format!(
++                        "{} changed {} here, {}",
++                        agent_title(&agent),
++                        files(here),
++                        ago(time)
++                    ),
++                    if total > here {
++                        format!(
++                            "{} in all · the snapshot from before it started is kept",
++                            files(total)
++                        )
++                    } else {
++                        "The snapshot from before it started is kept, so any change can be put back"
++                            .to_string()
++                    },
++                    false,
++                    vec![
++                        widget::button::text("Review")
++                            .on_press(Message::DemesneReview)
++                            .into(),
++                        widget::button::standard("Undo all")
++                            .leading_icon(icon::from_name("edit-undo-symbolic"))
++                            .on_press(Message::DemesneUndoAll(session))
++                            .into(),
++                    ],
++                )
++            }
++        };
++
++    let dot = widget::container(widget::space::horizontal().width(Length::Fixed(10.0)))
++        .width(Length::Fixed(10.0))
++        .height(Length::Fixed(10.0))
++        .class(theme::Container::custom(|theme| {
++            let accent = theme.cosmic().accent_color();
++            widget::container::Style {
++                background: Some(cosmic::iced::Background::Color(accent.into())),
++                border: cosmic::iced::Border {
++                    radius: 5.0.into(),
++                    ..Default::default()
++                },
++                ..Default::default()
++            }
++        }));
++
++    let mut row = widget::row::with_capacity(4)
++        .spacing(space_s)
++        .align_y(Alignment::Center)
++        .push(dot)
++        .push(
++            widget::column::with_children([
++                widget::text::heading(title).into(),
++                widget::text::caption(detail).into(),
++            ])
++            .spacing(2)
++            .width(Length::Fill),
++        );
++    for b in buttons {
++        row = row.push(b);
++    }
++
++    widget::container(
++        widget::container(row)
++            .padding([space_xs, space_s])
++            .width(Length::Fill)
++            .class(theme::Container::custom(move |theme| {
++                let c = theme.cosmic();
++                let accent = c.accent_color();
++                let bg = c.bg_component_color();
++                widget::container::Style {
++                    background: Some(cosmic::iced::Background::Color(
++                        cosmic::iced::Color::from_rgba(
++                            bg.red * 0.9 + accent.red * 0.1,
++                            bg.green * 0.9 + accent.green * 0.1,
++                            bg.blue * 0.9 + accent.blue * 0.1,
++                            1.0,
++                        ),
++                    )),
++                    border: cosmic::iced::Border {
++                        radius: 14.0.into(),
++                        width: 1.0,
++                        color: cosmic::iced::Color::from_rgba(
++                            accent.red,
++                            accent.green,
++                            accent.blue,
++                            if working { 0.45 } else { 0.18 },
++                        ),
++                    },
++                    ..Default::default()
++                }
++            })),
++    )
++    .padding([space_xxs, space_s])
++    .width(Length::Fill)
++    .into()
++}
+diff --git a/src/demesne.rs b/src/demesne.rs
+new file mode 100644
+index 0000000..324025a
+--- /dev/null
++++ b/src/demesne.rs
+@@ -0,0 +1,323 @@
++// SPDX-License-Identifier: GPL-3.0-only
++//! Demesne: who touched a file.
++//!
++//! Agents run in the Keep (`demesne agent run`). Before a session starts /home is
++//! snapshotted, and when it ends the changed files are written to the journal.
++//! `demesne ledger --tsv` reads them back and `demesne agent ps --tsv` lists the
++//! sessions still running. Files reads both every few seconds, off the UI thread,
++//! and keeps the answer here so the list view can label rows without blocking.
++
++use std::collections::{HashMap, HashSet};
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++use std::sync::{LazyLock, Mutex, RwLock};
++use std::time::{SystemTime, UNIX_EPOCH};
++
++/// How far back finished sessions are shown in the strip above the list.
++const STRIP_RECENT_SECS: i64 = 24 * 60 * 60;
++
++#[derive(Clone, Debug)]
++pub struct Change {
++    pub agent: String,
++    pub session: String,
++    /// Unix seconds: when the session ended, or for a running one when it started.
++    pub time: i64,
++    pub running: bool,
++}
++
++#[derive(Clone, Debug)]
++struct Session {
++    session: String,
++    agent: String,
++    end: i64,
++    files: Vec<PathBuf>,
++}
++
++#[derive(Clone, Debug)]
++struct Running {
++    session: String,
++    agent: String,
++    project: PathBuf,
++    started: i64,
++}
++
++#[derive(Default)]
++struct Ledger {
++    files: HashMap<PathBuf, Change>,
++    sessions: Vec<Session>,
++    running: Vec<Running>,
++    available: bool,
++}
++
++static LEDGER: LazyLock<RwLock<Ledger>> = LazyLock::new(|| RwLock::new(Ledger::default()));
++
++/// What was undone or paused from this Files process, so the window reflects it at
++/// once instead of waiting for the next ledger read.
++#[derive(Default)]
++struct Local {
++    undone_sessions: HashSet<String>,
++    undone_files: HashSet<PathBuf>,
++    paused: HashSet<String>,
++}
++
++static LOCAL: LazyLock<Mutex<Local>> = LazyLock::new(|| Mutex::new(Local::default()));
++
++fn undone(change: &Change, path: &Path) -> bool {
++    LOCAL
++        .lock()
++        .is_ok_and(|l| l.undone_sessions.contains(&change.session) || l.undone_files.contains(path))
++}
++
++pub fn is_paused(session: &str) -> bool {
++    LOCAL.lock().is_ok_and(|l| l.paused.contains(session))
++}
++
++/// What the strip above the file list says for a folder.
++#[derive(Clone, Debug)]
++pub enum Strip {
++    Working {
++        agent: String,
++        session: String,
++        since: i64,
++    },
++    Changed {
++        agent: String,
++        session: String,
++        here: usize,
++        total: usize,
++        time: i64,
++    },
++}
++
++pub fn now() -> i64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_secs() as i64)
++        .unwrap_or_default()
++}
++
++fn run_lines(args: &[&str]) -> Option<String> {
++    let out = Command::new("demesne")
++        .args(args)
++        .stdin(Stdio::null())
++        .stderr(Stdio::null())
++        .output()
++        .ok()?;
++    out.status
++        .success()
++        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
++}
++
++/// Reads the ledger and the running sessions. Blocking: call from a worker thread.
++pub fn refresh() {
++    // <end>\t<agent>\t<session>\t<path>, one line per changed file.
++    let ledger = run_lines(&["ledger", "--tsv", "--since", "30 days ago"]);
++    // <session>\t<agent>\t<started>\t<project>
++    let running = run_lines(&["agent", "ps", "--tsv"]);
++    let available = ledger.is_some() || running.is_some();
++
++    let mut by_session: HashMap<String, Session> = HashMap::new();
++    for line in ledger.as_deref().unwrap_or_default().lines() {
++        let mut f = line.splitn(4, '\t');
++        let (Some(end), Some(agent), Some(session), Some(path)) =
++            (f.next(), f.next(), f.next(), f.next())
++        else {
++            continue;
++        };
++        let Ok(end) = end.parse::<i64>() else {
++            continue;
++        };
++        by_session
++            .entry(session.to_string())
++            .or_insert_with(|| Session {
++                session: session.to_string(),
++                agent: agent.to_string(),
++                end,
++                files: Vec::new(),
++            })
++            .files
++            .push(PathBuf::from(path));
++    }
++    let mut sessions: Vec<Session> = by_session.into_values().collect();
++    // Oldest first, so the newest session wins in the map below.
++    sessions.sort_by_key(|s| s.end);
++    let mut files = HashMap::new();
++    for s in &sessions {
++        for f in &s.files {
++            files.insert(
++                f.clone(),
++                Change {
++                    agent: s.agent.clone(),
++                    session: s.session.clone(),
++                    time: s.end,
++                    running: false,
++                },
++            );
++        }
++    }
++
++    let mut runs = Vec::new();
++    for line in running.as_deref().unwrap_or_default().lines() {
++        let mut f = line.splitn(4, '\t');
++        let (Some(session), Some(agent), Some(started), Some(project)) =
++            (f.next(), f.next(), f.next(), f.next())
++        else {
++            continue;
++        };
++        runs.push(Running {
++            session: session.to_string(),
++            agent: agent.to_string(),
++            project: PathBuf::from(project),
++            started: started.parse().unwrap_or_default(),
++        });
++    }
++
++    if let Ok(mut l) = LEDGER.write() {
++        *l = Ledger {
++            files,
++            sessions,
++            running: runs,
++            available,
++        };
++    }
++}
++
++/// The agent change behind a file, if any. A file under a running session's folder
++/// that changed after the session started counts as that agent's, "just now".
++pub fn change_for(path: &Path, modified: Option<SystemTime>) -> Option<Change> {
++    let l = LEDGER.read().ok()?;
++    if !l.available {
++        return None;
++    }
++    let mtime = modified
++        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
++        .map(|d| d.as_secs() as i64);
++    for r in &l.running {
++        if !r.project.as_os_str().is_empty()
++            && path.starts_with(&r.project)
++            && mtime.is_some_and(|m| m >= r.started)
++        {
++            return Some(Change {
++                agent: r.agent.clone(),
++                session: r.session.clone(),
++                time: mtime.unwrap_or(r.started),
++                running: true,
++            });
++        }
++    }
++    l.files.get(path).filter(|c| !undone(c, path)).cloned()
++}
++
++/// Whether the ledger answered at all (Demesne tools installed and working).
++pub fn available() -> bool {
++    LEDGER.read().map(|l| l.available).unwrap_or(false)
++}
++
++pub fn strip_for(dir: &Path) -> Option<Strip> {
++    let l = LEDGER.read().ok()?;
++    if let Some(r) = l.running.iter().find(|r| {
++        !r.project.as_os_str().is_empty()
++            && (dir.starts_with(&r.project) || r.project.starts_with(dir))
++    }) {
++        return Some(Strip::Working {
++            agent: r.agent.clone(),
++            session: r.session.clone(),
++            since: r.started,
++        });
++    }
++    let cutoff = now() - STRIP_RECENT_SECS;
++    let local = LOCAL.lock().ok()?;
++    l.sessions.iter().rev().find_map(|s| {
++        if s.end < cutoff || local.undone_sessions.contains(&s.session) {
++            return None;
++        }
++        let here = s.files.iter().filter(|f| f.parent() == Some(dir)).count();
++        (here > 0).then(|| Strip::Changed {
++            agent: s.agent.clone(),
++            session: s.session.clone(),
++            here,
++            total: s.files.len(),
++            time: s.end,
++        })
++    })
++}
++
++/// "Claude" for "claude"; agent ids are short lowercase names from their charter.
++pub fn agent_title(agent: &str) -> String {
++    let mut c = agent.chars();
++    match c.next() {
++        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
++        None => "An agent".to_string(),
++    }
++}
++
++pub fn ago(time: i64) -> String {
++    let d = (now() - time).max(0);
++    match d {
++        0..=59 => "just now".to_string(),
++        60..=3599 => format!("{} min ago", d / 60),
++        3600..=86399 => {
++            let h = d / 3600;
++            if h == 1 {
++                "1 hour ago".to_string()
++            } else {
++                format!("{h} hours ago")
++            }
++        }
++        _ => {
++            let days = d / 86400;
++            if days == 1 {
++                "yesterday".to_string()
++            } else {
++                format!("{days} days ago")
++            }
++        }
++    }
++}
++
++fn spawn(args: &[&str]) {
++    let mut cmd = Command::new("demesne");
++    cmd.args(args);
++    if let Err(err) = crate::spawn_detached::spawn_detached(&mut cmd) {
++        log::warn!("failed to run demesne {args:?}: {err}");
++    }
++}
++
++/// Puts back every file the session changed (from its snapshot).
++pub fn undo_session(session: &str) {
++    if let Ok(mut l) = LOCAL.lock() {
++        l.undone_sessions.insert(session.to_string());
++    }
++    spawn(&["undo", session]);
++}
++
++/// Puts back one file from the session's snapshot.
++pub fn undo_file(session: &str, path: &Path) {
++    if let Some(p) = path.to_str() {
++        if let Ok(mut l) = LOCAL.lock() {
++            l.undone_files.insert(path.to_path_buf());
++        }
++        spawn(&["undo", session, p]);
++    }
++}
++
++pub fn pause(session: &str) {
++    if let Ok(mut l) = LOCAL.lock() {
++        l.paused.insert(session.to_string());
++    }
++    spawn(&["agent", "pause", session]);
++}
++
++pub fn resume(session: &str) {
++    if let Ok(mut l) = LOCAL.lock() {
++        l.paused.remove(session);
++    }
++    spawn(&["agent", "resume", session]);
++}
++
++pub fn review() {
++    let mut cmd = Command::new("demesne-ledger-app");
++    if let Err(err) = crate::spawn_detached::spawn_detached(&mut cmd) {
++        log::warn!("failed to open the Ledger: {err}");
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index 3de2f1f..d867b69 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -19,6 +19,7 @@ pub mod channel;
+ pub mod clipboard;
+ pub mod config;
+ mod context_action;
++mod demesne;
+ pub mod dialog;
+ pub mod format_time;
+ pub mod item;
+diff --git a/src/tab.rs b/src/tab.rs
+index b226b39..a0396f4 100644
+--- a/src/tab.rs
++++ b/src/tab.rs
+@@ -361,6 +361,8 @@ pub enum Command {
+ #[derive(Clone, Debug)]
+ pub enum Message {
+     AddNetworkDrive,
++    /// Demesne: put one file back from an agent session's snapshot.
++    DemesneUndoFile(String, PathBuf),
+     AutoScroll(Option<f32>),
+     Click(Option<usize>),
+     DoubleClick(Option<usize>),
+@@ -1697,6 +1699,9 @@ impl Tab {
+                     }
+                 }
+             }
++            Message::DemesneUndoFile(session, path) => {
++                crate::demesne::undo_file(&session, &path);
++            }
+             Message::GoNext => {
+                 if let Some(history_i) = self.history_i.checked_add(1)
+                     && let Some(location) = self.history.get(history_i)
+@@ -3078,8 +3083,24 @@ impl Tab {
+                 .into()
+         };
+ 
+-        let heading_row = widget::row::with_children([
+-            heading_item(fl!("name"), Length::Fill, HeadingOptions::Name),
++        let mut heading_items = vec![heading_item(
++            fl!("name"),
++            Length::Fill,
++            HeadingOptions::Name,
++        )];
++        // Demesne: who made the last change, you or an agent.
++        if !condensed
++            && !self.location.is_trash()
++            && !matches!(self.location, Location::Search(..))
++            && crate::demesne::available()
++        {
++            heading_items.push(
++                widget::text::heading("Changed by")
++                    .width(Length::Fixed(DEMESNE_BY_WIDTH))
++                    .into(),
++            );
++        }
++        let heading_row = widget::row::with_children(heading_items.into_iter().chain([
+             if self.location.is_trash() {
+                 heading_item(
+                     fl!("trashed-on"),
+@@ -3094,7 +3115,7 @@ impl Tab {
+                 )
+             },
+             heading_item(fl!("size"), Length::Fixed(size_width), HeadingOptions::Size),
+-        ])
++        ]))
+         .align_y(Alignment::Center)
+         .height(Length::Fixed((space_m + 4).into()))
+         .padding([0, space_xxs]);
+@@ -3916,7 +3937,10 @@ impl Tab {
+                         .align_y(Alignment::Center)
+                         .spacing(space_xxs)
+                     } else {
+-                        widget::row::with_children([
++                        let demesne_cell = demesne_by(item, &self.location);
++                        let edge_on = matches!(demesne_cell, Some((true, _)));
++                        let mut children: Vec<Element<'_, Message>> = vec![
++                            demesne_edge(edge_on),
+                             widget::icon::icon(item.icon_handle_list.clone())
+                                 .content_fit(ContentFit::Contain)
+                                 .size(icon_size)
+@@ -3924,13 +3948,20 @@ impl Tab {
+                             Item::list_display_name(item.display_name.clone())
+                                 .width(Length::Fill)
+                                 .into(),
+-                            widget::text::body(modified_text.clone())
+-                                .width(Length::Fixed(modified_width))
+-                                .into(),
+-                            widget::text::body(size_text.clone())
+-                                .width(Length::Fixed(size_width))
+-                                .into(),
+-                        ])
++                        ];
++                        if let Some((_, cell)) = demesne_cell {
++                            children.push(cell);
++                        }
++                        widget::row::with_children(
++                            children.into_iter().chain([
++                                widget::text::body(modified_text.clone())
++                                    .width(Length::Fixed(modified_width))
++                                    .into(),
++                                widget::text::body(size_text.clone())
++                                    .width(Length::Fixed(size_width))
++                                    .into(),
++                            ]),
++                        )
+                         .height(Length::Fixed(f32::from(row_height)))
+                         .align_y(Alignment::Center)
+                         .spacing(space_xxs)
+@@ -5706,3 +5737,89 @@ mod tests {
+         Ok(())
+     }
+ }
++
++/// Demesne: width of the "Changed by" column in the list view.
++const DEMESNE_BY_WIDTH: f32 = 240.0;
++
++/// Demesne: a thin accent edge at the start of a row an agent changed.
++fn demesne_edge(on: bool) -> Element<'static, Message> {
++    widget::container(widget::space::horizontal().width(Length::Fixed(2.0)))
++        .width(Length::Fixed(2.0))
++        .height(Length::Fixed(20.0))
++        .class(theme::Container::custom(move |theme| {
++            let accent = theme.cosmic().accent_color();
++            widget::container::Style {
++                background: on.then(|| cosmic::iced::Background::Color(accent.into())),
++                border: cosmic::iced::Border {
++                    radius: 1.0.into(),
++                    ..Default::default()
++                },
++                ..Default::default()
++            }
++        }))
++        .into()
++}
++
++/// Demesne: the "Changed by" cell. `None` when the column isn't shown (no Demesne
++/// tools, or a place like Trash); otherwise whether an agent changed the item, and
++/// the cell: the agent's name with Undo, or "You".
++fn demesne_by(item: &Item, location: &Location) -> Option<(bool, Element<'static, Message>)> {
++    if location.is_trash()
++        || matches!(location, Location::Search(..))
++        || !crate::demesne::available()
++    {
++        return None;
++    }
++    let cosmic_theme::Spacing { space_xxs, .. } = theme::spacing();
++    let change = item.path_opt().and_then(|path| {
++        crate::demesne::change_for(path, item.metadata.modified()).map(|c| (c, path.clone()))
++    });
++    let is_agent = change.is_some();
++    let cell: Element<'static, Message> = match change {
++        Some((change, path)) => {
++            let planet = widget::container(widget::space::horizontal().width(Length::Fixed(9.0)))
++                .width(Length::Fixed(9.0))
++                .height(Length::Fixed(9.0))
++                .class(theme::Container::custom(|theme| {
++                    let accent = theme.cosmic().accent_color();
++                    widget::container::Style {
++                        background: Some(cosmic::iced::Background::Color(accent.into())),
++                        border: cosmic::iced::Border {
++                            radius: 4.5.into(),
++                            ..Default::default()
++                        },
++                        ..Default::default()
++                    }
++                }));
++            let mut row = widget::row::with_capacity(3)
++                .spacing(space_xxs + 2)
++                .align_y(Alignment::Center)
++                .push(planet)
++                .push(
++                    widget::text::body(crate::demesne::agent_title(&change.agent))
++                        .class(theme::Text::Accent),
++                );
++            if change.running {
++                row = row.push(widget::text::caption("now"));
++            } else {
++                row = row.push(widget::text::caption(crate::demesne::ago(change.time)));
++                row = row.push(widget::space::horizontal().width(Length::Fill));
++                row = row.push(
++                    widget::button::text("Undo")
++                        .on_press(Message::DemesneUndoFile(change.session.clone(), path)),
++                );
++            }
++            row.width(Length::Fixed(DEMESNE_BY_WIDTH)).into()
++        }
++        None => widget::text::body(if item.path_opt().is_some() { "You" } else { "" })
++            .class(theme::Text::Custom(|theme| {
++                cosmic::iced::widget::text::Style {
++                    color: Some(theme.cosmic().palette.neutral_6.into()),
++                    ..Default::default()
++                }
++            }))
++            .width(Length::Fixed(DEMESNE_BY_WIDTH))
++            .into(),
++    };
++    Some((is_agent, cell))
++}
