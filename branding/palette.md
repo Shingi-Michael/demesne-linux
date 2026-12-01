@@ -39,9 +39,13 @@ the lockups, outlined to paths so no font is needed.
 
 ## Wallpapers
 
-`wallpapers/demesne-dark.*` (Night) and `demesne-light.*` (Dawn) are the app's
-Milky Way night and dawn art (`source/`, from demesne-cli, MIT), scaled to
-2880x1800. PNG for the greeter, JPEG XL for COSMIC's default paths.
+`wallpapers/demesne-dark.*` (Night), `demesne-dusk.*` (Dusk) and
+`demesne-light.*` (Dawn): the planet edge from orbit, drawn in code by
+`wallpaper_art.py` (numpy + Pillow, no photos), 2880x1800. A huge planet curves
+across the lower third with one thin line of light along its rim and open sky
+above, so the bar and windows sit on quiet colour. Night is the black of space
+with a blue rim, Dusk a deep blue sky with a warm rim, Dawn a pale sky with the
+sun rising on the right. PNG for the greeter, JPEG XL for COSMIC's paths.
 
 ## Badges
 

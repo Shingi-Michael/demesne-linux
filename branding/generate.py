@@ -6,7 +6,7 @@ The look is the Demesne app's own (github.com/Shingi-Michael/demesne-cli):
 the black of space, starlight text, a cool blue for what you press, and the
 "d." mark whose full stop is this release's sign, a ringed planet.
 
-Needs python3-fonttools, python3-cairosvg, python3-pillow and a JPEG XL encoder
+Needs python3-fonttools, python3-cairosvg, python3-pillow, python3-numpy and a JPEG XL encoder
 (cjxl from libjxl-utils, or the pillow-jxl-plugin), plus Inter (rsms-inter-fonts):
 
     python3 branding/generate.py
@@ -18,6 +18,8 @@ import pathlib
 import shutil
 import subprocess
 
+import sys
+
 import cairosvg
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
@@ -25,10 +27,10 @@ from fontTools.ttLib import TTFont
 from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 PNG = HERE / "png"
 WALL = HERE / "wallpapers"
 PLY = HERE / "plymouth"
-SRC = HERE / "source"
 
 # Milky Way, from demesne-cli packages/brand/src/theme.ts. Keep in sync with palette.md.
 INK = "#08090D"        # the black of space
@@ -142,16 +144,21 @@ def wordmark_svg(color):
 
 
 # ----------------------------------------------------------- wallpapers
-# The app's own Milky Way art: night (a dark planet's lit edge under the soft
-# band of the Milky Way) and dawn. No spiral galaxies.
+# The planet edge from orbit (branding/wallpaper_art.py, drawn in code): a huge
+# planet curving across the lower third, one thin line of light along its rim,
+# open sky above for windows. Night, dusk and dawn; no spiral galaxies.
 W, H = 2880, 1800
+WALLPAPERS = (("demesne-dark", "night"), ("demesne-dusk", "dusk"), ("demesne-light", "dawn"))
 
 
 def wallpapers():
-    for name, src in (("demesne-dark", "milky-way-full-night.jpg"), ("demesne-light", "milky-way-full-dawn.jpg")):
-        im = Image.open(SRC / src).convert("RGB").resize((W, H), Image.LANCZOS)
+    import wallpaper_art
+    for name, time in WALLPAPERS:
+        im = Image.fromarray(wallpaper_art.render("horizon", time, W, H))
         im.save(WALL / f"{name}.png", optimize=True)
         jxl(WALL / f"{name}.png", WALL / f"{name}.jxl")
+        if time == "dusk":  # no theme of its own, so COSMIC's JPEG XL is enough
+            (WALL / f"{name}.png").unlink()
     for old in WALL.glob("*.svg"):
         old.unlink()
 

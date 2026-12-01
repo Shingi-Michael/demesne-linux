@@ -103,6 +103,7 @@ Rules:
 | Dock | The glass capsule: the d mark (the composer), line-icon apps, agents as planets. |
 | Composer and cards | Glass over anything on Super; cards on the right edge. |
 | Notifications | Cards like the composer's (patched cosmic-notifications): 340 px, 12 px corners, the app on a header row over a hairline, the summary in semibold. Top right, under the bar. |
+| Wallpapers | The planet edge from orbit: a huge planet curving across the lower third under one thin line of light, open sky above. Night, Dusk and Dawn (`branding/wallpaper_art.py`). |
 | Settings | Milky Way Night and Dawn are theme bundles in Appearance, with their wallpapers. Corners 10 to 12 px, a quiet 1 px focus outline instead of a thick accent one. |
 | Files | Demesne folders (night-blue with a hairline rim, a blue line glyph for special folders) and file types (a dark page, a glyph in the type's colour, a short label). |
 | Terminal | Milky Way colours and JetBrains Mono 13 by default. |

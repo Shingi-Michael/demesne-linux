@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        7
+Release:        8
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -52,12 +52,15 @@ done
 # Old theme names (0.2) are mapped by `demesne theme`, not by symlinks here:
 # rpm can't turn 0.2's heraldic-* directories into symlinks on upgrade.
 
+# Settings > Wallpaper lists every picture under /usr/share/backgrounds, so
+# each wallpaper is there exactly once: Dawn and Night as the distribution
+# defaults, Dusk (no theme of its own) beside them. No images/ copies: they
+# showed Night and Dawn twice.
 bg=%{buildroot}%{_datadir}/backgrounds
-install -d $bg/images
+install -d $bg/demesne
 ln -s ../demesne/themes/milky-way-dawn/wallpaper.jxl $bg/default.jxl
 ln -s ../demesne/themes/milky-way-night/wallpaper.jxl $bg/default-dark.jxl
-ln -s ../../demesne/themes/milky-way-dawn/wallpaper.jxl $bg/images/default.jxl
-ln -s ../../demesne/themes/milky-way-night/wallpaper.jxl $bg/images/default-dark.jxl
+install -m0644 $B/wallpapers/demesne-dusk.jxl $bg/demesne/milky-way-dusk.jxl
 
 # One Plymouth theme per Demesne theme (colours can't be read at boot). The
 # images are branding/generate.py's: stars, the planet's lit edge, the mark
@@ -145,9 +148,7 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_datadir}/demesne/themes
 %{_datadir}/backgrounds/default.jxl
 %{_datadir}/backgrounds/default-dark.jxl
-%dir %{_datadir}/backgrounds/images
-%{_datadir}/backgrounds/images/default.jxl
-%{_datadir}/backgrounds/images/default-dark.jxl
+%{_datadir}/backgrounds/demesne
 %{_datadir}/demesne/cosmic
 %{_datadir}/plymouth/themes/demesne-milky-way-night
 %{_datadir}/plymouth/themes/demesne-milky-way-dawn
@@ -160,6 +161,12 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
+- New wallpapers, drawn in code: the planet edge from orbit, a huge planet
+  curving across the bottom third under one thin line of light, open sky
+  above. Night and Dawn go with their themes; a third, Dusk, is in
+  Settings > Wallpaper. Each wallpaper is listed there once.
+
 * Mon Nov 30 2026 Demesne Developers - 0.3-7
 - The rest of the desktop in the Milky Way look: a new boot splash (the
   planet's lit edge rising under twinkling stars, a glass unlock box), a slim

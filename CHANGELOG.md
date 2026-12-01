@@ -9,8 +9,10 @@ The OS now wears the Demesne app's Milky Way look.
   (default) and `milky-way-dawn`; the 0.2 names still work.
 - **Mark**: the d whose full stop is a ringed planet, as logos, icons and the
   boot splash.
-- **Wallpapers**: the app's Milky Way night and dawn art, on the desktop and the
-  login screen.
+- **Wallpapers**: the planet edge from orbit, drawn in code: a huge planet
+  curving across the bottom third under one thin line of light, with open sky
+  above. Night, Dusk and Dawn, on the desktop, the login screen and in
+  Settings.
 - **Type**: Inter for the interface.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
