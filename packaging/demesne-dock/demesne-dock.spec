@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        1
+Release:        2
 Summary:        Demesne's agents as planets in the COSMIC dock
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -22,9 +22,10 @@ Requires:       cosmic-panel
 Requires:       demesne-engine
 
 %description
-One planet per recent chat in the Demesne engine, with a dot for its state:
-amber working, red asks you, green ready, grey asleep. Hover for its name,
-click to open it in the composer.
+One planet per recent chat in the Demesne engine, after a hairline that
+splits them from the apps. Working: a breathing blue ring, the top bar's
+light. Waiting for you: a still amber ring. Ready: plain. Asleep: dimmed.
+Hover for its name, click to open it in the composer.
 
 %prep
 
@@ -42,5 +43,9 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-2
+- Planets for the slim dock: smaller, a hairline before them, a breathing
+  blue ring while working and an amber ring (not red) when waiting
+
 * Mon Nov 30 2026 Demesne Developers - 0.1-1
 - Agents as planets in the dock.
