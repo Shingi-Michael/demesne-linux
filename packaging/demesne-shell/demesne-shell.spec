@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        6
+Release:        7
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -34,6 +34,7 @@ agents. Esc puts it away; the turn keeps running.
 S=%{_sourcedir}
 install -Dm0644 $S/composer.py %{buildroot}%{_datadir}/demesne/shell/composer.py
 install -Dm0644 $S/demesne_engine.py %{buildroot}%{_datadir}/demesne/shell/demesne_engine.py
+install -Dm0644 $S/markdown_gtk.py %{buildroot}%{_datadir}/demesne/shell/markdown_gtk.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
 install -Dm0644 $S/org.demesne.ComposerButton.desktop %{buildroot}%{_datadir}/applications/org.demesne.ComposerButton.desktop
@@ -50,6 +51,12 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-7
+- The composer looks like the Demesne app: the halo (a blue light runs round
+  the panel while working, amber arc while it waits on you, red dash on a
+  failure), tool rows with verb, target and ✓ time in a response column, and
+  replies as Markdown with the d mark, plus model · time under the turn
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-6
 - Providers in the model picker: sign in to Codex, ChatGPT and OpenRouter in
   the browser, add an Anthropic key, sign out (demesne-providers, the
