@@ -1,0 +1,760 @@
+#!/usr/bin/python3
+"""System Monitor ("Quiet tools"): how busy this computer is, and who is
+making it busy. Four meters across the top (processor, memory, disk,
+network), then Agents above Apps: each running Keep session with the
+processes it started, its share of the processor and memory, and Pause and
+Stop. Apps are grouped the way the desktop started them, so Firefox is one
+row, not forty processes.
+
+Reads /proc only; agents come from the Keep's session files
+(~/.local/state/demesne/sessions/*.json, written by `demesne agent run`), and
+an agent owns every process under its session's pid or in its
+demesne-agent-<session>.scope cgroup. Pause, Resume and Stop go through
+`demesne agent pause|resume|stop`, so they land in the Ledger.
+"""
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+HOME = pathlib.Path.home()
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne"
+SESSIONS = STATE / "sessions"
+PROC = pathlib.Path(os.environ.get("DEMESNE_PROC", "/proc"))
+TICK = 1.5                      # seconds between samples
+HISTORY = 40                    # samples kept for the sparklines
+HZ = os.sysconf("SC_CLK_TCK")
+PAGE = os.sysconf("SC_PAGE_SIZE")
+NCPU = os.cpu_count() or 1
+ME = os.getuid()
+
+INK, SURF, RAISED = "#08090D", "#0E1016", "#181B23"
+STRONG, PAPER, SEC, MUTED = "#E8EBF4", "#DCDEE2", "#B3B7BD", "#80858C"
+BLUE, BRIGHT, AMBER = "#8FB0FB", "#A9C4FF", "#E7B96A"
+
+CSS = f"""
+window.demesne-monitor {{ background: {SURF}; color: {PAPER}; font-family: Inter, "Inter Variable", sans-serif; font-size: 14px; }}
+.demesne-monitor headerbar {{ min-height: 48px; padding: 0 8px 0 12px; background: linear-gradient(180deg, rgba(70,75,88,.55), rgba(30,33,42,.85)); border-bottom: 1px solid rgba(255,255,255,.07); box-shadow: inset 0 1px rgba(255,255,255,.09); }}
+.chips {{ background: none; border: none; }}
+.chips button {{ background: none; border: none; box-shadow: none; border-radius: 999px; padding: 4px 12px; min-height: 20px; color: {SEC}; font-weight: 500; font-size: 13px; }}
+.chips button:hover {{ color: {STRONG}; }}
+.chips button:checked {{ background: rgba(255,255,255,.09); color: {STRONG}; }}
+entry.find {{ min-height: 30px; border-radius: 15px; background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.06); box-shadow: none; color: {STRONG}; font-size: 13px; padding: 0 12px; }}
+entry.find > text > placeholder {{ color: {MUTED}; }}
+.meters {{ border: 1px solid rgba(255,255,255,.07); border-radius: 12px; background: #13161D; }}
+.meter {{ padding: 12px 14px 8px; }}
+.meter + .meter {{ border-left: 1px solid rgba(255,255,255,.06); }}
+.meter .lbl {{ color: {MUTED}; font-size: 12px; font-weight: 500; }}
+.meter .val {{ color: {STRONG}; font-size: 19px; font-weight: 600; }}
+.meter .unit {{ color: {MUTED}; font-size: 12.5px; font-weight: 500; }}
+.lab {{ color: {MUTED}; font-size: 12.5px; font-weight: 500; padding: 0 4px; }}
+.rows {{ border: 1px solid rgba(255,255,255,.07); border-radius: 12px; background: #13161D; }}
+.row {{ padding: 0 14px; min-height: 42px; border-top: 1px solid rgba(255,255,255,.06); }}
+.row.first {{ border-top: none; }}
+.row.tall {{ min-height: 52px; }}
+.row.hdr {{ min-height: 30px; background: #11141A; border-radius: 12px 12px 0 0; }}
+.row.hdr label {{ color: {MUTED}; font-size: 12px; font-weight: 500; }}
+.row.agent {{ background: rgba(143,176,251,.06); box-shadow: inset 2px 0 {BRIGHT}; }}
+.row.paused {{ background: rgba(231,185,106,.06); box-shadow: inset 2px 0 {AMBER}; }}
+.row.kid {{ min-height: 34px; }}
+.row.kid .name {{ font-family: "JetBrains Mono", monospace; font-size: 12px; color: {SEC}; }}
+.row .name {{ color: {STRONG}; }}
+.row .name.b {{ font-weight: 600; }}
+.row .sub {{ color: {MUTED}; font-size: 12px; }}
+.row .num {{ color: {SEC}; font-size: 13px; }}
+.row .empty {{ color: {MUTED}; }}
+.strip {{ padding: 10px 12px 10px 14px; border-radius: 14px; background: linear-gradient(180deg, #161B27, #12151C); border: 1px solid rgba(143,176,251,.16); }}
+.strip.paused {{ border-color: rgba(231,185,106,.3); background: linear-gradient(180deg, #1B1912, #14130F); }}
+.strip .t {{ color: {STRONG}; font-weight: 600; }}
+.strip .s {{ color: {MUTED}; font-size: 12.5px; }}
+button.pill {{ border-radius: 999px; padding: 4px 12px; min-height: 22px; background: rgba(255,255,255,.08); color: {STRONG}; font-weight: 600; font-size: 13px; border: none; box-shadow: none; }}
+button.pill:hover {{ background: rgba(255,255,255,.13); }}
+button.icon {{ padding: 4px 8px; min-width: 0; }}
+button.quiet {{ background: none; color: {MUTED}; padding: 4px 6px; }}
+button.quiet:hover {{ color: {STRONG}; background: rgba(255,255,255,.06); }}
+progressbar.share > trough {{ min-height: 4px; min-width: 60px; border-radius: 2px; border: none; box-shadow: none; background: rgba(255,255,255,.07); }}
+progressbar.share > trough > progress {{ border: none; box-shadow: none; min-height: 4px; border-radius: 2px; background: {SEC}; }}
+progressbar.share.agent > trough > progress {{ background: {BRIGHT}; }}
+.status {{ min-height: 28px; padding: 0 16px; border-top: 1px solid rgba(255,255,255,.06); color: {MUTED}; font-size: 12px; }}
+"""
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB", "MB") else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def short_path(p):
+    s = str(p)
+    return "~" + s[len(str(HOME)):] if s.startswith(str(HOME)) else s
+
+
+# ---------------------------------------------------------------- sampling --
+def read(path, default=""):
+    try:
+        return pathlib.Path(path).read_text()
+    except OSError:
+        return default
+
+
+def cpu_total():
+    f = read(PROC / "stat").split("\n", 1)[0].split()[1:]
+    vals = [int(x) for x in f]
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    return sum(vals[:8]), idle
+
+
+def meminfo():
+    m = {}
+    for line in read(PROC / "meminfo").splitlines():
+        k, _, v = line.partition(":")
+        try:
+            m[k] = int(v.split()[0]) * 1024
+        except (ValueError, IndexError):
+            pass
+    total = m.get("MemTotal", 1)
+    return total - m.get("MemAvailable", 0), total
+
+
+def net_bytes():
+    rx = tx = 0
+    for line in read(PROC / "net/dev").splitlines()[2:]:
+        name, _, rest = line.partition(":")
+        if name.strip() == "lo":
+            continue
+        f = rest.split()
+        if len(f) >= 9:
+            rx += int(f[0])
+            tx += int(f[8])
+    return rx, tx
+
+
+def processes():
+    """pid -> dict(ppid, comm, cmd, ticks, rss, cgroup, state)."""
+    out = {}
+    for d in PROC.iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            if d.stat().st_uid != ME:
+                continue
+            stat = (d / "stat").read_text()
+        except OSError:
+            continue
+        r = stat.rfind(")")
+        comm = stat[stat.find("(") + 1:r]
+        f = stat[r + 2:].split()
+        try:
+            cmd = (d / "cmdline").read_bytes().split(b"\0")
+            cmd = [c.decode(errors="replace") for c in cmd if c]
+        except OSError:
+            cmd = []
+        cg = read(d / "cgroup").strip().rsplit("::", 1)[-1]
+        out[int(d.name)] = dict(ppid=int(f[1]), state=f[0], comm=comm, cmd=cmd,
+                                ticks=int(f[11]) + int(f[12]), rss=int(f[21]) * PAGE, cgroup=cg)
+    return out
+
+
+def sessions():
+    out = []
+    for f in sorted(SESSIONS.glob("*.json")) if SESSIONS.is_dir() else []:
+        try:
+            s = json.loads(f.read_text())
+            os.kill(int(s["pid"]), 0)
+        except (ValueError, KeyError, OSError):
+            continue
+        out.append(s)
+    return out
+
+
+APP_SCOPE = re.compile(r"app-(?:flatpak-|cosmic-|gnome-)?(.+?)(?:-\d+)?\.(?:scope|service)$")
+
+
+def app_key(p):
+    """Group a process the way the desktop launched it."""
+    leaf = p["cgroup"].rsplit("/", 1)[-1]
+    m = APP_SCOPE.match(leaf)
+    if m:
+        return m.group(1)
+    return p["comm"]
+
+
+_names = {}
+
+
+def app_name(key):
+    if key in _names:
+        return _names[key]
+    name, icon = key, None
+    cands = [key, key.lower(), key.replace("\\x2d", "-")]
+    for c in cands:
+        info = None
+        for suffix in (".desktop",):
+            try:
+                info = Gio.DesktopAppInfo.new(c + suffix)
+            except TypeError:
+                info = None
+            if info:
+                break
+        if info:
+            name, icon = info.get_name(), info.get_icon()
+            break
+    else:
+        for info in Gio.AppInfo.get_all():
+            ex = (info.get_executable() or "").rsplit("/", 1)[-1]
+            if ex and ex == key:
+                name, icon = info.get_name(), info.get_icon()
+                break
+    _names[key] = (name, icon)
+    return _names[key]
+
+
+class Sampler:
+    def __init__(self):
+        self.prev_cpu = cpu_total()
+        self.prev_net = net_bytes()
+        self.prev_ticks = {}
+        self.prev_t = time.monotonic()
+        self.hist = {k: [] for k in ("cpu", "mem", "disk", "net")}
+        self.prev_io = self.disk_io()
+
+    @staticmethod
+    def disk_io():
+        tot = 0
+        for line in read(PROC / "diskstats").splitlines():
+            f = line.split()
+            if len(f) > 9 and re.match(r"^(sd[a-z]+|vd[a-z]+|nvme\d+n\d+|xvd[a-z]+)$", f[2]):
+                tot += (int(f[5]) + int(f[9])) * 512
+        return tot
+
+    def sample(self):
+        now = time.monotonic()
+        dt = max(now - self.prev_t, 0.1)
+        tot, idle = cpu_total()
+        ptot, pidle = self.prev_cpu
+        busy = 100.0 * (1 - (idle - pidle) / max(tot - ptot, 1))
+        self.prev_cpu = (tot, idle)
+        used, total = meminfo()
+        rx, tx = net_bytes()
+        down = (rx - self.prev_net[0]) / dt
+        up = (tx - self.prev_net[1]) / dt
+        self.prev_net = (rx, tx)
+        io = self.disk_io()
+        disk_rate = (io - self.prev_io) / dt
+        self.prev_io = io
+        try:
+            st = os.statvfs("/")
+            dtotal, dfree = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+        except OSError:
+            dtotal, dfree = 1, 0
+        procs = processes()
+        for pid, p in procs.items():
+            p["cpu"] = 100.0 * (p["ticks"] - self.prev_ticks.get(pid, p["ticks"])) / HZ / dt / NCPU
+        self.prev_ticks = {pid: p["ticks"] for pid, p in procs.items()}
+        self.prev_t = now
+        for k, v in (("cpu", busy), ("mem", 100 * used / total), ("disk", disk_rate), ("net", down + up)):
+            self.hist[k] = (self.hist[k] + [v])[-HISTORY:]
+        return dict(cpu=busy, mem=(used, total), disk=(dtotal - dfree, dtotal), disk_rate=disk_rate,
+                    net=(down, up), procs=procs)
+
+
+def group(procs, sess):
+    """Split processes into agents (by session) and apps (by launch scope)."""
+    kids = {}
+    for pid, p in procs.items():
+        kids.setdefault(p["ppid"], []).append(pid)
+    owner = {}
+    agents = []
+    for s in sess:
+        sid, root = s["session"], int(s["pid"])
+        mine, todo = set(), [root]
+        while todo:
+            x = todo.pop()
+            if x in mine or x not in procs:
+                continue
+            mine.add(x)
+            todo += kids.get(x, [])
+        mine |= {pid for pid, p in procs.items() if f"demesne-agent-{sid}.scope" in p["cgroup"]}
+        for pid in mine:
+            owner[pid] = sid
+        ps = sorted((procs[x] | {"pid": x} for x in mine), key=lambda p: -p["cpu"])
+        paused = bool(ps) and all(p["state"] == "T" for p in ps)
+        frz = read(f"/sys/fs/cgroup{ps[0]['cgroup']}/cgroup.freeze").strip() if ps else ""
+        agents.append(dict(session=sid, agent=s.get("agent", "agent"), project=s.get("project", ""),
+                           started=s.get("started", 0), procs=ps, paused=paused or frz == "1",
+                           cpu=sum(p["cpu"] for p in ps), rss=sum(p["rss"] for p in ps)))
+    apps, system = {}, dict(cpu=0.0, rss=0, n=0)
+    me = os.getpid()
+    for pid, p in procs.items():
+        if pid in owner:
+            continue
+        cg = p["cgroup"]
+        if pid == me or not ("/app.slice/" in cg or "app-" in cg.rsplit("/", 1)[-1]) or p["rss"] == 0:
+            system["cpu"] += p["cpu"]
+            system["rss"] += p["rss"]
+            system["n"] += 1
+            continue
+        k = app_key(p)
+        a = apps.setdefault(k, dict(key=k, cpu=0.0, rss=0, pids=[], unit=cg.rsplit("/", 1)[-1]))
+        a["cpu"] += p["cpu"]
+        a["rss"] += p["rss"]
+        a["pids"].append(pid)
+    return agents, sorted(apps.values(), key=lambda a: (-a["cpu"], -a["rss"])), system
+
+
+# ----------------------------------------------------------------- widgets --
+class Spark(Gtk.DrawingArea):
+    def __init__(self, hot=False):
+        super().__init__(content_height=30, hexpand=True)
+        self.values, self.hot, self.top = [], hot, 100.0
+        self.set_draw_func(self.draw)
+
+    def set(self, values, top=None, hot=None):
+        self.values = values
+        self.top = top or max(max(values or [1]), 1)
+        if hot is not None:
+            self.hot = hot
+        self.queue_draw()
+
+    def draw(self, _a, cr, w, h):
+        v = self.values
+        if len(v) < 2:
+            return
+        pts = [(i * w / (HISTORY - 1) + w * (HISTORY - len(v)) / (HISTORY - 1), h - 2 - (h - 4) * min(x / self.top, 1))
+               for i, x in enumerate(v)]
+        col = (0.66, 0.77, 1.0) if self.hot else (0.70, 0.72, 0.74)
+        cr.move_to(pts[0][0], h)
+        for x, y in pts:
+            cr.line_to(x, y)
+        cr.line_to(pts[-1][0], h)
+        cr.close_path()
+        cr.set_source_rgba(*col, 0.14 if self.hot else 0.05)
+        cr.fill()
+        cr.move_to(*pts[0])
+        for x, y in pts[1:]:
+            cr.line_to(x, y)
+        cr.set_source_rgba(*col, 1)
+        cr.set_line_width(1.4)
+        cr.stroke()
+
+
+class Planet(Gtk.DrawingArea):
+    def __init__(self, amber=False):
+        super().__init__(content_width=20, content_height=14, valign=Gtk.Align.CENTER)
+        self.amber = amber
+        self.set_draw_func(self.draw)
+
+    def draw(self, _a, cr, w, h):
+        col = (0.91, 0.73, 0.42) if self.amber else (0.56, 0.69, 0.98)
+        cr.set_source_rgba(*col, 1)
+        cr.arc(w / 2, h / 2, 5, 0, 6.2832)
+        cr.fill()
+        cr.save()
+        cr.translate(w / 2, h / 2)
+        cr.rotate(-0.35)
+        cr.set_source_rgba(*col, 0.6)
+        cr.rectangle(-9, -0.8, 18, 1.6)
+        cr.fill()
+        cr.restore()
+
+
+def lbl(text, cls=None, xalign=0.0, width=None, hexpand=False, ellipsize=False):
+    w = Gtk.Label(label=text, xalign=xalign, hexpand=hexpand)
+    if cls:
+        for c in cls.split():
+            w.add_css_class(c)
+    if width:
+        w.set_size_request(width, -1)
+    if ellipsize:
+        w.set_ellipsize(3)
+    return w
+
+
+def pill(text=None, icon=None, tip=None, cb=None, cls=""):
+    b = Gtk.Button(label=text) if text else Gtk.Button(icon_name=icon)
+    b.add_css_class("pill")
+    for c in cls.split():
+        b.add_css_class(c)
+    if tip:
+        b.set_tooltip_text(tip)
+    if cb:
+        b.connect("clicked", lambda *_: cb())
+    b.set_valign(Gtk.Align.CENTER)
+    return b
+
+
+COLS = (70, 90, 170, 96)   # CPU, Memory, Where, actions
+
+
+def row(name_widget, cpu=None, mem=None, where="", actions=None, cls="", bar=None):
+    r = Gtk.Box(spacing=12)
+    r.add_css_class("row")
+    for c in cls.split():
+        r.add_css_class(c)
+    name_widget.set_hexpand(True)
+    r.append(name_widget)
+    if bar is not None:
+        pb = Gtk.ProgressBar(fraction=min(bar / 100, 1), valign=Gtk.Align.CENTER)
+        pb.add_css_class("share")
+        if "agent" in cls:
+            pb.add_css_class("agent")
+        r.append(pb)
+    r.append(lbl(cpu if isinstance(cpu, str) else (f"{cpu:.0f}%" if cpu is not None else ""), "num", 1, COLS[0]))
+    r.append(lbl(mem if isinstance(mem, str) else (human(mem) if mem is not None else ""), "num", 1, COLS[1]))
+    r.append(lbl(where, "num", 1, COLS[2], ellipsize=True))
+    act = Gtk.Box(spacing=6, halign=Gtk.Align.END)
+    act.set_size_request(COLS[3], -1)
+    for a in actions or []:
+        act.append(a)
+    r.append(act)
+    return r
+
+
+def name_box(title, sub=None, lead=None, bold=False):
+    b = Gtk.Box(spacing=10)
+    if lead is not None:
+        b.append(lead)
+    t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+    t.append(lbl(title, "name b" if bold else "name", ellipsize=True))
+    if sub:
+        t.append(lbl(sub, "sub", ellipsize=True))
+    b.append(t)
+    return b
+
+
+def ago(ts):
+    s = int(time.time() - ts)
+    if s < 60:
+        return "just now"
+    if s < 3600:
+        return f"{s // 60} min ago"
+    return f"{s // 3600} h ago"
+
+
+def what(p):
+    """A short human name for what a process is doing."""
+    cmd = p["cmd"] or [p["comm"]]
+    exe = cmd[0].rsplit("/", 1)[-1]
+    if exe in ("node", "python3", "python", "bash", "sh", "bun", "deno", "npm", "npx") and len(cmd) > 1:
+        rest = []
+        for c in cmd[1:]:
+            if c == "-c":
+                break
+            if not c.startswith("-"):
+                rest.append(c.rsplit("/", 1)[-1])
+            if len(rest) == 2:
+                break
+        if rest:
+            exe = f"{exe} {' '.join(rest)}"
+    exe = " ".join(exe.split())
+    return exe if len(exe) <= 40 else exe[:39] + "…"
+
+
+def title(agent):
+    return agent[:1].upper() + agent[1:] if agent else "An agent"
+
+
+class Monitor(Gtk.ApplicationWindow):
+    def __init__(self, app, view="overview"):
+        super().__init__(application=app, title="System Monitor")
+        self.add_css_class("demesne-monitor")
+        self.set_default_size(1040, 720)
+        self.view, self.query, self.open_agents = view, "", set()
+        head = Gtk.HeaderBar()
+        chips = Gtk.Box(spacing=4)
+        chips.add_css_class("chips")
+        self.chip = {}
+        first = None
+        for key, text in (("overview", "Overview"), ("apps", "Apps"), ("agents", "Agents"), ("disk", "Disk")):
+            b = Gtk.ToggleButton(label=text)
+            if first:
+                b.set_group(first)
+            first = first or b
+            b.connect("toggled", self.on_chip, key)
+            chips.append(b)
+            self.chip[key] = b
+        head.pack_start(chips)
+        head.set_title_widget(Gtk.Box())
+        self.find = Gtk.SearchEntry(placeholder_text="Find a process or ask Demesne", width_request=270)
+        self.find.add_css_class("find")
+        self.find.connect("search-changed", self.on_find)
+        self.find.connect("activate", self.on_ask)
+        head.pack_end(self.find)
+        self.set_titlebar(head)
+
+        self.meters = Gtk.Box(homogeneous=True)
+        self.meters.add_css_class("meters")
+        self.m = {}
+        for key, text in (("cpu", "Processor"), ("mem", "Memory"), ("disk", "Disk"), ("net", "Network")):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            box.add_css_class("meter")
+            box.append(lbl(text, "lbl"))
+            val = Gtk.Label(xalign=0, use_markup=True)
+            val.add_css_class("val")
+            box.append(val)
+            sp = Spark()
+            box.append(sp)
+            self.meters.append(box)
+            self.m[key] = (val, sp)
+        self.strip_slot = Gtk.Box()
+        self.lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
+                       margin_top=16, margin_bottom=20, margin_start=24, margin_end=24)
+        page.append(self.meters)
+        page.append(self.strip_slot)
+        page.append(self.lists)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.set_child(page)
+        self.status = lbl("", "status")
+        self.status.set_valign(Gtk.Align.CENTER)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        body.append(scroll)
+        body.append(self.status)
+        self.set_child(body)
+        self.sampler = Sampler()
+        self.chip[view].set_active(True)
+        GLib.timeout_add(int(TICK * 1000), self.tick)
+        GLib.timeout_add(250, self.tick_once)
+
+    # -- events --
+    def on_chip(self, b, key):
+        if b.get_active():
+            self.view = key
+            self.render()
+
+    def on_find(self, e):
+        self.query = e.get_text().strip().lower()
+        self.render()
+
+    def on_ask(self, e):
+        text = e.get_text().strip()
+        if " " in text and shutil.which("demesne-composer"):
+            subprocess.Popen(["demesne-composer", "--ask", f"{text} (from System Monitor)"])
+            e.set_text("")
+
+    def control(self, sid, action):
+        subprocess.Popen(["demesne", "agent", action, sid])
+        GLib.timeout_add(600, self.tick_once)
+
+    def quit_app(self, a):
+        unit = a["unit"]
+        if unit.endswith((".scope", ".service")) and shutil.which("systemctl"):
+            subprocess.Popen(["systemctl", "--user", "stop", unit])
+        else:
+            for pid in a["pids"]:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+
+    def toggle_agent(self, sid):
+        self.open_agents ^= {sid}
+        self.render()
+
+    # -- data --
+    def tick_once(self):
+        self.tick()
+        return False
+
+    def tick(self):
+        self.data = self.sampler.sample()
+        self.agents, self.apps, self.system = group(self.data["procs"], sessions())
+        self.render()
+        return True
+
+    def render(self):
+        if not hasattr(self, "data"):
+            return
+        d, h = self.data, self.sampler.hist
+        agent_cpu = sum(a["cpu"] for a in self.agents)
+        hot = agent_cpu >= 25
+        val, sp = self.m["cpu"]
+        val.set_markup(f"{d['cpu']:.0f}%")
+        sp.set(h["cpu"], 100, hot)
+        used, total = d["mem"]
+        val, sp = self.m["mem"]
+        val.set_markup(f"{used / 2**30:.1f} <span size='small' foreground='{MUTED}'>of {total / 2**30:.0f} GB</span>")
+        sp.set(h["mem"], 100)
+        dused, dtotal = d["disk"]
+        val, sp = self.m["disk"]
+        val.set_markup(f"{dused / 2**30:.0f} <span size='small' foreground='{MUTED}'>of {dtotal / 2**30:.0f} GB</span>")
+        sp.set(h["disk"])
+        down, up = d["net"]
+        val, sp = self.m["net"]
+        if down >= up:
+            val.set_markup(f"{human(down).split()[0]} <span size='small' foreground='{MUTED}'>{human(down).split()[1]}/s down</span>")
+        else:
+            val.set_markup(f"{human(up).split()[0]} <span size='small' foreground='{MUTED}'>{human(up).split()[1]}/s up</span>")
+        sp.set(h["net"])
+        self.render_strip(agent_cpu)
+        child = self.lists.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self.lists.remove(child)
+            child = nxt
+        v = self.view
+        if v in ("overview", "agents"):
+            self.lists.append(lbl("Agents", "lab"))
+            self.lists.append(self.agent_rows(full=v == "agents"))
+        if v in ("overview", "apps"):
+            self.lists.append(lbl("Apps", "lab"))
+            self.lists.append(self.app_rows(limit=8 if v == "overview" else None))
+        if v == "disk":
+            self.lists.append(lbl("Disks", "lab"))
+            self.lists.append(self.disk_rows())
+        n = len(d["procs"])
+        self.status.set_label(f"{n} processes · {NCPU} cores · updates every {TICK:g} s")
+
+    def render_strip(self, agent_cpu):
+        c = self.strip_slot.get_first_child()
+        if c:
+            self.strip_slot.remove(c)
+        live = [a for a in self.agents if not a["paused"]]
+        paused = [a for a in self.agents if a["paused"]]
+        if not self.agents:
+            return
+        s = Gtk.Box(spacing=12, hexpand=True)
+        s.add_css_class("strip")
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        if live:
+            top = max(live, key=lambda a: a["cpu"])
+            s.append(Planet())
+            t.append(lbl(f"Agents are using {agent_cpu:.0f}% of the processor", "t"))
+            doing = what(top["procs"][0]) if top["procs"] else "working"
+            t.append(lbl(f"Most of it is {title(top['agent'])}, running {doing} · started {ago(top['started'])}", "s"))
+            s.append(t)
+            s.append(pill("Pause all", cb=lambda: [self.control(a["session"], "pause") for a in live]))
+        else:
+            s.add_css_class("paused")
+            s.append(Planet(amber=True))
+            names = ", ".join(title(a["agent"]) for a in paused)
+            t.append(lbl(f"{names} {'is' if len(paused) == 1 else 'are'} paused", "t"))
+            t.append(lbl("Nothing it started is using the processor until you resume it", "s"))
+            s.append(t)
+            s.append(pill("Resume", cb=lambda: [self.control(a["session"], "resume") for a in paused]))
+        self.strip_slot.append(s)
+
+    def header(self, where):
+        return row(lbl("Name"), "CPU", "Memory", where, cls="hdr first")
+
+    def agent_rows(self, full=False):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.add_css_class("rows")
+        box.append(self.header("Folder"))
+        q = self.query
+        shown = [a for a in self.agents if not q or q in a["agent"].lower() or any(q in what(p).lower() for p in a["procs"])]
+        if not shown:
+            r = Gtk.Box()
+            r.add_css_class("row")
+            r.append(lbl("No agents running" if not q else "No agent matches", "empty"))
+            box.append(r)
+        for a in shown:
+            sid = a["session"]
+            n = len(a["procs"])
+            doing = what(a["procs"][0]) if a["procs"] else "starting"
+            sub = "paused" if a["paused"] else f"running {doing} · {n} process{'es' if n != 1 else ''}"
+            acts = [pill(icon="media-playback-start-symbolic" if a["paused"] else "media-playback-pause-symbolic",
+                         tip="Resume" if a["paused"] else "Pause", cls="icon",
+                         cb=lambda s=sid, p=a["paused"]: self.control(s, "resume" if p else "pause")),
+                    pill(icon="media-playback-stop-symbolic", tip="Stop", cls="icon",
+                         cb=lambda s=sid: self.control(s, "stop"))]
+            nb = name_box(title(a["agent"]), sub, Planet(amber=a["paused"]), bold=True)
+            r = row(nb, a["cpu"], a["rss"], short_path(a["project"]), acts,
+                    cls="tall " + ("paused" if a["paused"] else "agent"), bar=a["cpu"])
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_x, s=sid: self.toggle_agent(s))
+            nb.add_controller(click)
+            box.append(r)
+            if full or sid in self.open_agents or not a["paused"]:
+                for p in a["procs"][: (None if full else 3)]:
+                    box.append(row(lbl(what(p), "name"), p["cpu"], p["rss"], f"pid {p['pid']}", cls="kid"))
+        return box
+
+    def app_rows(self, limit=None):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.add_css_class("rows")
+        box.append(self.header(""))
+        q = self.query
+        apps = [a for a in self.apps if not q or q in app_name(a["key"])[0].lower() or q in a["key"].lower()]
+        for a in apps[:limit]:
+            name, icon = app_name(a["key"])
+            img = Gtk.Image.new_from_gicon(icon) if icon else Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+            img.set_pixel_size(16)
+            n = len(a["pids"])
+            quit_b = Gtk.Button(icon_name="window-close-symbolic", tooltip_text=f"Quit {name}", valign=Gtk.Align.CENTER)
+            quit_b.add_css_class("quiet")
+            quit_b.connect("clicked", lambda *_x, a=a: self.quit_app(a))
+            box.append(row(name_box(name, None, img), a["cpu"], a["rss"],
+                           f"{n} process{'es' if n != 1 else ''}", [quit_b]))
+        s = self.system
+        if not q:
+            box.append(row(name_box("System and background", None,
+                                    Gtk.Image.new_from_icon_name("emblem-system-symbolic")),
+                           s["cpu"], s["rss"], f"{s['n']} processes"))
+        if not apps and q:
+            r = Gtk.Box()
+            r.add_css_class("row")
+            r.append(lbl("No app matches. Press Enter to ask Demesne.", "empty"))
+            box.append(r)
+        return box
+
+    def disk_rows(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.add_css_class("rows")
+        seen = set()
+        first = True
+        for line in read(PROC / "mounts").splitlines():
+            dev, mnt, fs = line.split()[:3]
+            if not dev.startswith("/dev/") or dev in seen:
+                continue
+            seen.add(dev)
+            try:
+                st = os.statvfs(mnt)
+            except OSError:
+                continue
+            total, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+            if not total:
+                continue
+            used = total - free
+            r = row(name_box(mnt, f"{dev} · {fs}"), f"{100 * used / total:.0f}%", human(used), f"{human(free)} free",
+                    cls="tall" + (" first" if first else ""), bar=100 * used / total)
+            box.append(r)
+            first = False
+        return box
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.demesne.Monitor", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def do_command_line(self, cl):
+        args = cl.get_arguments()[1:]
+        view = next((a[2:] for a in args if a in ("--overview", "--apps", "--agents", "--disk")), "overview")
+        win = self.get_active_window()
+        if not win:
+            css = Gtk.CssProvider()
+            css.load_from_string(CSS)
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            win = Monitor(self, view)
+        else:
+            win.chip[view].set_active(True)
+        win.present()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

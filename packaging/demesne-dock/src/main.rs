@@ -1,9 +1,11 @@
 //! Demesne's agents as planets in the COSMIC dock.
 //!
 //! One planet per recent chat in the Demesne engine (the agent harness's
-//! daemon on 127.0.0.1:7337), with a dot for its state: amber working, red
-//! asks you, green ready, grey asleep. Hover for its name; click to open it in
-//! the composer.
+//! daemon on 127.0.0.1:7337), after a hairline that splits them from the apps
+//! (the dock design "A · Slim capsule"). A working agent's planet wears the
+//! top bar's breathing blue light as a ring; one that waits for you wears a
+//! still amber ring (amber only ever means "waiting"); a ready one is plain and
+//! an asleep one dimmed. Hover for its name; click to open it in the composer.
 
 use cosmic::app::{Core, Task};
 use cosmic::iced::{self, Alignment, Background, Border, Color, Length, Subscription};
@@ -11,7 +13,7 @@ use cosmic::widget;
 use cosmic::Element;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const APP_ID: &str = "org.demesne.AgentPlanets";
 const MAX_PLANETS: usize = 4;
@@ -35,11 +37,15 @@ struct Planets {
     core: Core,
     agents: Vec<Agent>,
     online: bool,
+    started_at: Instant,
+    /// The breath of the working ring, 0..1.
+    phase: f32,
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Tick,
+    Frame,
     Loaded(Option<Vec<Agent>>),
     Open(Option<String>),
     Surface(cosmic::surface::Action<Message>),
@@ -57,19 +63,13 @@ fn planet_colour(id: &str) -> Color {
     rgb(PLANET_COLOURS[(h as usize) % PLANET_COLOURS.len()])
 }
 
-fn state_colour(state: State) -> Color {
-    match state {
-        State::Working => rgb(0xE7B96A),
-        State::Asks => rgb(0xEF8B8B),
-        State::Ready => rgb(0x71C994),
-        State::Asleep => rgb(0x565D75),
-    }
-}
+const BLUE_BRIGHT: u32 = 0xA9C4FF;
+const AMBER: u32 = 0xE7B96A;
 
 fn state_word(state: State) -> &'static str {
     match state {
         State::Working => "working",
-        State::Asks => "asks you",
+        State::Asks => "waiting for you",
         State::Ready => "ready",
         State::Asleep => "asleep",
     }
@@ -213,7 +213,7 @@ impl cosmic::Application for Planets {
     }
 
     fn init(core: Core, _flags: ()) -> (Self, Task<Message>) {
-        (Self { core, agents: Vec::new(), online: false }, refresh())
+        (Self { core, agents: Vec::new(), online: false, started_at: Instant::now(), phase: 1.0 }, refresh())
     }
 
     fn style(&self) -> Option<iced::theme::Style> {
@@ -221,12 +221,22 @@ impl cosmic::Application for Planets {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick)
+        let mut subs = vec![iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick)];
+        // The breathing ring: ~20 frames a second, only while an agent works.
+        if self.agents.iter().any(|a| a.state == State::Working) {
+            subs.push(iced::time::every(Duration::from_millis(50)).map(|_| Message::Frame));
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tick => return refresh(),
+            Message::Frame => {
+                // One breath every 3.2 s, the same as the top bar's pulse.
+                let t = self.started_at.elapsed().as_secs_f32();
+                self.phase = (t / 3.2 * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+            }
             Message::Loaded(Some(agents)) => {
                 self.online = true;
                 self.agents = agents;
@@ -250,7 +260,7 @@ impl cosmic::Application for Planets {
         let (size, _) = self.core.applet.suggested_size(false);
         let size = f32::from(size);
         let horizontal = self.core.applet.is_horizontal();
-        let mut items: Vec<Element<'_, Message>> = Vec::new();
+        let mut items: Vec<Element<'_, Message>> = vec![self.hairline(size, horizontal)];
         if self.agents.is_empty() {
             // One quiet planet: the composer, before any chat exists.
             let label = if self.online { "Demesne · no chats yet" } else { "Demesne engine is starting" };
@@ -270,33 +280,53 @@ impl cosmic::Application for Planets {
 }
 
 impl Planets {
+    /// The hairline between the pinned apps and the agents.
+    fn hairline(&self, size: f32, horizontal: bool) -> Element<'_, Message> {
+        let long = size * 0.7;
+        let (w, h) = if horizontal { (1.0, long) } else { (long, 1.0) };
+        let line = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
+            .width(Length::Fixed(w))
+            .height(Length::Fixed(h))
+            .class(cosmic::theme::Container::custom(|_| widget::container::Style {
+                background: Some(Background::Color(Color { a: 0.12, ..Color::WHITE })),
+                ..Default::default()
+            }));
+        let pad = if horizontal { [0.0, 6.0] } else { [6.0, 0.0] };
+        widget::container(line).padding(pad).into()
+    }
+
     fn planet(&self, size: f32, colour: Color, state: State, label: String, id: Option<String>) -> Element<'_, Message> {
-        let body = size * 0.62;
-        let dot = (size * 0.26).max(6.0);
+        let body = (size * 0.42).round();
+        let ring = (size * 0.74).round();
+        let dim = if state == State::Asleep { 0.4 } else { 1.0 };
         let sphere = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
             .width(Length::Fixed(body))
             .height(Length::Fixed(body))
             .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
-                background: Some(Background::Color(colour)),
-                border: Border { radius: (body / 2.0).into(), width: 1.0, color: Color { a: 0.35, ..Color::WHITE } },
+                background: Some(Background::Color(Color { a: dim, ..colour })),
+                border: Border { radius: (body / 2.0).into(), width: 1.0, color: Color { a: 0.25 * dim, ..Color::WHITE } },
                 ..Default::default()
             }));
-        let state_dot = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
-            .width(Length::Fixed(dot))
-            .height(Length::Fixed(dot))
+        // Working: the blue light breathing (35%..100%). Waiting: still amber.
+        let ring_colour = match state {
+            State::Working => Some(Color { a: 0.35 + 0.65 * self.phase, ..rgb(BLUE_BRIGHT) }),
+            State::Asks => Some(rgb(AMBER)),
+            State::Ready | State::Asleep => None,
+        };
+        let halo = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
+            .width(Length::Fixed(ring))
+            .height(Length::Fixed(ring))
             .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
-                background: Some(Background::Color(state_colour(state))),
-                border: Border { radius: (dot / 2.0).into(), width: 2.0, color: rgb(0x14161D) },
+                border: Border {
+                    radius: (ring / 2.0).into(),
+                    width: if ring_colour.is_some() { 1.5 } else { 0.0 },
+                    color: ring_colour.unwrap_or(Color::TRANSPARENT),
+                },
                 ..Default::default()
             }));
         let planet = iced::widget::stack![
+            widget::container(halo).center(Length::Fixed(size)),
             widget::container(sphere).center(Length::Fixed(size)),
-            widget::container(state_dot)
-                .width(Length::Fixed(size))
-                .height(Length::Fixed(size))
-                .align_x(Alignment::End)
-                .align_y(Alignment::End)
-                .padding([0.0, size * 0.12, size * 0.12, 0.0]),
         ]
         .width(Length::Fixed(size))
         .height(Length::Fixed(size));

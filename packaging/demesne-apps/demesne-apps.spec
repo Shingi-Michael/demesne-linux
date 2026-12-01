@@ -1,8 +1,8 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        6
-Summary:        Demesne desktop apps: Welcome, Ledger and Agents
+Release:        10
+Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
@@ -12,14 +12,18 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       demesne-cli
 Requires:       demesne-logos
-Requires:       demesne-shell
+Requires:       demesne-shell >= 0.1-12
+Requires:       gtk4-layer-shell
 Requires:       demesne-search
 
 %description
-The Welcome app ("Claim your demesne") runs once after the first login to pick
-an agent (or none), privacy defaults and light or dark. Ledger shows what agents
+Demesne's first run: before the first login, demesne-hello makes your account
+in the composer's look; after it, the composer shows you round on the real
+desktop (providers, how agents ask, and the keys that summon Demesne). Ledger shows what agents
 did, with an Undo per session. Agents shows running Keep sessions with a stop
-button and what each agent's charter allows.
+button and what each agent's charter allows. System Monitor shows how busy
+the computer is and who is making it busy: agents (with their processes,
+Pause and Stop) above apps.
 
 %prep
 
@@ -28,7 +32,10 @@ button and what each agent's charter allows.
 %install
 S=%{_sourcedir}
 install -Dm0644 $S/demesne_ui.py %{buildroot}%{_datadir}/demesne/py/demesne_ui.py
-for app in welcome ledger-app agents agent-launch; do
+for f in common hello system tour; do
+    install -Dm0644 $S/welcome/$f.py %{buildroot}%{_datadir}/demesne/welcome/$f.py
+done
+for app in welcome hello ledger-app agents agent-launch monitor; do
     install -Dm0755 $S/demesne-$app %{buildroot}%{_bindir}/demesne-$app
 done
 for d in $S/org.demesne.*.desktop; do
@@ -45,6 +52,7 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 
 %files
 %{_datadir}/demesne/py
+%{_datadir}/demesne/welcome
 %{_datadir}/demesne/badges
 %{_bindir}/demesne-*
 %{_datadir}/applications/org.demesne.*.desktop
@@ -53,9 +61,36 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.3-6
+* Tue Dec 01 2026 Demesne Developers - 0.3-10
 - Super+A opens the app library ("Ask or open"), as COSMIC and the library's
   design expect; starting your default agent moves to Super+Shift+D.
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-9
+- Print, Shift + Print and Super + Shift + S take screenshots with
+  demesne-capture (the Lens) instead of COSMIC's picker; Super + Shift + R
+  records the screen (press it again to stop).
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
+- New System Monitor (demesne-monitor), "Quiet tools": processor, memory,
+  disk and network meters, then Agents above Apps. Each running Keep session
+  shows the processes it started, its share of the processor and memory, its
+  folder, and Pause/Resume and Stop (demesne agent ...). Apps are grouped the
+  way the desktop launched them. Search filters; a sentence asks Demesne.
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-7
+- Super + . points at anything (demesne-point): pick a window, a panel, a
+  button or an area and the composer opens holding it.
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-6
+- New first run, "learn by doing". demesne-hello makes the first account
+  before anyone signs in, as a conversation in the composer's glass panel
+  (name, username, password, then the language, keyboard, time zone and
+  network it found, each one click to change).
+- After the first login the composer shows you round on the real desktop:
+  provider chips that sign in right there, a choice between agents asking
+  before each change or working freely, then a real ask pill dropping from
+  the top (allow it to save those choices), then the Demesne keys COSMIC has
+  bound, each ticked when you press it. Replaces the old Welcome window.
 
 * Tue Dec 01 2026 Demesne Developers - 0.3-5
 - Super+Space opens Demesne quick search (demesne-search). It replaces
