@@ -212,6 +212,7 @@ APPS = {
     "com.system76.CosmicPanelWorkspacesButton": ("M3 7h12v10H3zM9 4h12v10", ""),
     "com.system76.CosmicAppletWorkspaces": ("M3 7h12v10H3zM9 4h12v10", ""),
     "com.system76.CosmicInitialSetup": ("M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z", ""),
+    "org.demesne.Monitor": ("M3 12h4l2-6 4 12 2-6h6", ""),
     "org.demesne.Welcome": ("M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z", ""),
     "com.system76.CosmicSettings": None,  # already drawn (gear)
 }

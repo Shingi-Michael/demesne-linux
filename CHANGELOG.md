@@ -15,6 +15,10 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **System Monitor**: a new app in the "Quiet tools" look. Four meters
+  (processor, memory, disk, network), then Agents above Apps: each running
+  agent with the processes it started, its share of the machine, its folder,
+  and Pause and Stop. Apps are one row each, however many processes they run.
 - **First run, learn by doing**: first boot says hello in the composer's glass
   panel (your name, a password, then the language, keyboard, time zone and
   network it found, each one click to change) and makes the account, with
