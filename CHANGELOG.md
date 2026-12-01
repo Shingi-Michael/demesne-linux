@@ -20,6 +20,11 @@ The OS now wears the Demesne app's Milky Way look.
   hard it thinks, with the context ring beside it. The turn runs in place and
   asks there before it changes anything (Allow ↵, Always, Deny Esc). Cards on
   the right edge show Environment, Context, Changes (with Undo) and Agents.
+- **App library**: one glass sheet under the top bar, "Ask or open". The
+  field opens apps or asks Demesne; under it your dock's pinned apps, then
+  every app A to Z in one box. Typing turns it into rows; a sentence (or
+  nothing that matches) makes "Ask Demesne" the first row, naming the folder
+  and model, and Enter hands it to the composer. No folders to manage.
 - **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
   the greeting and the password box on the black of space.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as

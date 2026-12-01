@@ -99,6 +99,7 @@ Rules:
 | Boot splash | The black of space, a few stars that twinkle, the lit edge of a dark planet rising at the bottom; the mark, "Demesne" and "Milky Way" in the middle over a hairline progress line. Disk unlock is a glass pill with a dot per character. |
 | Login and lock | The wallpaper as a band across the top, "Welcome back" and the password box below (patched cosmic-greeter). |
 | Top bar | One slim strip of translucent ink that COSMIC blurs. Left: the app library (a constellation of nine stars, the middle one blue) and the workspaces. Middle: "Monday · 6:59 PM". Right: tray, sound, Bluetooth, network, battery, notifications, power. |
+| App library | One glass sheet under the top bar, 700 px wide with 24 px corners ("Ask or open", patched cosmic-app-library). A field that opens an app or asks Demesne; "Pinned" (the dock's apps, line icons over names); "All apps" A to Z in three columns inside one hairline box. Typing turns it into rows; a sentence, or nothing that matches, makes "Ask Demesne" the first row with the composer's folder and model, and Enter sends it to the composer. |
 | Dock | The glass capsule: the d mark (the composer), line-icon apps, agents as planets. |
 | Composer and cards | Glass over anything on Super; cards on the right edge. |
 | Notifications | Cards like the composer's (patched cosmic-notifications): 340 px, 12 px corners, the app on a header row over a hairline, the summary in semibold. Top right, under the bar. |
