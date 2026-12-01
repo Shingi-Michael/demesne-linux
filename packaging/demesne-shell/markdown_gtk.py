@@ -1,11 +1,13 @@
 """Markdown for the composer, drawn like the Demesne app's .markdown.
 
-The harness renders model replies as Markdown (apps/desktop/workspace/
-markdown.ts + live.css): paragraphs, headings, lists, inline code as small
-chips, fenced code on a darker plate, quotes, tables and links. GTK has no
-Markdown widget, so this turns the text into a column of GTK widgets with
-Pango markup inside. It is re-run as a reply streams in, so it never fails:
-anything it doesn't know stays as plain text.
+The harness renders model replies with marked (CommonMark + GFM) in
+apps/desktop/workspace/markdown.ts, styled by live.css: paragraphs, headings,
+nested lists, inline code as small chips, fenced code on a darker plate,
+quotes, tables and links. GTK has no Markdown widget, so this parses the reply
+with markdown-it-py (the same CommonMark rules, with GFM tables and
+strikethrough) and turns the tree into a column of GTK widgets with Pango
+markup inside. It is re-run as a reply streams in, so it never fails: if
+anything goes wrong the reply shows as plain text.
 """
 import re
 
@@ -14,14 +16,21 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
+try:
+    from markdown_it import MarkdownIt
+    from markdown_it.tree import SyntaxTreeNode
+    _MD = MarkdownIt("commonmark", {"breaks": False, "html": False}).enable(["table", "strikethrough"])
+except ImportError:  # pragma: no cover - the package Requires it
+    _MD = None
+
 MONO = "JetBrains Mono, DejaVu Sans Mono, monospace"
 
 CSS = """
 .md {{ font-size: 14px; color: {paper}; }}
 .md label {{ color: {paper}; }}
-.md .md-h1 {{ font-size: 19px; font-weight: 600; color: {strong}; letter-spacing: -0.3px; }}
-.md .md-h2 {{ font-size: 16px; font-weight: 600; color: {strong}; letter-spacing: -0.3px; }}
-.md .md-h3 {{ font-size: 14px; font-weight: 600; color: {strong}; }}
+.md .md-h1 {{ font-size: 19px; font-weight: 600; color: {strong}; letter-spacing: -0.3px; margin-top: 4px; }}
+.md .md-h2 {{ font-size: 16px; font-weight: 600; color: {strong}; letter-spacing: -0.3px; margin-top: 4px; }}
+.md .md-h3 {{ font-size: 14px; font-weight: 600; color: {strong}; margin-top: 2px; }}
 .md .md-bullet {{ color: {muted}; }}
 .md .md-pre {{ background: rgba(255,255,255,0.05); border-radius: 8px; padding: 10px 12px; }}
 .md .md-pre label {{ font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; color: {strong}; }}
@@ -40,47 +49,57 @@ def css(colors):
     return CSS.format(**colors)
 
 
-_CODE = re.compile(r"`([^`\n]+)`")
-_BOLD = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
-_ITAL = re.compile(r"(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])")
-_STRIKE = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")
-_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
-_AUTOLINK = re.compile(r"(?<![\"'(=])\bhttps?://[^\s<>)]+")
+_AUTOLINK = re.compile(r"\bhttps?://[^\s<>()\"']+[^\s<>()\"'.,;:!?]")
+_TASK = re.compile(r"^\[( |x|X)\]\s+")
 
 
-def inline(text, colors):
-    """Markdown inline syntax -> Pango markup. Code spans first, so nothing
-    inside them is read as emphasis."""
-    chips = []
+def _esc(text):
+    return GLib.markup_escape_text(text)
 
-    def keep(m):
-        chips.append(m.group(1))
-        return f"\ue000{len(chips) - 1}\ue000"
-    text = _CODE.sub(keep, text)
-    links = []
 
-    def keep_link(m):
-        links.append((m.group(1), m.group(2)))
-        return f"\ue001{len(links) - 1}\ue001"
-    text = _LINK.sub(keep_link, text)
-    text = GLib.markup_escape_text(text)
-    text = _AUTOLINK.sub(lambda m: f'<a href="{m.group(0)}">{m.group(0)}</a>', text)
-    text = _BOLD.sub(lambda m: f'<span weight="600" foreground="{colors["strong"]}">{m.group(2)}</span>', text)
-    text = _STRIKE.sub(r"<s>\1</s>", text)
-    text = _ITAL.sub(r"<i>\2</i>", text)
+def _text(text, colors):
+    """Plain text with bare web addresses made into links."""
+    out, last = [], 0
+    for m in _AUTOLINK.finditer(text):
+        out.append(_esc(text[last:m.start()]))
+        url = _esc(m.group(0))
+        out.append(f'<a href="{url}"><span foreground="{colors["blue"]}">{url}</span></a>')
+        last = m.end()
+    out.append(_esc(text[last:]))
+    return "".join(out)
 
-    def put_link(m):
-        label_text, url = links[int(m.group(1))]
-        return (f'<a href="{GLib.markup_escape_text(url)}">'
-                f'<span foreground="{colors["blue"]}">{GLib.markup_escape_text(label_text)}</span></a>')
-    text = re.sub("\ue001(\\d+)\ue001", put_link, text)
 
-    def put_chip(m):
-        code = GLib.markup_escape_text(chips[int(m.group(1))])
-        # A chip: monospace, a touch smaller, on a raised tone, with hair spaces.
-        return (f'<span font_family="{MONO}" size="90%" background="{colors["chip"]}" '
-                f'foreground="{colors["strong"]}"> {code} </span>')
-    return re.sub("\ue000(\\d+)\ue000", put_chip, text)
+def _inline(nodes, colors, in_link=False):
+    """markdown-it inline nodes -> Pango markup."""
+    out = []
+    for node in nodes:
+        t = node.type
+        if t == "text":
+            out.append(_esc(node.content) if in_link else _text(node.content, colors))
+        elif t == "code_inline":
+            # A chip: monospace, a touch smaller, on a raised tone, with hair spaces.
+            out.append(f'<span font_family="{MONO}" size="90%" background="{colors["chip"]}" '
+                       f'foreground="{colors["strong"]}"> {_esc(node.content)} </span>')
+        elif t == "strong":
+            out.append(f'<span weight="600" foreground="{colors["strong"]}">'
+                       f'{_inline(node.children, colors, in_link)}</span>')
+        elif t == "em":
+            out.append(f"<i>{_inline(node.children, colors, in_link)}</i>")
+        elif t == "s":
+            out.append(f"<s>{_inline(node.children, colors, in_link)}</s>")
+        elif t == "link":
+            href = _esc(str(node.attrs.get("href", "")))
+            out.append(f'<a href="{href}"><span foreground="{colors["blue"]}">'
+                       f'{_inline(node.children, colors, True)}</span></a>')
+        elif t == "image":
+            out.append(_esc(node.content or str(node.attrs.get("src", ""))))
+        elif t == "softbreak":
+            out.append(" ")
+        elif t == "hardbreak":
+            out.append("\n")
+        else:  # html_inline and anything new: show what was written
+            out.append(_esc(node.content or ""))
+    return "".join(out)
 
 
 def _para(markup, *classes, selectable=True):
@@ -97,145 +116,111 @@ def _para(markup, *classes, selectable=True):
     return lbl
 
 
-_FENCE = re.compile(r"^\s*(```+|~~~+)\s*([\w+#.-]*)\s*$")
-_HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_ITEM = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
-_TASK = re.compile(r"^\[( |x|X)\]\s+")
-_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
-_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+def _inline_of(node):
+    """The inline children of a paragraph, heading or table cell."""
+    kids = node.children or []
+    return kids[0].children if kids and kids[0].type == "inline" else []
 
 
-def _cells(line):
-    line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
-    if line.endswith("|"):
-        line = line[:-1]
-    return [c.strip() for c in line.split("|")]
+def _code(text, lang):
+    pre = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    pre.add_css_class("md-pre")
+    if lang:
+        pre.append(_para(_esc(lang), "md-lang", selectable=False))
+    code = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.CHAR)
+    code.set_text(text.rstrip("\n"))
+    code.set_selectable(True)
+    code.set_can_focus(False)
+    pre.append(code)
+    return pre
+
+
+def _list(node, colors, depth):
+    lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    ordered = node.type == "ordered_list"
+    start = int(node.attrs.get("start", 1)) if ordered else 0
+    for k, item in enumerate(node.children):
+        row = Gtk.Box(spacing=8)
+        row.set_margin_start(4 if depth == 0 else 0)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        body.set_hexpand(True)
+        kids = list(item.children)
+        bullet = f"{start + k}{item.markup or '.'}" if ordered else ("•", "◦", "▪")[min(depth, 2)]
+        # A GFM task item: "- [ ] do it" / "- [x] done".
+        if kids and kids[0].type == "paragraph":
+            inl = _inline_of(kids[0])
+            if inl and inl[0].type == "text" and (task := _TASK.match(inl[0].content)):
+                bullet = "☑" if task.group(1).lower() == "x" else "☐"
+                inl[0].token.content = inl[0].content[task.end():]
+        b = Gtk.Label(label=bullet, xalign=1, yalign=0)
+        b.add_css_class("md-bullet")
+        b.set_size_request(22 if ordered else 12, -1)
+        row.append(b)
+        for child in kids:
+            _block(child, body, colors, depth + 1)
+        row.append(body)
+        lst.append(row)
+    return lst
+
+
+def _table(node, colors):
+    grid = Gtk.Grid()
+    grid.add_css_class("md-table")
+    grid.set_halign(Gtk.Align.START)
+    r = 0
+    for section in node.children:  # thead, tbody
+        for tr in section.children:
+            for c, cell in enumerate(tr.children):
+                classes = ["md-cell"] + (["md-th"] if cell.type == "th" else []) + (["md-row-top"] if r else [])
+                lbl = _para(_inline(_inline_of(cell), colors), *classes)
+                style = str(cell.attrs.get("style", ""))
+                if "right" in style:
+                    lbl.set_xalign(1)
+                elif "center" in style:
+                    lbl.set_xalign(0.5)
+                lbl.set_hexpand(True)
+                grid.attach(lbl, c, r, 1, 1)
+            r += 1
+    return grid
+
+
+def _block(node, box, colors, depth=0):
+    t = node.type
+    if t == "paragraph":
+        box.append(_para(_inline(_inline_of(node), colors)))
+    elif t == "heading":
+        level = min(int(node.tag[1:]), 3)
+        box.append(_para(_inline(_inline_of(node), colors), f"md-h{level}"))
+    elif t in ("fence", "code_block"):
+        box.append(_code(node.content, (node.info or "").split(" ")[0]))
+    elif t in ("bullet_list", "ordered_list"):
+        box.append(_list(node, colors, depth))
+    elif t == "blockquote":
+        q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        q.add_css_class("md-quote")
+        for child in node.children:
+            _block(child, q, colors, depth)
+        box.append(q)
+    elif t == "hr":
+        hr = Gtk.Box()
+        hr.add_css_class("md-rule")
+        box.append(hr)
+    elif t == "table":
+        box.append(_table(node, colors))
+    elif node.content:  # html_block and the like: the text as written
+        box.append(_para(_esc(node.content.rstrip("\n"))))
 
 
 def render(text, colors):
     """The whole reply as one vertical box of blocks."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     box.add_css_class("md")
-    lines = text.replace("\r\n", "\n").split("\n")
-    i, n = 0, len(lines)
-    para = []
-
-    def flush():
-        if para:
-            box.append(_para(inline(" ".join(s.strip() for s in para), colors)))
-            para.clear()
-
-    while i < n:
-        line = lines[i]
-        fence = _FENCE.match(line)
-        if fence:
-            flush()
-            mark, lang = fence.group(1), fence.group(2)
-            body = []
-            i += 1
-            while i < n and not lines[i].strip().startswith(mark[:3]):
-                body.append(lines[i])
-                i += 1
-            i += 1  # the closing fence (or the end while streaming)
-            pre = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            pre.add_css_class("md-pre")
-            if lang:
-                pre.append(_para(GLib.markup_escape_text(lang), "md-lang", selectable=False))
-            code = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.CHAR)
-            code.set_text("\n".join(body))
-            code.set_selectable(True)
-            code.set_can_focus(False)
-            pre.append(code)
-            box.append(pre)
-            continue
-        if not line.strip():
-            flush()
-            i += 1
-            continue
-        head = _HEAD.match(line)
-        if head:
-            flush()
-            level = min(len(head.group(1)), 3)
-            box.append(_para(inline(head.group(2), colors), f"md-h{level}"))
-            i += 1
-            continue
-        if _RULE.match(line):
-            flush()
-            hr = Gtk.Box()
-            hr.add_css_class("md-rule")
-            box.append(hr)
-            i += 1
-            continue
-        if line.lstrip().startswith(">"):
-            flush()
-            quoted = []
-            while i < n and lines[i].lstrip().startswith(">"):
-                quoted.append(lines[i].lstrip()[1:].lstrip())
-                i += 1
-            q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            q.add_css_class("md-quote")
-            q.append(render("\n".join(quoted), colors))
-            box.append(q)
-            continue
-        if "|" in line and i + 1 < n and _TABLE_SEP.match(lines[i + 1]):
-            flush()
-            rows = [_cells(line)]
-            i += 2
-            while i < n and "|" in lines[i] and lines[i].strip():
-                rows.append(_cells(lines[i]))
-                i += 1
-            grid = Gtk.Grid()
-            grid.add_css_class("md-table")
-            grid.set_halign(Gtk.Align.START)
-            for r, cells in enumerate(rows):
-                for c, cell in enumerate(cells):
-                    lbl = _para(inline(cell, colors), "md-cell", *(["md-th"] if r == 0 else []))
-                    if r:
-                        lbl.add_css_class("md-row-top")
-                    grid.attach(lbl, c, r, 1, 1)
-            box.append(grid)
-            continue
-        item = _ITEM.match(line)
-        if item:
-            flush()
-            lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            base = len(item.group(1))
-            while i < n:
-                m = _ITEM.match(lines[i])
-                if not m:
-                    # A wrapped continuation line belongs to the last item.
-                    if lines[i].strip() and lines[i].startswith(" ") and lst.get_last_child():
-                        last = lst.get_last_child().get_last_child()
-                        last.set_markup(last.get_label() + " " + inline(lines[i].strip(), colors))
-                        i += 1
-                        continue
-                    break
-                depth = 1 if len(m.group(1)) > base else 0
-                marker, body = m.group(2), m.group(3)
-                row = Gtk.Box(spacing=8)
-                row.set_margin_start(8 + 18 * depth)
-                task = _TASK.match(body)
-                if task:
-                    bullet = "☑" if task.group(1).lower() == "x" else "☐"
-                    body = body[task.end():]
-                elif marker[0].isdigit():
-                    bullet = marker
-                else:
-                    bullet = "•" if depth == 0 else "◦"
-                b = Gtk.Label(label=bullet, xalign=1, yalign=0)
-                b.add_css_class("md-bullet")
-                b.set_size_request(14 if not marker[0].isdigit() else 20, -1)
-                row.append(b)
-                p = _para(inline(body, colors))
-                p.set_hexpand(True)
-                row.append(p)
-                lst.append(row)
-                i += 1
-            box.append(lst)
-            continue
-        para.append(line)
-        i += 1
-    flush()
+    try:
+        tree = SyntaxTreeNode(_MD.parse(text))
+        for node in tree.children:
+            _block(node, box, colors)
+    except Exception:  # never lose the reply over a rendering problem
+        while (child := box.get_first_child()):
+            box.remove(child)
+        box.append(_para(_esc(text)))
     return box
