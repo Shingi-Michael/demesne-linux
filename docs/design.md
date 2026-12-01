@@ -99,14 +99,14 @@ Rules:
 | Boot splash | The black of space, a few stars that twinkle, the lit edge of a dark planet rising at the bottom; the mark, "Demesne" and "Milky Way" in the middle over a hairline progress line. Disk unlock is a glass pill with a dot per character. |
 | Login and lock | The wallpaper as a band across the top, "Welcome back" and the password box below (patched cosmic-greeter). |
 | Top bar | One slim strip of translucent ink that COSMIC blurs. Left: the app library (a constellation of nine stars, the middle one blue) and the workspaces. Middle: "Monday · 6:59 PM". Right: tray, sound, Bluetooth, network, battery, notifications, power. |
-| App library | One glass sheet under the top bar, 700 px wide with 24 px corners ("Ask or open", patched cosmic-app-library). A field that opens an app or asks Demesne; "Pinned" (the dock's apps, line icons over names); "All apps" A to Z in three columns inside one hairline box. Typing turns it into rows; a sentence, or nothing that matches, makes "Ask Demesne" the first row with the composer's folder and model, and Enter sends it to the composer. |
-| Dock | The glass capsule: the d mark (the composer), line-icon apps, agents as planets. |
+| App library | One glass sheet under the top bar, 700 px wide with 24 px corners ("Ask or open", patched cosmic-app-library). A field that opens an app or asks Demesne; "Pinned" (the dock's apps, icons over names); "All apps" A to Z in three columns inside one hairline box. Typing turns it into rows; a sentence, or nothing that matches, makes "Ask Demesne" the first row with the composer's folder and model, and Enter sends it to the composer. |
+| Dock | The glass capsule: the d mark (the composer), app icons, agents as planets. |
 | Composer and cards | Glass over anything on Super; cards on the right edge. |
 | Notifications | Cards like the composer's (patched cosmic-notifications): 340 px, 12 px corners, the app on a header row over a hairline, the summary in semibold. Top right, under the bar. |
 | Settings | Milky Way Night and Dawn are theme bundles in Appearance, with their wallpapers. Corners 10 to 12 px, a quiet 1 px focus outline instead of a thick accent one. |
 | Files | Demesne folders (night-blue with a hairline rim, a blue line glyph for special folders) and file types (a dark page, a glyph in the type's colour, a short label). |
 | Terminal | Milky Way colours and JetBrains Mono 13 by default. |
-| Icons | Apps are line drawings in starlight, as in the dock. Folders and files as above (`branding/icons.py`). Interface icons stay COSMIC's symbolic set. |
+| Icons | Plain, familiar app icons: a rounded square (14 px corners at 64) in the app's own colour, lit softly from the top, with a simple white drawing; Text Editor and Calendar are white with a dark drawing. Blue folders with white glyphs, white file pages with a coloured glyph. All from `branding/icons.py`. Interface icons stay COSMIC's symbolic set. |
 
 Previews of each are in the project's `design/` folder.
 
