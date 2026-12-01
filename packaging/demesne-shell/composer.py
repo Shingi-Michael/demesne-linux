@@ -534,6 +534,22 @@ class Composer(Gtk.Application):
         self.window.present()
         self.input.grab_focus()
 
+    def _on_active(self, window, _pspec):
+        if window.is_active():
+            self._was_active = True
+        elif getattr(self, "_was_active", False) and window.get_visible():
+            self._was_active = False
+            # Leave the cards up while a turn runs or asks you something.
+            GLib.timeout_add(120, self._away)
+
+    def _away(self):
+        if not self.window.is_active() and self.window.get_visible():
+            self.picker.set_reveal_child(False)
+            self.window.set_visible(False)
+            if not (self.working or self.ask):
+                self.cards_window.set_visible(False)
+        return False
+
     def hide(self):
         self.picker.set_reveal_child(False)
         self.window.set_visible(False)
@@ -548,7 +564,14 @@ class Composer(Gtk.Application):
         self.window = Gtk.Window(application=self, title="Composer")
         self.window.add_css_class("dm-layer")
         self.window.set_default_size(796, -1)
-        gtk_layer(self.window, Layer.Layer.OVERLAY, {Layer.Edge.BOTTOM}, {}, Layer.KeyboardMode.EXCLUSIVE)
+        # The composer floats over your work without taking it over: it sits
+        # in the top layer (under fullscreen windows and the lock screen), it
+        # takes the keyboard only while you are in it (COSMIC focuses an
+        # on-demand top-layer surface when it maps), and clicking any other
+        # window puts it away (Super brings it back; a running turn carries on
+        # and its cards stay).
+        gtk_layer(self.window, Layer.Layer.TOP, {Layer.Edge.BOTTOM}, {}, Layer.KeyboardMode.ON_DEMAND)
+        self.window.connect("notify::is-active", self._on_active)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         outer.set_size_request(796, -1)
@@ -938,6 +961,8 @@ class Composer(Gtk.Application):
                 self._turn_foot(kind)
             if self.window.get_visible():
                 self.refresh_engine()
+            else:  # put away mid-turn: the cards go once it is done
+                self.cards_window.set_visible(False)
         elif kind == "turn.reverted":
             self.changes = []
             self._update_cards()
@@ -965,6 +990,10 @@ class Composer(Gtk.Application):
     def _ensure_steps(self):
         """Tool calls sit in the response column (a 2 px rule on the left that
         turns blue while the turn runs), as in the Demesne app."""
+        if self.reply_box and not self.steps_box:
+            # The words before this tool call: draw them in full now, before
+            # the next ones start a new reply under the call.
+            self._render_reply()
         if not self.response:
             self.response = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             self.response.add_css_class("response")

@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        7
+Release:        8
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -11,6 +11,7 @@ BuildArch:      noarch
 Requires:       python3
 Requires:       python3-gobject
 Requires:       python3-cairo
+Requires:       python3dist(markdown-it-py)
 Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       demesne-engine >= 0.1-2
@@ -24,7 +25,8 @@ to do, pick Ask, Auto or Plan, the folder it works in, the model and how hard
 it thinks, and watch the context ring. The turn runs in place above the input
 and asks there before it changes anything. While the composer is open, cards
 on the right edge show the environment, context, changes (with Undo) and your
-agents. Esc puts it away; the turn keeps running.
+agents. Esc, Super or a click on another window puts it away; the turn keeps
+running.
 
 %prep
 
@@ -51,6 +53,14 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-8
+- Replies are parsed by markdown-it-py (CommonMark with GFM tables and
+  strikethrough) like the app's marked: nested lists, code blocks inside
+  list items, task lists, escapes and links render properly.
+- The composer no longer takes over the screen: it sits in the top layer
+  (under fullscreen windows), takes the keyboard only while you are in it,
+  and clicking another window puts it away. Cards stay while a turn runs.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-7
 - The composer looks like the Demesne app: the halo (a blue light runs round
   the panel while working, amber arc while it waits on you, red dash on a
