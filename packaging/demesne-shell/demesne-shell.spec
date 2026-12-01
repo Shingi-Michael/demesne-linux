@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        10
+Release:        11
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -59,6 +59,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-11
+- The composer tells the compositor what the agent is doing
+  ($XDG_RUNTIME_DIR/demesne/agent: working, asking or idle), so the window
+  it works in carries the same light
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-10
 - `demesne-composer --ask "<text>"` shows the composer and sends the text, for
   the app library's "Ask Demesne" row. The composer keeps its model in its

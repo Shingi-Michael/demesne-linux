@@ -303,6 +303,24 @@ def gtk_layer(window, layer, anchors, margins, keyboard):
     Layer.set_exclusive_zone(window, -1 if Layer.Edge.BOTTOM in anchors else 0)
 
 
+def agent_state(state):
+    """Tell the compositor what the agent is doing, so the window it works in
+    carries the same light (Demesne's cosmic-comp: a blue light along its
+    title bar while working, an amber edge while it waits on you)."""
+    word = {"work": "working", "wait": "asking"}.get(state, "idle")
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    if not run:
+        return
+    try:
+        d = pathlib.Path(run) / "demesne"
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / ".agent.tmp"
+        tmp.write_text(word + "\n")
+        tmp.replace(d / "agent")
+    except OSError:
+        pass
+
+
 class Rim(Gtk.DrawingArea):
     """The halo: the panel's edge carries the turn's state, as in the Demesne
     app (workspace.css "The rim says the state"). Working: a blue light runs
@@ -315,6 +333,7 @@ class Rim(Gtk.DrawingArea):
         super().__init__()
         self.radius = radius
         self.state = None
+        agent_state(None)  # a turn left over from before a restart is over
         self.t0 = time.monotonic()
         self._tick = None
         self.set_can_target(False)
@@ -324,6 +343,7 @@ class Rim(Gtk.DrawingArea):
         if state == self.state:
             return
         self.state = state
+        agent_state(state)
         if state == "work" and self._tick is None:
             self._tick = self.add_tick_callback(lambda *_: (self.queue_draw(), True)[1])
         elif state != "work" and self._tick is not None:
