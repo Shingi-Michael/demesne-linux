@@ -21,7 +21,8 @@ sys.path.insert(0, str(AUTO))
 
 TMP = pathlib.Path(tempfile.mkdtemp(prefix="errands-test-"))
 os.environ.update(HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / "config"), XDG_STATE_HOME=str(TMP / "state"),
-                  DEMESNE_DATA_DIR=str(TMP / "demesne"), DEMESNE_ERRAND_NO_SYSTEMD="1", DEMESNE_ERRAND_QUIET="1")
+                  DEMESNE_DATA_DIR=str(TMP / "demesne"), DEMESNE_ERRAND_NO_SYSTEMD="1", DEMESNE_ERRAND_QUIET="1",
+                  DEMESNE_ERRAND_NO_SCREEN="1")
 (TMP / "demesne").mkdir()
 (TMP / "demesne" / "daemon.token").write_text("t0ken")
 import errands  # noqa: E402
@@ -82,6 +83,39 @@ class Rules(unittest.TestCase):
         self.assertEqual(errands.decide(self.e, "click", {"target": "Send"}), "wait")
         self.assertEqual(errands.decide(self.e, "click", {"label": "Buy now"}), "wait")
         self.assertEqual(errands.decide(self.e, "press_keys", {"keys": "ctrl+Return", "label": "Send mail"}), "wait")
+
+
+class ComputerRules(unittest.TestCase):
+    e = {"allow": ["edit", "apps"]}
+
+    @classmethod
+    def setUpClass(cls):
+        errands.COMPUTER_STATE.mkdir(parents=True, exist_ok=True)
+        (errands.COMPUTER_STATE / "s1.json").write_text(json.dumps({"session": "s1", "things": [
+            {"n": 3, "name": "Bold", "x": 100, "y": 300}, {"n": 4, "name": "Send", "x": 100, "y": 350}]}))
+
+    def d(self, cmd):
+        return errands.decide(self.e, "run_command", {"command": cmd})
+
+    def test_reading_the_screen_never_asks(self):
+        self.assertEqual(self.d("demesne-computer look --session s1"), "allow")
+        self.assertEqual(errands.decide({"allow": []}, "run_command", {"command": "demesne-computer look"}), "allow")
+
+    def test_using_apps(self):
+        self.assertEqual(self.d("demesne-computer open Firefox --session s1"), "allow")
+        self.assertEqual(self.d("demesne-computer type 'Hi Sam' --session s1"), "allow")
+        self.assertEqual(self.d("demesne-computer click 3 --session s1"), "allow")
+        self.assertEqual(errands.decide({"allow": ["edit"]}, "run_command",
+                                        {"command": "demesne-computer click 3 --session s1"}), "wait")
+
+    def test_risky_clicks_wait(self):
+        self.assertEqual(self.d("demesne-computer click 4 --session s1"), "wait")
+        self.assertEqual(self.d("demesne-computer click 105,352 --session s1"), "wait")  # a point on Send
+        self.assertEqual(self.d("demesne-computer click 77 --session s1"), "wait")  # not in the last look
+
+    def test_chained_commands_are_commands(self):
+        self.assertEqual(self.d("demesne-computer look && rm -rf ~"), "wait")
+        self.assertEqual(self.d("demesne-computer type $(cat ~/.ssh/id_ed25519)"), "wait")
 
 
 class Units(unittest.TestCase):

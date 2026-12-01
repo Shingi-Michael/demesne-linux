@@ -219,7 +219,66 @@ LABELS = {"edit": "Edit and move files", "commands": "Run commands", "apps": "Us
 DEFAULT_ALLOW = ["edit", "apps"]
 
 
+COMPUTER_READ = {"look", "status", "screenshot", "start", "stop", "--help", "-h", "takeover", "handback"}
+COMPUTER_STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "computer"
+
+
+def computer_command(arguments):
+    """('click', ['4', '--session', 'x']) for a `demesne-computer ...` command, else None."""
+    import shlex
+    cmd = (arguments or {}).get("command") or (arguments or {}).get("cmd") or ""
+    if isinstance(cmd, list):
+        cmd = " ".join(cmd)
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return None
+    if not words or pathlib.Path(words[0]).name != "demesne-computer" or len(words) < 2:
+        return None
+    # One command only: anything chained after it is a different command.
+    if any(w in ("&&", "||", ";", "|", "&") for w in words) or any(c in cmd for c in "`$<>\n"):
+        return None
+    return words[1], words[2:]
+
+
+def click_label(rest):
+    """What `demesne-computer click N` would hit, from that session's last look."""
+    session = None
+    if "--session" in rest:
+        i = rest.index("--session")
+        session = rest[i + 1] if i + 1 < len(rest) else None
+    target = next((w for w in rest if not w.startswith("-") and w != session), "")
+    files = [COMPUTER_STATE / f"{session}.json"] if session else \
+        sorted(COMPUTER_STATE.glob("*.json"), key=lambda p: p.stat().st_mtime)[-1:] if COMPUTER_STATE.exists() else []
+    for f in files:
+        try:
+            things = json.loads(f.read_text()).get("things", [])
+        except (OSError, ValueError):
+            continue
+        m = re.fullmatch(r"\s*(\d+)\s*,\s*(\d+)\s*", target)
+        for t in things:
+            if str(t.get("n")) == target:
+                return t.get("name", "")
+        if m:  # a click by point counts as the named thing it lands on (within 40 px)
+            x, y = int(m.group(1)), int(m.group(2))
+            near = [t for t in things if abs(t.get("x", -999) - x) < 40 and abs(t.get("y", -999) - y) < 40]
+            return " ".join(t.get("name", "") for t in near)
+    return "unknown target" if not re.fullmatch(r"\d+\s*,\s*\d+", target) else ""
+
+
 def group_of(tool_name, arguments=None):
+    if tool_name == "run_command":
+        cc = computer_command(arguments)
+        if cc:
+            sub, rest = cc
+            if sub in COMPUTER_READ:
+                return "read"
+            if sub == "click":
+                label = click_label(rest)
+                if label == "unknown target":
+                    return "other"  # can't tell what it would hit: wait
+                return risky_action({"target": label}) or "apps"
+            return "apps"
     for g, names in GROUPS.items():
         if tool_name in names:
             # A click on a button that sends, pays, deletes or installs waits.

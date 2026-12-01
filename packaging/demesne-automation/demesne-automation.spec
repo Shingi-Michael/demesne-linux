@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        1
+Release:        2
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -14,6 +14,13 @@ Requires:       libnotify
 Requires:       demesne-engine >= 0.1-2
 # The runner talks to the engine through the shell's client (demesne_engine.py).
 Requires:       demesne-shell >= 0.1-12
+# Computer use: the errand's own screen (nested sway), its keyboard (wtype),
+# pictures (grim) and what is on screen (AT-SPI).
+Requires:       sway
+Requires:       wtype
+Requires:       grim
+Requires:       python3-gobject
+Requires:       at-spi2-core
 
 %description
 Type something with a when in it into the composer ("every weekday at 7,
@@ -26,6 +33,13 @@ installing always wait for you. Every step goes to the journal for the
 Ledger, the engine keeps what each run changed for Undo, and
 `demesne-errand pause` stops everything at once.
 
+Errands can use apps too. demesne-computer gives each run its own screen, a
+window on your desktop with its own pointer and keyboard: it opens apps,
+reads what is on screen from the accessibility tree, clicks things by name,
+types and presses keys. A click on anything that sends, pays, deletes or
+installs waits for you, and clicking inside the errand's window takes over
+until you hand it back.
+
 %prep
 
 %build
@@ -34,12 +48,23 @@ Ledger, the engine keeps what each run changed for Undo, and
 S=%{_sourcedir}
 install -Dm0644 $S/errands.py %{buildroot}%{_datadir}/demesne/automation/errands.py
 install -Dm0755 $S/demesne-errand %{buildroot}%{_bindir}/demesne-errand
+install -Dm0755 $S/demesne-computer %{buildroot}%{_bindir}/demesne-computer
 
 %files
 %{_datadir}/demesne/automation
 %{_bindir}/demesne-errand
+%{_bindir}/demesne-computer
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-2
+- Computer use: demesne-computer start/open/look/click/type/keys/scroll/
+  focus/screenshot/takeover/handback/stop. Each errand run gets a nested sway
+  screen with a persistent virtual pointer (a small Wayland client in the
+  tool) and wtype for keys; look lists numbered things from AT-SPI. The
+  errand's rules read demesne-computer commands: look never asks, using apps
+  is allowed, clicks on Send/Pay/Delete/Install (by number or by point) wait,
+  and anything chained after it counts as a plain command.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-1
 - Errands: demesne-errand add/list/run/remove/pause/resume/report/answer/undo.
   The when is read with plain rules (weekdays, days, weekends, mornings,

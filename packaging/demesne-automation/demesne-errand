@@ -125,6 +125,17 @@ It runs: {when}.
 
 Do it start to finish without asking questions; choose sensible defaults and say what you chose. Anything that sends, deletes, pays or installs will wait for Mike's approval: prepare it fully, ask once, and carry on with the rest. End with two or three short lines saying what you did and what, if anything, waits for him."""
 
+COMPUTER = """
+
+You have your own screen for using apps (a window on Mike's desktop he can watch). Use it when the job needs an app rather than files or commands:
+  demesne-computer open APP --session {s}        (Firefox, Notes, Files, Mail, Terminal, or a .desktop id)
+  demesne-computer look --session {s}            windows and numbered things you can click or type in
+  demesne-computer click N --session {s}         click thing N from the last look (or X,Y from a screenshot)
+  demesne-computer type "TEXT" --session {s}     type into whatever has focus (click a field first)
+  demesne-computer keys ctrl+s --session {s}     key presses: enter, tab, ctrl+l, ctrl+a ...
+  demesne-computer scroll down 3 --session {s} / focus wN --session {s} / screenshot --session {s}
+Run one demesne-computer command at a time and `look` again after anything changes the screen. Clicking something that sends, pays, deletes or installs waits for Mike. If a command says "taken over", Mike is using the screen: stop using it and finish what you can without it."""
+
 
 class Runner:
     def __init__(self, errand):
@@ -164,7 +175,11 @@ class Runner:
             self.run["session"] = sess["id"]
             stream = self.engine.EventStream(sess["id"], 0, self.on_event)
             stream.start()
-            turn = self.engine.submit(sess["id"], PROMPT.format(task=self.errand["task"], when=self.errand["when"]["label"].lower() + (" (a file just changed there; look for new files)" if self.errand["when"]["kind"] == "path" else "")), "ask")
+            when = self.errand["when"]["label"].lower()
+            if self.errand["when"]["kind"] == "path":
+                when += " (a file just changed there; look for new files)"
+            prompt = PROMPT.format(task=self.errand["task"], when=when) + self.start_computer()
+            turn = self.engine.submit(sess["id"], prompt, "ask")
             self.run["turn"] = turn["id"]
             self.run["status"] = "running"
             self.save()
@@ -185,9 +200,31 @@ class Runner:
         stream.stop()
         return self.run
 
+    def start_computer(self):
+        """The errand's own screen, if it may use apps and there's a desktop."""
+        if "apps" not in self.errand.get("allow", errands.DEFAULT_ALLOW) or os.environ.get("DEMESNE_ERRAND_NO_SCREEN"):
+            return ""
+        session = f"errand-{self.run['id']}"
+        try:
+            r = subprocess.run(["demesne-computer", "start", "--session", session], capture_output=True, text=True,
+                               timeout=30, env=dict(os.environ, DEMESNE_ERRAND=self.errand["id"]))
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if r.returncode:
+            self.log("screen", f"No screen for apps: {(r.stderr or r.stdout).strip()}")
+            return ""
+        self.run["screen"] = session
+        return COMPUTER.format(s=session)
+
+    def stop_computer(self):
+        if self.run.get("screen"):
+            subprocess.run(["demesne-computer", "stop", "--session", self.run["screen"]], capture_output=True,
+                           timeout=15)
+
     def finish(self, status, note=None):
         if self.run["ended"]:
             return
+        self.stop_computer()
         self.run["status"] = status
         self.run["ended"] = now_iso()
         if note and not self.run["summary"].strip():
