@@ -15,6 +15,14 @@
 static struct wl_event_queue *queue;
 static struct wl_compositor *compositor;
 static struct ext_background_effect_manager_v1 *manager;
+static uint32_t capabilities;
+
+static void manager_capabilities(void *data, struct ext_background_effect_manager_v1 *m, uint32_t flags) {
+    (void)data; (void)m;
+    capabilities = flags;
+}
+
+static const struct ext_background_effect_manager_v1_listener manager_listener = { manager_capabilities };
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -22,7 +30,10 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     if (strcmp(interface, wl_compositor_interface.name) == 0)
         compositor = wl_registry_bind(registry, name, &wl_compositor_interface, version < 4 ? version : 4);
     else if (strcmp(interface, ext_background_effect_manager_v1_interface.name) == 0)
+    {
         manager = wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, 1);
+        ext_background_effect_manager_v1_add_listener(manager, &manager_listener, NULL);
+    }
 }
 
 static void global_remove(void *data, struct wl_registry *registry, uint32_t name) {
@@ -34,7 +45,7 @@ static const struct wl_registry_listener registry_listener = { global, global_re
 /* 1 when the compositor can blur. */
 int demesne_blur_init(struct wl_display *display) {
     if (manager)
-        return 1;
+        return compositor && (capabilities & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR);
     if (!display)
         return 0;
     queue = wl_display_create_queue(display);
@@ -43,9 +54,10 @@ int demesne_blur_init(struct wl_display *display) {
     struct wl_registry *registry = wl_display_get_registry(wrapper);
     wl_proxy_wrapper_destroy(wrapper);
     wl_registry_add_listener(registry, &registry_listener, NULL);
-    wl_display_roundtrip_queue(display, queue);
+    wl_display_roundtrip_queue(display, queue);   /* globals */
+    wl_display_roundtrip_queue(display, queue);   /* the manager's capabilities */
     wl_registry_destroy(registry);
-    return manager && compositor;
+    return manager && compositor && (capabilities & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR);
 }
 
 void *demesne_blur_surface(struct wl_surface *surface) {
@@ -78,7 +90,9 @@ void demesne_blur_set(void *effect, const int *rects, int n) {
     wl_region_destroy(region);
 }
 
-void demesne_blur_clear(void *effect) {
+/* Release a surface's effect. Call it before the wl_surface goes away (GTK
+ * destroys it when the window hides); a surface can only ever have one. */
+void demesne_blur_release(void *effect) {
     if (effect)
-        ext_background_effect_surface_v1_set_blur_region(effect, NULL);
+        ext_background_effect_surface_v1_destroy(effect);
 }

@@ -306,7 +306,7 @@ class Blur:
 
     def __init__(self):
         self.lib = None
-        self.effects = {}
+        self.windows = []
         try:
             capsule = ctypes.pythonapi.PyCapsule_GetPointer
             capsule.restype, capsule.argtypes = ctypes.c_void_p, [ctypes.py_object, ctypes.c_char_p]
@@ -317,39 +317,61 @@ class Blur:
             for f in (self._wl_display, self._wl_surface):
                 f.restype, f.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
             lib = next((ctypes.CDLL(p) for p in self.PATHS if p and os.path.exists(p)), None)
-            if lib is None:
+            if lib is None or os.environ.get("DEMESNE_NO_BLUR"):
                 return
             lib.demesne_blur_init.argtypes = [ctypes.c_void_p]
             lib.demesne_blur_surface.restype = ctypes.c_void_p
             lib.demesne_blur_surface.argtypes = [ctypes.c_void_p]
             lib.demesne_blur_set.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-            if lib.demesne_blur_init(self._wl_display(self._ptr(Gdk.Display.get_default()))):
+            lib.demesne_blur_release.argtypes = [ctypes.c_void_p]
+            display = Gdk.Display.get_default()
+            if "Wayland" not in type(display).__name__:
+                return
+            if lib.demesne_blur_init(self._wl_display(self._ptr(display))):
                 self.lib = lib
         except (OSError, AttributeError, ValueError, TypeError):
             self.lib = None
+
+    def release(self):
+        """Drop every window's blur object. Call before hiding the windows:
+        GTK may destroy or reuse the wl_surface, and a surface may only ever
+        have one blur object, set only while it is alive."""
+        for state in self.windows:
+            self._release(state)
+
+    def _release(self, state):
+        if state.get("timer"):
+            GLib.source_remove(state["timer"])
+        if state.get("effect") and self.lib:
+            self.lib.demesne_blur_release(state["effect"])
+        state.update(surface=None, effect=None, rects=None, timer=None)
 
     def attach(self, window, glass_widgets, radius):
         """Keep the blur under these widgets as they move and resize."""
         debug = bool(os.environ.get("DEMESNE_BLUR_DEBUG"))
         if not self.lib and not debug:
             return
-        state = {"surface": None, "effect": None, "rects": None}
+        state = {"surface": None, "effect": None, "rects": None, "timer": None}
+        self.windows.append(state)
 
         def tick(*_):
             surface = window.get_surface()
             if surface is None or not window.get_mapped():
-                state.update(surface=None, timer=None)
+                state["timer"] = None
+                self._release(state)
                 return GLib.SOURCE_REMOVE
             wl = self._wl_surface(self._ptr(surface))
             if wl != state["surface"]:
-                effect = self.lib.demesne_blur_surface(wl) if self.lib else None
+                if state["effect"]:
+                    self.lib.demesne_blur_release(state["effect"])
+                effect = self.lib.demesne_blur_surface(wl) if (self.lib and wl) else None
                 state.update(surface=wl, effect=effect, rects=None)
             rects = []
             for w in glass_widgets():
                 if not w.get_mapped():
                     continue
                 ok, b = w.compute_bounds(window)
-                if ok and b.get_width() > 0:
+                if ok and b.get_width() >= 1 and b.get_height() >= 1:
                     rects += [round(b.get_x()), round(b.get_y()), round(b.get_width()), round(b.get_height()), radius(w)]
             if rects != state["rects"] and debug:
                 print("blur", window.get_title(), rects, file=sys.stderr, flush=True)
@@ -361,12 +383,14 @@ class Blur:
                 self.lib.demesne_blur_set(state["effect"], arr, len(rects) // 5)
                 window.queue_draw()
             return GLib.SOURCE_CONTINUE
+
         # Follow the boxes while the window is up (they grow as a turn runs).
         def mapped(*_):
             if not state.get("timer"):
                 state["timer"] = GLib.timeout_add(150, tick)
             tick()
         window.connect("map", mapped)
+        window.connect("unmap", lambda *_: self._release(state))
 
 
 class Card(Gtk.Box):
@@ -498,6 +522,7 @@ class Composer(Gtk.Application):
         self.input.grab_focus()
 
     def hide(self):
+        self.blur.release()
         self.picker.set_reveal_child(False)
         self.window.set_visible(False)
         self.cards_window.set_visible(False)
@@ -682,7 +707,7 @@ class Composer(Gtk.Application):
             try:
                 result = fn()
             except engine.EngineError as e:
-                GLib.idle_add(lambda: (fail or self._engine_error)(e) and False)
+                GLib.idle_add(lambda err=e: (fail or self._engine_error)(err) and False)
                 return
             if done:
                 GLib.idle_add(lambda: done(result) and False)

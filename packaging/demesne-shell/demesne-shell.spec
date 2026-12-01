@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        3
+Release:        4
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -57,6 +57,11 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-4
+- Fix the composer dying with a Wayland protocol error on COSMIC: blur only
+  when the compositor says it can, and release each window's blur object
+  before it hides so a surface never gets a second one
+
 * Mon Nov 30 2026 Demesne Developers - 0.1-3
 - Real glass: COSMIC blurs behind the composer, the model picker and the
   cards (ext-background-effect-v1, via libdemesne-blur)
