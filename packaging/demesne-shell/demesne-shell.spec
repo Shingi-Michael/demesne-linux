@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        4
+Release:        5
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -50,6 +50,11 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-5
+- The composer no longer sits on "Engine starting…": only /v1/status decides
+  whether the engine is up, it looks again every 2 s while down, and the
+  Engine row says what systemd reports with a click to (re)start it
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-4
 - Fix the composer dying with a Wayland protocol error on COSMIC: GTK 4.22+
   already owns each surface's background-effect object, so drop

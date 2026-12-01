@@ -615,13 +615,36 @@ class Composer(Gtk.Application):
         self._show_error(str(e))
 
     def refresh_engine(self):
+        """Ask the engine how it is. Only /v1/status decides whether it is up;
+        the rest is best effort, so one slow or failing call can't make a
+        running engine look down. While it is down, look again every 2 s."""
+        def best(fn, default):
+            try:
+                return fn()
+            except engine.EngineError:
+                return default
+
         def fetch():
-            st = engine.status()
-            return st, engine.models(), engine.heartbeat_on(), engine.agents(self.workspace)
+            try:
+                st = engine.status()
+            except engine.EngineError as e:
+                return None, e
+            return (st, best(engine.models, []), best(engine.heartbeat_on, False),
+                    best(lambda: engine.agents(self.workspace), [])), None
 
         def done(result):
-            st, models, heartbeat, agents = result
+            got, err = result
+            if got is None:
+                self.engine_online = False
+                self.engine_problem = None if err.code == "offline" else str(err)
+                self._update_model_label()
+                self._update_cards()
+                self._engine_unit_state()
+                self._retry_engine()
+                return
+            st, models, heartbeat, agents = got
             self.engine_online = True
+            self.engine_problem = None
             self.models = models
             self.model = st.get("model")
             self.provider = st.get("provider")
@@ -630,12 +653,42 @@ class Composer(Gtk.Application):
             self._update_model_label()
             self._fill_models()
             self._update_cards()
+        self._bg(fetch, done)
 
-        def fail(e):
-            self.engine_online = False
-            self._update_model_label()
-            self._update_cards()
-        self._bg(fetch, done, fail)
+    def _retry_engine(self):
+        if getattr(self, "_engine_retry", None) or not self.window.get_visible():
+            return
+
+        def again():
+            self._engine_retry = None
+            if not self.engine_online and self.window.get_visible():
+                self.refresh_engine()
+            return False
+        self._engine_retry = GLib.timeout_add(2000, again)
+
+    def _engine_unit_state(self):
+        """What systemd says about the engine: activating, failed, inactive..."""
+        def work():
+            try:
+                out = Gio.Subprocess.new(["systemctl", "--user", "is-active", "demesne-engine.service"],
+                                         Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+                ok, stdout, _ = out.communicate_utf8(None, None)
+                return (stdout or "").strip() or "unknown"
+            except GLib.Error:
+                return "unknown"
+
+        def done(state):
+            if state != getattr(self, "engine_unit", None):
+                self.engine_unit = state
+                self._update_cards()
+        threading.Thread(target=lambda: (lambda st: GLib.idle_add(lambda: done(st) and False))(work()),
+                         daemon=True).start()
+
+    def restart_engine(self):
+        Gio.Subprocess.new(["systemctl", "--user", "restart", "demesne-engine.service"], Gio.SubprocessFlags.NONE)
+        self.engine_unit = "activating"
+        self._update_cards()
+        GLib.timeout_add(1500, lambda: self.refresh_engine() and False)
 
     def _follow(self, session_id, replay=False):
         if self.stream:
@@ -1017,7 +1070,8 @@ class Composer(Gtk.Application):
 
     def _update_model_label(self):
         if not self.engine_online:
-            text, cls = "Engine starting…", MUTED
+            text, cls = ("Engine starting…" if getattr(self, "engine_unit", None) == "activating"
+                         else "Engine not running"), MUTED
         elif not self.model or self.model == "deterministic":
             text, cls = "Choose a model", BLUE
         else:
@@ -1034,6 +1088,19 @@ class Composer(Gtk.Application):
         self._update_cards()
 
     # ---- cards ---------------------------------------------------------
+    def _engine_row(self):
+        if self.engine_online:
+            return ("Engine", "running", GREEN, None, None)
+        problem = getattr(self, "engine_problem", None)
+        unit = getattr(self, "engine_unit", None)
+        if problem:
+            return ("Engine", problem, RED, None, self.restart_engine)
+        if unit == "activating":
+            return ("Engine", "starting", AMBER, None, None)
+        if unit in ("failed", "inactive", "deactivating"):
+            return ("Engine", "stopped · start it", RED, "blue", self.restart_engine)
+        return ("Engine", "not answering · restart", AMBER, "blue", self.restart_engine)
+
     def _update_cards(self):
         mode = self.mode
         changes = {"ask": ("ask first", None), "auto": ("no asking", "amber"), "plan": ("plan only", "blue")}[mode]
@@ -1041,8 +1108,7 @@ class Composer(Gtk.Application):
                ("May touch", "this folder only", None, None, None),
                ("Changes", changes[0], None, changes[1], None),
                ("Undo", "turn by turn", None, "green", None),
-               ("Engine", "running" if self.engine_online else "starting",
-                GREEN if self.engine_online else AMBER, None, None)]
+               self._engine_row()]
         if getattr(self, "heartbeat", False):
             env.append(("Heartbeat", "on", GREEN, None, None))
         self.card_env.set("This computer", env)
