@@ -1,0 +1,5 @@
+#!/bin/sh
+# Point at anything (Super + .): a full-screen layer-shell overlay, so like
+# the composer it needs gtk4-layer-shell loaded before libwayland-client.
+export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
+exec /usr/bin/python3 /usr/share/demesne/shell/point.py "$@"
