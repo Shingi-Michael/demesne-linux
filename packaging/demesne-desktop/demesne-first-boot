@@ -1,0 +1,9 @@
+#!/bin/sh
+# First boot, inside cosmic-comp as the cosmic-initial-setup user (see
+# greetd-initial-setup.toml). Demesne's own hello makes the first account; if
+# it is missing or fails before the account exists, COSMIC Initial Setup does
+# it instead, so first boot is never a dead end.
+if [ -x /usr/bin/demesne-hello ] && /usr/bin/demesne-hello; then
+    exit 0
+fi
+exec cosmic-initial-setup
