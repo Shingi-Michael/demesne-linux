@@ -27,9 +27,18 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Reads main's cache of earlier builds (see publish-rpms.yml), so only
+      # the packages whose patches changed are compiled.
+      - uses: actions/cache/restore@v4
+        with:
+          path: rpm-cache
+          key: rpm-cache-${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: rpm-cache-${{ matrix.arch }}-
       - name: Build patched packages in Fedora 45
         run: |
-          docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 bash -euxc '
+          mkdir -p rpm-cache
+          docker run --rm -v "$PWD:/src" -e DEMESNE_RPM_CACHE=/src/rpm-cache -e CARGO_BUILD_JOBS="$(nproc)" \
+            registry.fedoraproject.org/fedora:45 bash -euxc '
             dnf install -y -q rpm-build systemd-rpm-macros dnf-plugins-core cpio
             bash /src/scripts/build-overrides.sh
           '

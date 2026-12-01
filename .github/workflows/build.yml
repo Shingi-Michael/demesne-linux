@@ -35,9 +35,17 @@ jobs:
       - name: Build the engine (demesne-cli's daemon)
         run: bash scripts/build-engine.sh
 
+      # Reuse publish-rpms.yml's earlier builds of the Rust packages.
+      - uses: actions/cache/restore@v4
+        with:
+          path: rpm-cache
+          key: rpm-cache-${{ matrix.arch == 'arm64' && 'aarch64' || matrix.arch }}-${{ github.run_id }}
+          restore-keys: rpm-cache-${{ matrix.arch == 'arm64' && 'aarch64' || matrix.arch }}-
       - name: Build Demesne packages
         run: |
-          docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 \
+          mkdir -p rpm-cache
+          docker run --rm -v "$PWD:/src" -e DEMESNE_RPM_CACHE=/src/rpm-cache -e CARGO_BUILD_JOBS="$(nproc)" \
+            registry.fedoraproject.org/fedora:45 \
             bash -c 'dnf install -y -q rpm-build systemd-rpm-macros && bash /src/scripts/build-packages.sh'
 
       - uses: systemd/mkosi@v26

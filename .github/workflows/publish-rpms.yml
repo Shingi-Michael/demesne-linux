@@ -45,18 +45,30 @@ jobs:
           bun-version: 1.4.4
       - name: Build the engine (demesne-cli's daemon)
         run: bash scripts/build-engine.sh
+      # Earlier builds of the slow (Rust) packages: reused when their patches,
+      # sources and Fedora's source RPM haven't changed. Keyed per run so the
+      # cache is saved every time; it starts from the newest earlier one.
+      - uses: actions/cache@v4
+        with:
+          path: rpm-cache
+          key: rpm-cache-${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: rpm-cache-${{ matrix.arch }}-
       - name: Build RPMs in Fedora 45
         run: |
-          docker run --rm -v "$PWD:/src" registry.fedoraproject.org/fedora:45 bash -euxc '
+          mkdir -p rpm-cache && find rpm-cache -name .used -delete
+          docker run --rm -v "$PWD:/src" -e DEMESNE_RPM_CACHE=/src/rpm-cache -e CARGO_BUILD_JOBS="$(nproc)" \
+            registry.fedoraproject.org/fedora:45 bash -euxc '
             dnf install -y -q rpm-build systemd-rpm-macros dnf-plugins-core cpio createrepo_c
             bash /src/scripts/build-packages.sh
             bash /src/scripts/build-overrides.sh
             mkdir -p /src/repo/rpm/fedora/45/${{ matrix.arch }}
             cp /src/mkosi.packages/*.rpm /src/repo/rpm/fedora/45/${{ matrix.arch }}/
             createrepo_c --quiet /src/repo/rpm/fedora/45/${{ matrix.arch }}
-            chown -R '"$(id -u):$(id -g)"' /src/repo /src/mkosi.packages
+            chown -R '"$(id -u):$(id -g)"' /src/repo /src/mkosi.packages /src/rpm-cache
           '
           ls -la repo/rpm/fedora/45/${{ matrix.arch }}
+          # Keep only the builds this run used, so the cache doesn't grow.
+          for d in rpm-cache/*/; do [ -e "$d.used" ] || rm -rf "$d"; done
       - uses: actions/upload-artifact@v4
         with:
           name: repo-${{ matrix.arch }}

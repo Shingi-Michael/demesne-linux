@@ -6,6 +6,10 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$SRC/mkosi.packages"
 mkdir -p "$OUT"
 SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
+# DEMESNE_RPM_CACHE (CI): a folder of earlier builds. A package is rebuilt only
+# when Fedora's source RPM, its patches or this script changed; otherwise the
+# earlier build is reused (each Rust package otherwise takes ~40 minutes).
+CACHE="${DEMESNE_RPM_CACHE:-}"
 cd "$SRC/overrides"
 pkgs=("$@")
 [[ ${#pkgs[@]} -gt 0 ]] || mapfile -t pkgs < <(find . -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
@@ -15,6 +19,17 @@ for pkg in "${pkgs[@]}"; do
     top="$(mktemp -d /var/tmp/override-XXXX)"
     (cd "$top" && dnf download -q --source "$pkg")
     srpm="$(ls "$top"/*.src.rpm)"
+    key=""
+    if [[ -n "$CACHE" ]]; then
+        key="$pkg-$( { basename "$srpm"; cat "$0"; find "$SRC/overrides/$pkg" -type f | sort | xargs cat; } | sha256sum | cut -c1-16)"
+        if compgen -G "$CACHE/$key/*.rpm" >/dev/null; then
+            echo "   unchanged since an earlier build ($key), reusing it"
+            cp -f "$CACHE/$key"/*.rpm "$OUT/"
+            touch "$CACHE/$key/.used"
+            rm -rf "$top"
+            continue
+        fi
+    fi
     mkdir -p "$top/SOURCES"
     (cd "$top/SOURCES" && rpm2cpio "$srpm" | cpio -idm --quiet)
     spec="$top/SOURCES/$pkg.spec"
@@ -33,7 +48,7 @@ for pkg in "${pkgs[@]}"; do
     $SUDO dnf builddep -y -q "$spec" >/dev/null
     # Fedora's Rust flags (codegen-units=1, full debuginfo, linker-plugin LTO)
     # need more RAM than the 6 GiB builder has; build leaner, without debuginfo.
-    CARGO_BUILD_JOBS=3 \
+    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}" \
     rpmbuild -bb --quiet \
         --define "build_rustflags -Copt-level=3 -Cdebuginfo=0 -Ccodegen-units=16 --cap-lints=warn" \
         --define "debug_package %{nil}" \
@@ -42,6 +57,11 @@ for pkg in "${pkgs[@]}"; do
         --define "_rpmdir $top/RPMS" \
         "$spec"
     find "$top/RPMS" -name '*.rpm' ! -name '*-debug*' -exec cp -f {} "$OUT/" \;
+    if [[ -n "$key" ]]; then
+        mkdir -p "$CACHE/$key"
+        find "$top/RPMS" -name '*.rpm' ! -name '*-debug*' -exec cp -f {} "$CACHE/$key/" \;
+        touch "$CACHE/$key/.used"
+    fi
     rm -rf "$top"
 done
 ls -1 "$OUT"
