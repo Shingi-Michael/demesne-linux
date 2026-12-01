@@ -19,6 +19,8 @@ The OS now wears the Demesne app's Milky Way look.
   a strip above the text says which agent and when, with Pause while it works
   and Review or Undo (this file only) afterwards. Select text and "Ask about
   this" hands it to the composer.
+- **Store**: no side panel. Its pages are chips across the top, and apps are
+  rows in one box with hairlines, the Install or Open button on the right.
 - **System Monitor**: a new app in the "Quiet tools" look. Four meters
   (processor, memory, disk, network), then Agents above Apps: each running
   agent with the processes it started, its share of the machine, its folder,
