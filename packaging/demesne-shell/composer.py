@@ -27,6 +27,8 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import demesne_engine as engine  # noqa: E402
+import markdown_gtk as md  # noqa: E402
+import time  # noqa: E402
 
 HOME = pathlib.Path.home()
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "composer.json"
@@ -65,6 +67,8 @@ TOOLS = {
     "git_status": ("Git", "branch", BLUE), "git_diff": ("Diff", "branch", BLUE),
     "git_history": ("History", "branch", BLUE), "ask_user": ("Ask", "people", AMBER),
 }
+MD_COLORS = dict(paper=PAPER, strong=STRONG, muted=MUTED, sec=SEC, blue=BLUE,
+                 rule="rgba(255,255,255,0.12)", chip="#262A35")
 CHANGES = {"edit_file", "write_file", "move_path", "delete_path"}
 MODES = [("ask", "Ask", PAPER), ("auto", "Auto", AMBER), ("plan", "Plan", BLUE)]
 
@@ -115,6 +119,14 @@ label.amber {{ color: {AMBER}; }} label.green {{ color: {GREEN}; }} label.red {{
 .model-row {{ padding: 9px 14px; }}
 .model-row.sel {{ background: rgba(143,176,251,0.14); }}
 .caps {{ font-size: 12px; font-weight: 600; letter-spacing: 1px; color: {MUTED}; }}
+.response {{ border-left: 2px solid {RULE}; padding-left: 14px; }}
+.response.running {{ border-left-color: {BLUE}; }}
+.response.failed {{ border-left-color: {RED}; }}
+.tool-verb {{ font-size: 13px; font-weight: 600; color: {STRONG}; }}
+.tool-target {{ font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12.5px; color: {PAPER}; }}
+.tool-time {{ font-size: 12px; color: {MUTED}; }}
+.turn-foot {{ font-size: 12.5px; color: {MUTED}; }}
+.d-mark {{ font-size: 17px; font-weight: 700; color: {STRONG}; }}
 .key-entry {{ border: 1px solid {EDGE}; border-radius: 10px; background: rgba(8,9,13,0.5); min-height: 34px; padding: 0 10px; }}
 """
 
@@ -291,6 +303,104 @@ def gtk_layer(window, layer, anchors, margins, keyboard):
     Layer.set_exclusive_zone(window, -1 if Layer.Edge.BOTTOM in anchors else 0)
 
 
+class Rim(Gtk.DrawingArea):
+    """The halo: the panel's edge carries the turn's state, as in the Demesne
+    app (workspace.css "The rim says the state"). Working: a blue light runs
+    along the edge, once round every 3.2 s. Waiting on you: a still amber arc
+    on top. Failed: a short red dash at the top until the next turn."""
+
+    PERIOD = 3.2
+
+    def __init__(self, radius=16):
+        super().__init__()
+        self.radius = radius
+        self.state = None
+        self.t0 = time.monotonic()
+        self._tick = None
+        self.set_can_target(False)
+        self.set_draw_func(self._draw)
+
+    def set_state(self, state):
+        if state == self.state:
+            return
+        self.state = state
+        if state == "work" and self._tick is None:
+            self._tick = self.add_tick_callback(lambda *_: (self.queue_draw(), True)[1])
+        elif state != "work" and self._tick is not None:
+            self.remove_tick_callback(self._tick)
+            self._tick = None
+        self.queue_draw()
+
+    @staticmethod
+    def _rgb(hexs):
+        return tuple(int(hexs[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+    def _points(self, w, h):
+        """Points every ~3 px round the rounded rectangle, clockwise from the
+        top centre, with their distance along the edge."""
+        r, x0, y0, x1, y1 = self.radius - 0.75, 0.75, 0.75, w - 0.75, h - 0.75
+        pts = []
+
+        def line(ax, ay, bx, by):
+            n = max(1, int(math.hypot(bx - ax, by - ay) / 3))
+            pts.extend((ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(n))
+
+        def arc(cx, cy, a0):
+            for k in range(12):
+                a = a0 + (math.pi / 2) * k / 12
+                pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        cx = w / 2
+        line(cx, y0, x1 - r, y0)
+        arc(x1 - r, y0 + r, -math.pi / 2)
+        line(x1, y0 + r, x1, y1 - r)
+        arc(x1 - r, y1 - r, 0)
+        line(x1 - r, y1, x0 + r, y1)
+        arc(x0 + r, y1 - r, math.pi / 2)
+        line(x0, y1 - r, x0, y0 + r)
+        arc(x0 + r, y0 + r, math.pi)
+        line(x0 + r, y0, cx, y0)
+        pts.append(pts[0])
+        dist = [0.0]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            dist.append(dist[-1] + math.hypot(bx - ax, by - ay))
+        return pts, dist
+
+    def _draw(self, _a, cr, w, h):
+        if not self.state or w < 40 or h < 20:
+            return
+        pts, dist = self._points(w, h)
+        total = dist[-1]
+        cr.set_line_cap(0)  # butt: segments meet without doubled ends
+
+        def strokes(alpha_at, color, width):
+            r, g, b = self._rgb(color)
+            cr.set_line_width(width)
+            for k in range(len(pts) - 1):
+                a = alpha_at((dist[k] + dist[k + 1]) / 2 / total)
+                if a < 0.02:
+                    continue
+                cr.set_source_rgba(r, g, b, a)
+                cr.move_to(*pts[k])
+                cr.line_to(*pts[k + 1])
+                cr.stroke()
+
+        if self.state == "work":
+            head = ((time.monotonic() - self.t0) / self.PERIOD) % 1.0
+
+            def light(f):
+                d = (f - head + 0.5) % 1.0 - 0.5     # -0.5..0.5 around the head
+                return math.exp(-(d / 0.06) ** 2)    # about 80 degrees wide, like the app's cone
+            strokes(lambda f: 0.22 * light(f), BLUE, 6)   # the glow
+            strokes(light, BLUE, 1.6)
+        elif self.state == "wait":
+            def arc(f):
+                d = min(f, 1 - f)                    # distance from the top centre
+                return 0.9 if d < 0.14 else 0.22
+            strokes(arc, AMBER, 1.6)
+        elif self.state == "fail":
+            strokes(lambda f: 1.0 if min(f, 1 - f) < 0.025 else 0.0, RED, 2)
+
+
 class Card(Gtk.Box):
     def __init__(self, title, icon):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
@@ -345,7 +455,10 @@ class Composer(Gtk.Application):
         self.turn_id = None
         self.working = False
         self.steps = {}
-        self.reply_label = None
+        self.reply_box = None
+        self.reply_text = ""
+        self.response = None
+        self.steps_box = None
         self.ask = None
         self.models = []
         self.model = None
@@ -429,7 +542,7 @@ class Composer(Gtk.Application):
     # ---- building ------------------------------------------------------
     def _build(self):
         provider = Gtk.CssProvider()
-        provider.load_from_string(CSS)
+        provider.load_from_string(CSS + md.css(MD_COLORS))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.window = Gtk.Window(application=self, title="Composer")
@@ -448,7 +561,15 @@ class Composer(Gtk.Application):
 
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         panel.add_css_class("glass")
-        outer.append(panel)
+        halo = Gtk.Overlay()
+        halo.set_child(panel)
+        self.rim = Rim(16)
+        # The same margins as .glass, so the rim sits on the panel's edge.
+        self.rim.set_margin_start(18)
+        self.rim.set_margin_end(18)
+        self.rim.set_margin_bottom(18)
+        halo.add_overlay(self.rim)
+        outer.append(halo)
 
         self.convo_reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -770,6 +891,13 @@ class Composer(Gtk.Application):
 
     def _event(self, ev):
         kind, p = ev.get("type", ""), ev.get("payload") or {}
+        # Times come from the engine's own clock, so a replayed turn shows the
+        # durations it really took.
+        try:
+            from datetime import datetime
+            self._ev_time = datetime.fromisoformat(ev["occurredAt"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError, AttributeError):
+            self._ev_time = time.time()
         after = self.state.setdefault("after", {})
         if ev.get("sessionId"):
             after[ev["sessionId"]] = ev.get("eventId", 0)
@@ -799,8 +927,15 @@ class Composer(Gtk.Application):
         elif kind in ("turn.completed", "turn.cancelled", "turn.interrupted", "turn.failed"):
             self._set_working(False)
             self._clear_ask()
+            if self.reply_box:
+                self._render_reply()
             if kind == "turn.failed":
                 self._show_error(p.get("message") or p.get("error") or "The turn failed")
+                self.rim.set_state("fail")
+                if self.response:
+                    self.response.add_css_class("failed")
+            elif self.turn_id:
+                self._turn_foot(kind)
             if self.window.get_visible():
                 self.refresh_engine()
         elif kind == "turn.reverted":
@@ -810,9 +945,12 @@ class Composer(Gtk.Application):
 
     def _start_turn(self, turn_id, content):
         self.turn_id = turn_id
+        self.turn_started = self._now()
         self.changes = []
         self._update_cards()
-        self.reply_label = None
+        self.reply_box = None
+        self.reply_text = ""
+        self.response = None
         self.steps_box = None
         self.convo_reveal.set_reveal_child(True)
         # One turn at a time in the bar: the chat's history stays in the engine.
@@ -825,56 +963,114 @@ class Composer(Gtk.Application):
         self._set_working(True)
 
     def _ensure_steps(self):
+        """Tool calls sit in the response column (a 2 px rule on the left that
+        turns blue while the turn runs), as in the Demesne app."""
+        if not self.response:
+            self.response = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            self.response.add_css_class("response")
+            if self.working:
+                self.response.add_css_class("running")
+            self.convo.append(self.response)
         if not self.steps_box:
             self.steps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            self.steps_box.add_css_class("steps")
-            self.convo.append(self.steps_box)
-            self.reply_label = None
+            self.response.append(self.steps_box)
+            self.reply_box = None
+            self.reply_text = ""
         return self.steps_box
 
     def _step(self, p):
         name = p.get("name", "")
         verb, icon, color = TOOLS.get(name, (name.replace("_", " ").capitalize(), "cube", BLUE))
-        row = Gtk.Box(spacing=10, margin_top=3, margin_bottom=3)
+        row = Gtk.Box(spacing=10, margin_top=4, margin_bottom=4)
         row.append(svg_icon(icon, 15, color))
-        row.append(label(verb, "semibold", "strong", "small"))
-        target = label(short_path(tool_target(name, p.get("arguments"))), "sec", mono=True, ellipsize=True)
+        row.append(label(verb, "tool-verb"))
+        target = label(short_path(tool_target(name, p.get("arguments"))), "tool-target", ellipsize=True)
         target.set_hexpand(True)
         row.append(target)
-        result = label("…", "small", "muted", xalign=1)
+        result = Gtk.Label(xalign=1)
+        result.add_css_class("tool-time")
+        result.set_markup(f'<span foreground="{MUTED}">…</span>')
         row.append(result)
         self._ensure_steps().append(row)
-        self.steps[p.get("toolCallId")] = (name, result, tool_target(name, p.get("arguments")))
+        self.steps[p.get("toolCallId")] = (name, result, tool_target(name, p.get("arguments")), self._now())
         self._scroll_down()
 
+    def _now(self):
+        return getattr(self, "_ev_time", None) or time.time()
+
+    def _took(self, started):
+        ms = max(0.0, self._now() - started) * 1000
+        return f"{ms:.0f}ms" if ms < 1000 else f"{ms / 1000:.1f}s"
+
     def _step_done(self, kind, p):
-        name, result, target = self.steps.get(p.get("toolCallId"), (None, None, None))
+        name, result, target, started = self.steps.get(p.get("toolCallId"), (None, None, None, 0))
         if not result:
             return
+        took = self._took(started)
         if kind == "tool.call_completed":
-            result.set_label("done")
-            result.remove_css_class("muted")
-            result.add_css_class("green")
+            result.set_markup(f'<span foreground="{GREEN}">✓</span> {took}')
             if name in CHANGES:
                 self.changes.append((name, target))
                 self._update_cards()
         elif kind == "tool.call_failed":
-            result.set_label("failed")
-            result.add_css_class("red")
+            result.set_markup(f'<span foreground="{RED}">failed</span> {took}')
             result.set_tooltip_text(p.get("message", ""))
         elif kind == "tool.call_denied":
-            result.set_label("denied")
+            result.set_markup(f'<span foreground="{AMBER}">denied</span>')
         else:
-            result.set_label("stopped")
+            result.set_markup(f'<span foreground="{MUTED}">stopped</span>')
 
     def _reply(self, delta):
-        if not self.reply_label:
-            self.reply_label = label("", "reply", wrap=True)
-            self.reply_label.set_selectable(True)
-            self.convo.append(self.reply_label)
+        """The answer: the d mark and the reply as Markdown, re-drawn as it
+        streams (at most every 80 ms)."""
+        if not self.reply_box and not delta.strip():
+            self._reply_lead = getattr(self, "_reply_lead", "") + delta
+            return
+        if not self.reply_box:
+            row = Gtk.Box(spacing=12, margin_top=6)
+            mark = Gtk.Label(xalign=0, yalign=0)
+            mark.set_markup(f'<span weight="700" foreground="{STRONG}">d</span><span weight="700" foreground="{BLUE}">.</span>')
+            mark.add_css_class("d-mark")
+            row.append(mark)
+            self.reply_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.reply_box.set_hexpand(True)
+            row.append(self.reply_box)
+            self.convo.append(row)
+            self.reply_text = ""
+            self._reply_lead = ""
             self.steps_box = None
-        self.reply_label.set_label(self.reply_label.get_label() + delta)
+            if self.response:
+                self.response.remove_css_class("running")
+            self.response = None
+        self.reply_text += delta
+        if not getattr(self, "_md_pending", False):
+            self._md_pending = True
+            GLib.timeout_add(80, self._render_reply)
+
+    def _render_reply(self):
+        self._md_pending = False
+        if not self.reply_box:
+            return False
+        while (child := self.reply_box.get_first_child()):
+            self.reply_box.remove(child)
+        self.reply_box.append(md.render(self.reply_text, MD_COLORS))
         self._scroll_down()
+        return False
+
+    def _turn_foot(self, kind):
+        """Under a finished turn: model · time, and what changed."""
+        took = self._took(getattr(self, "turn_started", self._now()))
+        bits = [f"{pretty_model(self.model) if self.model else 'Model'} · {took}"]
+        if self.changes:
+            n = len({t for _, t in self.changes})
+            bits.append(f'{n} file{"s" if n != 1 else ""} changed')
+        if kind == "turn.cancelled":
+            bits.append("stopped")
+        foot = Gtk.Label(xalign=0)
+        foot.add_css_class("turn-foot")
+        foot.set_markup("     ".join(GLib.markup_escape_text(b) for b in bits))
+        foot.set_margin_start(30)
+        self.convo.append(foot)
 
     def _ask(self, p):
         self._clear_ask()
@@ -890,6 +1086,7 @@ class Composer(Gtk.Application):
         row.append(flat_button(label("Always", "sec"), lambda: self._decide(pid, "allow_always")))
         row.append(flat_button(label("Deny Esc", "sec"), lambda: self._decide(pid, "deny")))
         self.ask = (pid, row)
+        self.rim.set_state("wait")
         self.convo.append(row)
         self.convo_reveal.set_reveal_child(True)
         self._scroll_down()
@@ -900,6 +1097,7 @@ class Composer(Gtk.Application):
         if self.ask:
             self.convo.remove(self.ask[1])
             self.ask = None
+            self.rim.set_state("work" if self.working else None)
 
     def _decide(self, pid, decision):
         self._clear_ask()
@@ -920,6 +1118,9 @@ class Composer(Gtk.Application):
 
     def _set_working(self, working):
         self.working = working
+        self.rim.set_state("work" if working else None)
+        if self.response:
+            (self.response.add_css_class if working else self.response.remove_css_class)("running")
         self._update_send()
         self._update_cards()
 
@@ -1003,6 +1204,9 @@ class Composer(Gtk.Application):
         self._save_state()
         while (child := self.convo.get_first_child()):
             self.convo.remove(child)
+        self.reply_box = self.response = self.steps_box = None
+        self.reply_text = ""
+        self.rim.set_state(None)
         self.convo_reveal.set_reveal_child(False)
         self._set_working(False)
         self._update_context()
