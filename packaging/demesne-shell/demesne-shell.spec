@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        8
+Release:        9
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -43,6 +43,12 @@ install -Dm0644 $S/org.demesne.ComposerButton.desktop %{buildroot}%{_datadir}/ap
 install -Dm0644 $S/branding/mark.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
 install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
+# Composers from before 0.1-9 can't restart themselves on new code; stop
+# them once, and the next Super starts the new one. From 0.1-9 on the
+# composer watches its own files and restarts by itself.
+%triggerun -- demesne-shell < 0.1-9
+pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
+
 %files
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/shell
@@ -53,6 +59,11 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-9
+- The composer restarts itself on new code after `demesne update` (at once
+  when idle, else when the turn ends or it is put away), keeping the chat,
+  folder, mode and anything typed. No more pkill after an update.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-8
 - Replies are parsed by markdown-it-py (CommonMark with GFM tables and
   strikethrough) like the app's marked: nested lists, code blocks inside
