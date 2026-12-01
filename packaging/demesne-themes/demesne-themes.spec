@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        10
+Release:        11
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -156,6 +156,10 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-11
+- Dock: the slim capsule (52 px instead of 58, size S, fully round at 26 px,
+  islands' glass) to sit with the top bar's islands
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-10
 - Boot splash, "Same room": the sign-in screen with nothing on it yet (the
   same blurred, darkened wallpaper, the mark and a short sweeping line of
