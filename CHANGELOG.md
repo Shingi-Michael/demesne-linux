@@ -31,7 +31,7 @@ The OS now wears the Demesne app's Milky Way look.
   the dock, over each window's backdrop; lists, cards and the terminal stay
   solid so text is crisp, and maximised windows go solid. The window an agent
   is working in carries the composer's light: blue along its title bar while
-  it works, an amber edge while it waits on you.
+  it works, a quiet amber hairline while it waits on you.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as
   planets with a state dot (amber working, red asks you, green ready, grey
   asleep). Click one to open that chat in the composer.

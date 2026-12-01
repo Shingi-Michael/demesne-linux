@@ -1,4 +1,4 @@
-From 380cc2096c81a0b6e16b328131a3c188354b8a65 Mon Sep 17 00:00:00 2001
+From 20230713bbf7eaa40a314727eb9e83a44b341562 Mon Sep 17 00:00:00 2001
 From: Demesne <dev@demesne.invalid>
 Date: Tue, 1 Dec 2026 11:25:36 +0000
 Subject: [PATCH] Demesne: the agent's light on the window it works in
@@ -7,9 +7,9 @@ Subject: [PATCH] Demesne: the agent's light on the window it works in
  src/backend/render/mod.rs   |   2 +
  src/demesne.rs              | 139 ++++++++++++++++++++++++++++++++++++
  src/lib.rs                  |   2 +
- src/shell/element/window.rs |  57 +++++++++++++++
+ src/shell/element/window.rs |  58 +++++++++++++++
  src/shell/mod.rs            |   2 +-
- 5 files changed, 201 insertions(+), 1 deletion(-)
+ 5 files changed, 202 insertions(+), 1 deletion(-)
  create mode 100644 src/demesne.rs
 
 diff --git a/src/backend/render/mod.rs b/src/backend/render/mod.rs
@@ -27,7 +27,7 @@ index 9ad6158..5cc6ba2 100644
  #[derive(Clone)]
 diff --git a/src/demesne.rs b/src/demesne.rs
 new file mode 100644
-index 0000000..870747b
+index 0000000..096aa95
 --- /dev/null
 +++ b/src/demesne.rs
 @@ -0,0 +1,139 @@
@@ -39,7 +39,7 @@ index 0000000..870747b
 +//! `$XDG_RUNTIME_DIR/demesne/agent`: `working`, `asking` or `idle`. When a turn
 +//! starts, the window that had focus is the one the agent is working in. While
 +//! it works, a line of blue light runs along that window's title bar once
-+//! every 3.2 s; while it waits on you, the title bar's edge turns amber.
++//! every 3.2 s; while it waits on you, the window gets a quiet amber hairline.
 +
 +use std::{
 +    path::PathBuf,
@@ -191,10 +191,10 @@ index f88cf75..b200aef 100644
      // run the event loop
      event_loop.run(None, &mut state, |state| {
 diff --git a/src/shell/element/window.rs b/src/shell/element/window.rs
-index 7550210..59236ee 100644
+index 7550210..94004b7 100644
 --- a/src/shell/element/window.rs
 +++ b/src/shell/element/window.rs
-@@ -535,6 +535,63 @@ impl CosmicWindow {
+@@ -535,6 +535,64 @@ impl CosmicWindow {
              push_above(elem);
          }
  
@@ -237,7 +237,8 @@ index 7550210..59236ee 100644
 +                    }
 +                }
 +                crate::demesne::Agent::Asking => {
-+                    bar(0, left, right, 0.9, crate::demesne::AMBER);
++                    // Only a quiet amber hairline: the ask itself is the
++                    // composer's slim pill on the window's bottom edge.
 +                    if !is_maximized {
 +                        push_above(CosmicWindowRenderElement::Border(IndicatorShader::element(
 +                            renderer,
@@ -245,7 +246,7 @@ index 7550210..59236ee 100644
 +                            g,
 +                            1,
 +                            radii,
-+                            0.55 * alpha,
++                            0.6 * alpha,
 +                            scale.x,
 +                            crate::demesne::AMBER,
 +                        )));
