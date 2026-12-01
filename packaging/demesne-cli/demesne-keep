@@ -4,7 +4,7 @@
     demesne agent run <agent> [project-dir] [-- agent args...]
     demesne agent                      # your default agent, in the current folder
     demesne agent default [<agent>|none]
-    demesne agent ps [--json]          # running sessions
+    demesne agent ps [--json|--tsv]    # running sessions
     demesne agent stop|pause|resume <session>
     demesne agent list
     demesne charter show|edit|revoke|restore <agent>
@@ -709,6 +709,10 @@ def main(argv):
         ss = running_sessions()
         if "--json" in argv:
             print(json.dumps(ss))
+            return
+        if "--tsv" in argv:   # <session>\t<agent>\t<started>\t<project>, for Files
+            for x in ss:
+                print(f"{x['session']}\t{x['agent']}\t{int(x['started'])}\t{x['project']}")
             return
         if not ss:
             print("No agents running.")

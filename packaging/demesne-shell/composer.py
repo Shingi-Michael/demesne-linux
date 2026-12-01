@@ -12,6 +12,7 @@ Runs as one background process per session (started at login with
 """
 import json
 import math
+import subprocess
 import os
 import pathlib
 import sys
@@ -22,6 +23,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
+import cairo  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
@@ -63,6 +65,8 @@ P = dict(
     people="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3.5 6",
     trash="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
     move="M5 12h14M13 6l6 6-6 6",
+    x="M7 7l10 10M17 7 7 17",
+    target="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 2v3M12 19v3M2 12h3M19 12h3",
     branch="M7 4v12M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 8c0 4-10 3-10 8",
 )
 
@@ -136,6 +140,11 @@ label.amber {{ color: {AMBER}; }} label.green {{ color: {GREEN}; }} label.red {{
 .tool-time {{ font-size: 12px; color: {MUTED}; }}
 .turn-foot {{ font-size: 12.5px; color: {MUTED}; }}
 .d-mark {{ font-size: 17px; font-weight: 700; color: {STRONG}; }}
+.target-chip {{ border-radius: 13px; padding: 0 4px 0 4px; min-height: 26px; background: rgba(143,176,251,0.14); }}
+.target-chip label {{ color: #A9C4FF; font-size: 12.5px; font-weight: 500; }}
+.target-num {{ border-radius: 9px; min-width: 18px; min-height: 18px; background: {BLUE}; }}
+.target-num label {{ color: #0b1020; font-size: 11px; font-weight: 700; }}
+.bubble-targets label {{ color: #A9C4FF; font-size: 12px; }}
 .key-entry {{ border: 1px solid {EDGE}; border-radius: 10px; background: rgba(8,9,13,0.5); min-height: 34px; padding: 0 10px; }}
 """
 
@@ -477,6 +486,9 @@ class Composer(Gtk.Application):
         self.changes = []
         self.engine_online = False
         self.last_error = None
+        self.targets = []          # pointed at, waiting to be sent
+        self.glow_targets = []     # what the running turn is about
+        self.placed = None
 
     # ---- lifecycle -----------------------------------------------------
     def do_command_line(self, cmdline):
@@ -500,6 +512,14 @@ class Composer(Gtk.Application):
             self.picker.set_reveal_child(True)
             if "--providers" in args and not self.setup.get_visible():
                 self._toggle_providers()
+        elif "--ask" in args and args.index("--ask") + 1 < len(args):
+            # From the app library: a sentence typed there, sent as if typed here.
+            self.input.get_buffer().set_text(args[args.index("--ask") + 1])
+            self.show()
+            self.submit_or_stop()
+        elif "--target" in args and args.index("--target") + 1 < len(args):
+            # From demesne-point: the things Mike pointed at, with pictures.
+            self.set_targets(args[args.index("--target") + 1])
         elif "--session" in args and args.index("--session") + 1 < len(args):
             self.open_session(args[args.index("--session") + 1])
         else:
@@ -588,6 +608,8 @@ class Composer(Gtk.Application):
             self.show()
 
     def show(self):
+        if not self.targets and not self.glow_targets:
+            self._place(None)
         self.refresh_engine()
         self.window.set_visible(True)
         self.cards_window.set_visible(True)
@@ -669,6 +691,10 @@ class Composer(Gtk.Application):
         self.convo_reveal.set_child(convo_wrap)
         panel.append(self.convo_reveal)
 
+        self.chips = Gtk.Box(spacing=6, margin_top=12, margin_start=16, margin_end=16)
+        self.chips.set_visible(False)
+        panel.append(self.chips)
+
         box = Gtk.Box(spacing=12, margin_top=14, margin_bottom=12, margin_start=18, margin_end=12)
         self.input_hair = box
         overlay = Gtk.Overlay()
@@ -697,6 +723,7 @@ class Composer(Gtk.Application):
         rowwrap.append(row)
         panel.append(rowwrap)
         row.append(flat_button(svg_icon("plus", 15, SEC, 2), self.new_chat, "New chat"))
+        row.append(flat_button(svg_icon("target", 15, SEC, 1.8), self.point, "Point at something (Super + .)"))
         self.mode_label = label("", "mode")
         row.append(flat_button(self.mode_label, self.next_mode, "Ask, Auto or Plan (Shift+Tab)"))
         self.where = label("", "row-text", "paper", ellipsize=True)
@@ -735,6 +762,8 @@ class Composer(Gtk.Application):
         for c in (self.card_env, self.card_ctx, self.card_chg, self.card_agents):
             cards.append(c)
         self.card_chg.set_visible(False)
+
+        self._build_glow()
 
         # Real glass: GTK (4.22 and later) turns a backdrop-filter blur over
         # the transparent window into the compositor's background blur
@@ -958,6 +987,11 @@ class Composer(Gtk.Application):
             return
         self.input.get_buffer().set_text("")
         self.picker.set_reveal_child(False)
+        if self.targets:
+            text = text + target_context(self.targets)
+            self.glow_targets = self.targets
+            self.targets = []
+            self._fill_chips()
 
         def go():
             sid = self.session_id
@@ -1073,10 +1107,17 @@ class Composer(Gtk.Application):
         # One turn at a time in the bar: the chat's history stays in the engine.
         while (child := self.convo.get_first_child()):
             self.convo.remove(child)
+        content, pointed = split_target_context(content)
         bubble = label(content, "bubble", wrap=True)
         bubble.set_halign(Gtk.Align.END)
         bubble.set_max_width_chars(60)
         self.convo.append(bubble)
+        if pointed:
+            tline = Gtk.Box(spacing=6, halign=Gtk.Align.END)
+            tline.add_css_class("bubble-targets")
+            tline.append(svg_icon("target", 13, "#A9C4FF", 1.8))
+            tline.append(label(" · ".join(pointed)))
+            self.convo.append(tline)
         self._set_working(True)
 
     def _ensure_steps(self):
@@ -1245,6 +1286,7 @@ class Composer(Gtk.Application):
     def _set_working(self, working):
         self.working = working
         self.rim.set_state("work" if working else None)
+        self._update_glow()
         if self.response:
             (self.response.add_css_class if working else self.response.remove_css_class)("running")
         self._update_send()
@@ -1533,6 +1575,10 @@ class Composer(Gtk.Application):
         GLib.timeout_add(4000, lambda: self.refresh_engine() and False)
 
     def _update_model_label(self):
+        # The app library's "Ask Demesne" row names the model: keep it in state.
+        if self.model and self.state.get("model") != self.model:
+            self.state["model"] = self.model
+            self._save_state()
         if not self.engine_online:
             text, cls = ("Engine starting…" if getattr(self, "engine_unit", None) == "activating"
                          else "Engine not running"), MUTED
@@ -1613,11 +1659,231 @@ class Composer(Gtk.Application):
         busy = sum(1 for r in agents if r[2] == AMBER)
         self.card_agents.set(f"{busy} working" if busy else "all ready", agents)
 
+    # ---- point at anything ---------------------------------------------
+    # demesne-point (Super + .) hands over what Mike pointed at: the composer
+    # opens beside it holding it as chips, the sentence goes to the agent with
+    # where each thing is and a picture of it, and while the turn runs the
+    # agent light laps the targets themselves.
+    def point(self):
+        self.hide()
+        try:
+            subprocess.Popen(["demesne-point"])
+        except OSError as e:
+            self._show_error(f"Can't start pointing: {e}")
+            self.show()
+
+    def set_targets(self, path):
+        try:
+            data = json.loads(pathlib.Path(path).read_text())
+            self.targets = [t for t in data.get("targets", []) if isinstance(t, dict)]
+        except (OSError, ValueError):
+            self.targets = []
+        self._fill_chips()
+        self.window.set_visible(True)
+        self.cards_window.set_visible(True)
+        self._place(self.targets)
+        self.refresh_engine()
+        self.window.present()
+        self.input.grab_focus()
+
+    def _fill_chips(self):
+        while (child := self.chips.get_first_child()):
+            self.chips.remove(child)
+        for t in self.targets:
+            chip = Gtk.Box(spacing=7)
+            chip.add_css_class("target-chip")
+            num = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            num.add_css_class("target-num")
+            n = label(str(t.get("n", "")), xalign=0.5)
+            n.set_halign(Gtk.Align.CENTER)
+            n.set_size_request(18, 18)
+            num.append(n)
+            chip.append(num)
+            where = f" in {t['where']}" if t.get("where") else ""
+            chip.append(label(f"{t.get('title') or 'Target'}{where}", ellipsize=True))
+            chip.get_last_child().set_max_width_chars(34)
+
+            def drop(_b, t=t):
+                self.targets = [x for x in self.targets if x is not t]
+                self._fill_chips()
+            x = Gtk.Button()
+            x.add_css_class("flat-dm")
+            x.set_child(svg_icon("x", 12, MUTED, 2))
+            x.set_tooltip_text("Leave this out")
+            x.connect("clicked", drop)
+            chip.append(x)
+            self.chips.append(chip)
+        if self.targets:
+            hint = label("Shift-click to pick more next time" if len(self.targets) == 1 else f"{len(self.targets)} things",
+                         "small", "muted")
+            hint.set_hexpand(True)
+            hint.set_xalign(1)
+            self.chips.append(hint)
+        self.chips.set_visible(bool(self.targets))
+
+    def _place(self, targets):
+        """Beside the targets when there is room, else in its usual place."""
+        win = self.window
+        spot = None
+        if targets:
+            mon = Gdk.Display.get_default().get_monitors().get_item(0)
+            geo = mon.get_geometry() if mon else None
+            sw, sh = (geo.width, geo.height) if geo else (1440, 900)
+            boxes = [t for t in targets if t.get("kind") != "screen"]
+            if boxes:
+                x0 = min(t["x"] for t in boxes)
+                y0 = min(t["y"] for t in boxes)
+                x1 = max(t["x"] + t["width"] for t in boxes)
+                width = 796       # 760 of glass + its 18 px margins
+                top = max(60, min(y0 - 12, sh - 600))
+                if x1 + 12 - 18 + width <= sw:
+                    spot = (x1 + 12 - 18, top)
+                elif x0 - 12 + 18 - width >= 0:
+                    spot = (x0 - 12 + 18 - width, top)
+        if spot == self.placed:
+            return
+        self.placed = spot
+        if spot:
+            Layer.set_anchor(win, Layer.Edge.BOTTOM, False)
+            Layer.set_anchor(win, Layer.Edge.TOP, True)
+            Layer.set_anchor(win, Layer.Edge.LEFT, True)
+            Layer.set_margin(win, Layer.Edge.LEFT, int(spot[0]))
+            Layer.set_margin(win, Layer.Edge.TOP, int(spot[1]))
+            Layer.set_exclusive_zone(win, 0)
+        else:
+            Layer.set_anchor(win, Layer.Edge.TOP, False)
+            Layer.set_anchor(win, Layer.Edge.LEFT, False)
+            Layer.set_margin(win, Layer.Edge.LEFT, 0)
+            Layer.set_margin(win, Layer.Edge.TOP, 0)
+            Layer.set_anchor(win, Layer.Edge.BOTTOM, True)
+            Layer.set_exclusive_zone(win, -1)
+
+    def _build_glow(self):
+        """A click-through layer over the whole screen that draws the agent
+        light round whatever the running turn is about."""
+        self.glow_window = Gtk.Window(application=self, title="Target light")
+        self.glow_window.add_css_class("dm-layer")
+        gtk_layer(self.glow_window, Layer.Layer.TOP,
+                  {Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT}, {},
+                  Layer.KeyboardMode.NONE)
+        Layer.set_namespace(self.glow_window, "demesne-target-light")
+        Layer.set_exclusive_zone(self.glow_window, -1)
+        self.glow = TargetGlow()
+        self.glow_window.set_child(self.glow)
+        self.glow_window.set_can_target(False)
+
+        def click_through(w):
+            surface = w.get_surface()
+            if surface is not None:
+                surface.set_input_region(cairo.Region())
+        self.glow_window.connect("realize", click_through)
+
+    def _update_glow(self):
+        on = self.working and bool(self.glow_targets)
+        if not self.working:
+            self.glow_targets = []
+        self.glow.set_targets(self.glow_targets if on else [])
+        self.glow_window.set_visible(on)
+
     def _undo(self):
         def done(_r):
             self.changes = []
             self._update_cards()
         self._bg(lambda: engine.undo(self.session_id), done)
+
+
+class TargetGlow(Gtk.DrawingArea):
+    """The agent light lapping each target, like the composer's own rim."""
+
+    PERIOD = 2.4
+
+    def __init__(self):
+        super().__init__()
+        self.targets = []
+        self.t0 = time.monotonic()
+        self._tick = None
+        self._rim = Rim(10)  # only for its edge points
+        self.set_can_target(False)
+        self.set_draw_func(self._draw)
+
+    def set_targets(self, targets):
+        self.targets = [t for t in targets if t.get("kind") != "screen"] or \
+            [dict(t, x=3, y=3, width=t["width"] - 6, height=t["height"] - 6) for t in targets]
+        if self.targets and self._tick is None:
+            self._tick = self.add_tick_callback(lambda *_: (self.queue_draw(), True)[1])
+        elif not self.targets and self._tick is not None:
+            self.remove_tick_callback(self._tick)
+            self._tick = None
+        self.queue_draw()
+
+    def _draw(self, _a, cr, w, h):
+        head = ((time.monotonic() - self.t0) / self.PERIOD) % 1.0
+        r, g, b = Rim._rgb("#A9C4FF")
+        for t in self.targets:
+            x, y, tw, th = t["x"] - 1, t["y"] - 1, t["width"] + 2, t["height"] + 2
+            pts, dist = self._rim._points(tw, th)
+            total = dist[-1] or 1
+            cr.save()
+            cr.translate(x, y)
+            # a faint steady outline, and the light running round it
+            cr.set_source_rgba(r, g, b, 0.28)
+            cr.set_line_width(1)
+            cr.move_to(*pts[0])
+            for p in pts[1:]:
+                cr.line_to(*p)
+            cr.stroke()
+            cr.set_line_cap(0)
+            for width, mult in ((7, 0.22), (2, 1.0)):
+                cr.set_line_width(width)
+                for k in range(len(pts) - 1):
+                    d = ((dist[k] + dist[k + 1]) / 2 / total - head + 0.5) % 1.0 - 0.5
+                    a = mult * math.exp(-(d / 0.07) ** 2)
+                    if a < 0.02:
+                        continue
+                    cr.set_source_rgba(r, g, b, a)
+                    cr.move_to(*pts[k])
+                    cr.line_to(*pts[k + 1])
+                    cr.stroke()
+            cr.restore()
+
+
+TARGET_OPEN, TARGET_CLOSE = "\n\n<pointed-at>\n", "\n</pointed-at>"
+
+
+def target_context(targets):
+    """What the agent is told about the things Mike pointed at."""
+    lines = ["The user pointed at these on their Demesne desktop (Fedora, COSMIC) while asking. "
+             "Positions are logical screen pixels from the top left. Look at each picture before "
+             "acting; change things through the app's or COSMIC's own settings and config "
+             "(~/.config/cosmic) where you can, and say plainly if something can't be changed."]
+    for t in targets:
+        bits = [f"{t.get('n', '?')}. {t.get('title') or 'Target'}"]
+        if t.get("role") and t.get("kind") == "element" and t["role"] not in (t.get("title") or ""):
+            bits.append(f"({t['role']})")
+        if t.get("app"):
+            bits.append(f"in {t['app']}")
+        if t.get("window") and t.get("kind") != "window":
+            bits.append(f'window "{t["window"]}"')
+        bits.append(f"at x={t.get('x')} y={t.get('y')}, {t.get('width')}×{t.get('height')}" +
+                    ("," if t.get("picture") else ""))
+        if t.get("picture"):
+            bits.append(f"picture: {t['picture']}")
+        lines.append(" ".join(bits))
+    return TARGET_OPEN + "\n".join(lines) + TARGET_CLOSE
+
+
+def split_target_context(content):
+    """The sentence as typed, and the names of what was pointed at."""
+    if TARGET_OPEN.strip() not in content:
+        return content, []
+    text, _, rest = content.partition(TARGET_OPEN.strip())
+    names = []
+    for line in rest.split("\n"):
+        line = line.strip()
+        if line[:1].isdigit() and ". " in line:
+            name = line.split(". ", 1)[1].split(" at x=")[0]
+            names.append(line.split(".", 1)[0] + " " + name.split(" (")[0].split(" in ")[0])
+    return text.rstrip(), names
 
 
 def pretty_model(model_id):

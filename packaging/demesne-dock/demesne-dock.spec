@@ -5,7 +5,7 @@
 Name:           demesne-dock
 Version:        0.1
 Release:        3
-Summary:        Demesne's agents in the COSMIC dock and top bar
+Summary:        Demesne's agents in the COSMIC dock and top bar, and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 
@@ -26,6 +26,9 @@ One planet per recent chat in the Demesne engine, with a dot for its state:
 amber working, red asks you, green ready, grey asleep. Hover for its name,
 click to open it in the composer.
 
+Also demesne-look, which tells Demesne's point-at-anything where windows are
+on screen and takes the picture of what was picked.
+
 And the middle island of the top bar (demesne-pulse): the date and time at
 rest; while an agent works, what it is doing, its tools, time, context and
 model in a breathing blue light; when it asks, amber, with a card to allow or
@@ -40,6 +43,7 @@ cargo build --release --locked --target-dir %{_builddir}/target
 
 %install
 install -Dm0755 %{_builddir}/target/release/demesne-agent-planets %{buildroot}%{_bindir}/demesne-agent-planets
+install -Dm0755 %{_builddir}/target/release/demesne-look %{buildroot}%{_bindir}/demesne-look
 install -Dm0755 %{_builddir}/target/release/demesne-pulse %{buildroot}%{_bindir}/demesne-pulse
 install -Dm0644 %{_sourcedir}/org.demesne.Pulse.desktop %{buildroot}%{_datadir}/applications/org.demesne.Pulse.desktop
 install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_datadir}/applications/org.demesne.AgentPlanets.desktop
@@ -48,17 +52,17 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_bindir}/demesne-pulse
 %{_datadir}/applications/org.demesne.Pulse.desktop
 %{_bindir}/demesne-agent-planets
+%{_bindir}/demesne-look
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
 * Tue Dec 01 2026 Demesne Developers - 0.1-3
-- demesne-pulse: the ask as Demesne's shared slim pill (planet, agent,
-  "wants to run", command, Deny, Allow; reason and Always allow from the
-  agent's name); the island reads "Waiting for you"
+- demesne-pulse: the top bar's middle island (clock, the running turn, and
+  the ask as Demesne's shared slim pill; the island reads "Waiting for you")
 
 * Tue Dec 01 2026 Demesne Developers - 0.1-2
-- demesne-pulse: the top bar's middle island (clock, the running turn, and
-  the ask card)
+- demesne-look: window positions (cosmic-toplevel-info) and screen pictures
+  (ext-image-copy-capture) for point-at-anything.
 
 * Mon Nov 30 2026 Demesne Developers - 0.1-1
 - Agents as planets in the dock.
