@@ -54,11 +54,17 @@ The OS now wears the Demesne app's Milky Way look.
   home, Settings pages (Dark style and Do not disturb switch in the row), what
   agents did (the Ledger, with Undo) and sums. A sentence offers "Ask
   Demesne" and Enter hands it to the composer.
+- **Workspaces overview**: a sky map. Your workspaces sit in a row under the
+  top bar, the one you are on spreads its windows out over a dimmed, blurred
+  desktop, and a glass shelf at the bottom lists your agents ("Working",
+  "Waiting for you", "Finished 4 min ago"; click to open one). When an agent
+  asks, one slim pill sits above the shelf: who, what, Deny and Allow.
 - **App library**: one glass sheet under the top bar, "Ask or open". The
   field opens apps or asks Demesne; under it your dock's pinned apps, then
   every app A to Z in one box. Typing turns it into rows; a sentence (or
   nothing that matches) makes "Ask Demesne" the first row, naming the folder
   and model, and Enter hands it to the composer. No folders to manage.
+  It opens with Super+A; starting your default agent moved to Super+Shift+D.
 - **Files**: knows who touched what. No side panel: your places are chips
   under the header. A "Changed by" column says "You" or names the agent, whose
   rows get a thin blue edge and their own Undo. While an agent works in the

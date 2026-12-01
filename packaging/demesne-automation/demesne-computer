@@ -1,0 +1,687 @@
+#!/usr/bin/python3
+"""demesne computer: an errand's own screen, pointer and keyboard.
+
+    demesne-computer start [--session S] [--size 1440x900]
+    demesne-computer open APP [--session S]       Firefox, Notes, Files, or a .desktop id
+    demesne-computer look [--session S] [--json]  windows + numbered things to click or type in
+    demesne-computer click N|X,Y [--session S]    click thing N from the last look, or a point
+    demesne-computer type "TEXT" [--session S]
+    demesne-computer keys ctrl+s [--session S]
+    demesne-computer scroll up|down [N] [--session S]
+    demesne-computer focus N [--session S]        bring window N (from look) to the front
+    demesne-computer screenshot [FILE] [--session S]
+    demesne-computer takeover|handback [--session S]
+    demesne-computer stop [--session S]
+    demesne-computer status [--session S] [--json]
+
+Each session is a small desktop of its own (a nested sway compositor) that
+shows up as one window on your desktop, so you can watch it work while you
+keep your own mouse and keyboard. Apps opened with `open` run inside it.
+`look` reads what is on screen from the accessibility tree (AT-SPI), so the
+agent clicks buttons by name and number rather than guessing pixels.
+
+Clicking inside an errand's window takes over: the errand stops at once
+(its next command fails with "taken over") until you run `handback` or press
+Hand back. Every command is written to the journal for the Ledger.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HOME = pathlib.Path.home()
+RUNTIME = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "computer"
+APPS = {"firefox": "firefox", "browser": "firefox", "web": "firefox", "notes": "cosmic-edit",
+        "text editor": "cosmic-edit", "editor": "cosmic-edit", "files": "cosmic-files",
+        "terminal": "cosmic-term", "mail": "thunderbird", "calculator": "gnome-calculator",
+        "writer": "libreoffice --writer", "spreadsheet": "libreoffice --calc", "calendar": "gnome-calendar"}
+CLICKABLE = {"push button", "toggle button", "check box", "radio button", "menu item", "check menu item",
+             "radio menu item", "link", "page tab", "combo box", "list item", "tree item", "table cell",
+             "menu", "toggle", "button", "switch", "spin button", "slider", "icon"}
+TYPEABLE = {"entry", "text", "password text", "search box", "terminal", "document text", "paragraph",
+            "editbar", "editable text"}
+MAX_THINGS = 120
+
+
+class Fail(SystemExit):
+    def __init__(self, msg):
+        super().__init__(f"demesne-computer: {msg}")
+
+
+def state_file(session):
+    return STATE / f"{session}.json"
+
+
+def load(session):
+    try:
+        return json.loads(state_file(session).read_text())
+    except (OSError, ValueError):
+        raise Fail(f"no session {session!r}; run `demesne-computer start --session {session}` first")
+
+
+def save(st):
+    STATE.mkdir(parents=True, exist_ok=True)
+    tmp = state_file(st["session"]).with_suffix(".tmp")
+    tmp.write_text(json.dumps(st))
+    tmp.replace(state_file(st["session"]))
+
+
+def latest_session():
+    files = sorted(STATE.glob("*.json"), key=lambda p: p.stat().st_mtime) if STATE.exists() else []
+    if not files:
+        raise Fail("no session running; run `demesne-computer start` first")
+    return files[-1].stem
+
+
+def journal(st, event, message, **fields):
+    lines = [f"MESSAGE={message}", "SYSLOG_IDENTIFIER=demesne-computer", f"DEMESNE_RUN={st['session']}",
+             f"DEMESNE_EVENT={event}"]
+    if st.get("errand"):
+        lines.append(f"DEMESNE_ERRAND={st['errand']}")
+    for k, v in fields.items():
+        if v is not None:
+            lines.append(f"DEMESNE_{k.upper()}={str(v).replace(chr(10), ' ')[:2000]}")
+    try:
+        subprocess.run(["logger", "--journald"], input="\n".join(lines) + "\n", text=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def env_for(st):
+    env = dict(os.environ)
+    env.update(WAYLAND_DISPLAY=st["wayland"], SWAYSOCK=st["swaysock"], XDG_CURRENT_DESKTOP="sway:Demesne",
+               MOZ_ENABLE_WAYLAND="1", GDK_BACKEND="wayland", QT_QPA_PLATFORM="wayland")
+    env.pop("DISPLAY", None)
+    return env
+
+
+def sway(st, *args, check=True):
+    # "--" so commands with their own flags (bindsym --whole-window) reach sway.
+    cmd = ["swaymsg", "-s", st["swaysock"], *args] if args[0] == "-t" else ["swaymsg", "-s", st["swaysock"], "--", *args]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if check and r.returncode:
+        raise Fail(f"swaymsg {' '.join(args)}: {(r.stderr or r.stdout).strip()}")
+    return r.stdout
+
+
+def tree(st):
+    return json.loads(sway(st, "-t", "get_tree", "-r"))
+
+
+def windows(st):
+    out = []
+
+    def walk(n):
+        if n.get("type") in ("con", "floating_con") and (n.get("pid") or n.get("app_id")) and not n.get("nodes"):
+            out.append({"id": n["id"], "pid": n.get("pid"), "app": n.get("app_id") or
+                        (n.get("window_properties") or {}).get("class") or "", "title": n.get("name") or "",
+                        "focused": n.get("focused", False), "rect": n["rect"]})
+        for c in n.get("nodes", []) + n.get("floating_nodes", []):
+            walk(c)
+    walk(tree(st))
+    return out
+
+
+def check_taken(st):
+    if st.get("taken_over"):
+        raise Fail("taken over: Mike is using this screen. Wait, or stop; don't retry until he hands it back.")
+
+
+# ---- start / stop --------------------------------------------------------------
+
+SWAY_CONF = """# An errand's screen (demesne-computer). Inside it, a click by you takes over.
+output * bg {bg} fill
+output * resolution {size}
+default_border pixel 2
+client.focused #8FB0FB #8FB0FB #0b1020 #8FB0FB #8FB0FB
+client.unfocused #1F2330 #1F2330 #80858C #1F2330 #1F2330
+gaps inner 12
+seat * hide_cursor 0
+focus_follows_mouse no
+font Inter 10
+{takeover}
+"""
+TAKEOVER_BIND = "bindsym --whole-window button1 exec {exe} takeover --session {session}"
+
+
+def cmd_start(a):
+    session = a.session or time.strftime("errand-%H%M%S")
+    if state_file(session).exists():
+        st = load(session)
+        if pid_alive(st.get("pid")):
+            print(json.dumps(st) if a.json else f"{session} already running")
+            return
+    for exe in ("sway", "swaymsg", "wtype", "grim"):
+        if not shutil.which(exe):
+            raise Fail(f"{exe} isn't installed")
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        # Started by a timer, the service may not know the desktop's socket: use the session's.
+        socks = sorted(x for x in RUNTIME.glob("wayland-*") if not x.name.endswith(".lock"))
+        if not socks:
+            raise Fail("no desktop to show the errand's screen on (nobody is signed in)")
+        os.environ["WAYLAND_DISPLAY"] = socks[0].name
+    STATE.mkdir(parents=True, exist_ok=True)
+    conf = STATE / f"{session}.sway"
+    bg = next((p for p in ("/usr/share/backgrounds/demesne/milky-way-night.jpg",
+                           "/usr/share/backgrounds/demesne/milky-way-full-night.jpg") if os.path.exists(p)), None)
+    exe = shutil.which("demesne-computer") or os.path.abspath(__file__)
+    conf.write_text(SWAY_CONF.format(bg=bg or "#08090D solid_color", size=a.size,
+                                     takeover=TAKEOVER_BIND.format(exe=exe, session=session)).replace(
+        "bg #08090D solid_color fill", "bg #08090D solid_color"))
+    before = set(RUNTIME.glob("wayland-*"))
+    log = open(STATE / f"{session}.log", "w")
+    env = dict(os.environ, WLR_BACKENDS="wayland", WLR_LIBINPUT_NO_DEVICES="1")
+    p = subprocess.Popen(["sway", "-c", str(conf)], env=env, stdout=log, stderr=log, start_new_session=True)
+    sock = wl = None
+    for _ in range(100):
+        time.sleep(0.1)
+        if p.poll() is not None:
+            raise Fail(f"its screen didn't start; see {STATE / (session + '.log')}")
+        new = [x for x in set(RUNTIME.glob("wayland-*")) - before if not x.name.endswith(".lock")]
+        socks = list(RUNTIME.glob(f"sway-ipc.{os.getuid()}.{p.pid}.sock"))
+        if new and socks:
+            wl, sock = new[0].name, str(socks[0])
+            break
+    if not sock:
+        p.terminate()
+        raise Fail("its screen didn't come up in 10 seconds")
+    st = {"session": session, "pid": p.pid, "wayland": wl, "swaysock": sock, "size": a.size,
+          "errand": os.environ.get("DEMESNE_ERRAND"), "things": [], "windows": [], "taken_over": False,
+          "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    save(st)
+    exe = shutil.which("demesne-computer") or os.path.abspath(__file__)
+    pd = subprocess.Popen([sys.executable, exe, "_pointer", "--session", session], stdout=log, stderr=log,
+                          start_new_session=True)
+    st["pointer_pid"] = pd.pid
+    save(st)
+    for _ in range(50):
+        if (STATE / f"{session}.ptr").exists():
+            break
+        time.sleep(0.1)
+    else:
+        raise Fail(f"the errand's pointer didn't start; see {STATE / (session + '.log')}")
+    journal(st, "start", "Errand screen started")
+    print(json.dumps(st) if a.json else f"Started {session}: its own screen, {a.size}")
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (TypeError, ValueError, OSError):
+        return False
+
+
+def cmd_stop(a):
+    st = load(a.session)
+    for pid in (st.get("pointer_pid"), st["pid"]):
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except (OSError, TypeError):
+            pass
+    state_file(st["session"]).unlink(missing_ok=True)
+    (STATE / f"{st['session']}.ptr").unlink(missing_ok=True)
+    journal(st, "stop", "Errand screen closed")
+    print(f"Stopped {st['session']}")
+
+
+def cmd_status(a):
+    st = load(a.session)
+    st["running"] = pid_alive(st["pid"])
+    print(json.dumps(st) if a.json else
+          f"{st['session']}: {'running' if st['running'] else 'stopped'}"
+          f"{', taken over by you' if st['taken_over'] else ''}, {len(windows(st)) if st['running'] else 0} windows")
+
+
+# ---- doing things --------------------------------------------------------------
+
+def cmd_open(a):
+    st = load(a.session)
+    check_taken(st)
+    key = a.app.lower().removesuffix(".desktop")
+    cmd = APPS.get(key)
+    if not cmd:
+        desktop = next((d / f"{a.app.removesuffix('.desktop')}.desktop" for d in
+                        (HOME / ".local/share/applications", pathlib.Path("/usr/share/applications"))
+                        if (d / f"{a.app.removesuffix('.desktop')}.desktop").exists()), None)
+        cmd = f"gtk-launch {desktop.stem}" if desktop else a.app
+    before = {w["id"] for w in windows(st)}
+    subprocess.Popen(cmd, shell=True, env=env_for(st), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    for _ in range(150):
+        time.sleep(0.1)
+        new = [w for w in windows(st) if w["id"] not in before]
+        if new:
+            journal(st, "open", f"Opened {a.app}", target=a.app)
+            print(f"Opened {a.app}: window \"{new[0]['title']}\". Run `look` to see what's in it.")
+            return
+    journal(st, "open", f"Asked to open {a.app}; no window yet", target=a.app)
+    print(f"Started {a.app}, but no window appeared in 15 seconds. Run `look` again in a moment.")
+
+
+def a11y_things(st, win):
+    """Numbered things in one window from the accessibility tree."""
+    try:
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+    except (ValueError, ImportError):
+        return []
+    os.environ.update(env_for(st))
+    Atspi.init()
+    Atspi.set_timeout(400, 2000)
+    desk = Atspi.get_desktop(0)
+    app = None
+    for i in range(desk.get_child_count()):
+        c = desk.get_child_at_index(i)
+        try:
+            if c and win.get("pid") and c.get_process_id() == win["pid"]:
+                app = c
+                break
+        except Exception:
+            continue
+    if not app:
+        return []
+    frame = None
+    for i in range(app.get_child_count()):
+        f = app.get_child_at_index(i)
+        try:
+            if f and (f.get_name() == win["title"] or f.get_state_set().contains(Atspi.StateType.ACTIVE)):
+                frame = f
+                break
+        except Exception:
+            continue
+    frame = frame or (app.get_child_at_index(0) if app.get_child_count() else None)
+    if not frame:
+        return []
+    out = []
+    wx, wy = win["rect"]["x"], win["rect"]["y"]
+
+    def walk(acc, depth):
+        if len(out) >= MAX_THINGS or depth > 40 or acc is None:
+            return
+        try:
+            ss = acc.get_state_set()
+            if not ss.contains(Atspi.StateType.SHOWING):
+                return
+            role = acc.get_role_name()
+            name = (acc.get_name() or "").strip()
+            kind = "click" if role in CLICKABLE else "type" if (role in TYPEABLE or
+                                                                ss.contains(Atspi.StateType.EDITABLE)) else None
+            if kind and (name or kind == "type"):
+                e = Atspi.Component.get_extents(acc, Atspi.CoordType.WINDOW)
+                if e.width > 2 and e.height > 2:
+                    value = ""
+                    if kind == "type":
+                        try:
+                            t = acc.get_text_iface()
+                            value = Atspi.Text.get_text(t, 0, min(Atspi.Text.get_character_count(t), 200)) if t else ""
+                        except Exception:
+                            value = ""
+                    out.append({"n": len(out) + 1, "kind": kind, "role": role, "name": name[:80],
+                                "value": value.replace("\n", " ")[:120],
+                                "x": wx + e.x + e.width // 2, "y": wy + e.y + e.height // 2,
+                                "focused": ss.contains(Atspi.StateType.FOCUSED)})
+            for i in range(min(acc.get_child_count(), 400)):
+                walk(acc.get_child_at_index(i), depth + 1)
+        except Exception:
+            return
+    walk(frame, 0)
+    return out
+
+
+def cmd_look(a):
+    st = load(a.session)
+    check_taken(st)
+    ws = windows(st)
+    focused = next((w for w in ws if w["focused"]), ws[-1] if ws else None)
+    things = a11y_things(st, focused) if focused else []
+    st["windows"], st["things"] = ws, things
+    save(st)
+    if a.json:
+        print(json.dumps({"windows": ws, "focused": focused and focused["id"], "things": things}))
+        return
+    if not ws:
+        print("The screen is empty. Open an app: demesne-computer open Firefox")
+        return
+    print("Windows:")
+    for i, w in enumerate(ws, 1):
+        print(f"  w{i}  {w['app']}: {w['title']}{'   (in front)' if w is focused else ''}")
+    if not things:
+        print("\nThis window doesn't describe its contents. Use `screenshot` and click by point (X,Y), "
+              "or keys like ctrl+l.")
+        return
+    print(f"\nIn \"{focused['title']}\" (click N, or click a text field then type):")
+    for t in things:
+        val = f" = \"{t['value']}\"" if t["value"] else ""
+        foc = " (focused)" if t["focused"] else ""
+        print(f"  {t['n']:>3}  {t['role']}: {t['name'] or '(no name)'}{val}{foc}")
+
+
+def point(st, target):
+    m = re.fullmatch(r"\s*(\d+)\s*,\s*(\d+)\s*", target)
+    if m:
+        return int(m.group(1)), int(m.group(2)), f"point {m.group(1)},{m.group(2)}"
+    if not target.isdigit():
+        raise Fail("click takes a number from `look` or a point like 640,360")
+    n = int(target)
+    t = next((x for x in st.get("things", []) if x["n"] == n), None)
+    if not t:
+        raise Fail(f"there's no {n} in the last look; run `look` again")
+    return t["x"], t["y"], f"{t['role']} \"{t['name']}\""
+
+
+def label_of(session, target):
+    """What a click would hit, for the errand's rules (errands.risky_action)."""
+    try:
+        st = load(session or latest_session())
+        return point(st, target)[2]
+    except SystemExit:
+        return ""
+
+
+def move_to(st, x, y):
+    w, h = layout_size(st)
+    ptr(st, "move", int(x), int(y), w, h)
+
+
+def without_takeover(st, fn):
+    # The agent's own clicks must not count as you taking over.
+    sway(st, "unbindsym", "--whole-window", "button1", check=False)
+    try:
+        fn()
+    finally:
+        exe = shutil.which("demesne-computer") or os.path.abspath(__file__)
+        sway(st, TAKEOVER_BIND.format(exe=exe, session=st["session"]), check=False)
+
+
+def cmd_click(a):
+    st = load(a.session)
+    check_taken(st)
+    x, y, what = point(st, a.target)
+
+    def go():
+        move_to(st, x, y)
+        for _ in range(2 if a.double else 1):
+            ptr(st, "click", "right" if a.right else "left")
+    without_takeover(st, go)
+    journal(st, "click", f"Clicked {what}", target=what, x=x, y=y)
+    print(f"Clicked {what}")
+
+
+def cmd_type(a):
+    st = load(a.session)
+    check_taken(st)
+    r = subprocess.run(["wtype", "-s", "120", "-d", "8", "--", a.text], env=env_for(st), capture_output=True, text=True)
+    if r.returncode:
+        raise Fail(f"typing failed: {r.stderr.strip()}")
+    journal(st, "type", f"Typed {len(a.text)} characters", text=a.text[:500])
+    print(f"Typed {len(a.text)} characters")
+
+
+KEYNAMES = {"enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab",
+            "backspace": "BackSpace", "delete": "Delete", "up": "Up", "down": "Down", "left": "Left",
+            "right": "Right", "home": "Home", "end": "End", "pageup": "Prior", "pagedown": "Next",
+            "space": "space"}
+MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "super": "logo", "meta": "logo"}
+
+
+def cmd_keys(a):
+    st = load(a.session)
+    check_taken(st)
+    for combo in a.combo.split():
+        parts = combo.split("+")
+        mods = [MODS[p.lower()] for p in parts[:-1] if p.lower() in MODS]
+        key = KEYNAMES.get(parts[-1].lower(), parts[-1])
+        args = ["wtype", "-s", "80"]
+        for m in mods:
+            args += ["-M", m]
+        args += ["-k", key]
+        for m in reversed(mods):
+            args += ["-m", m]
+        r = subprocess.run(args, env=env_for(st), capture_output=True, text=True)
+        if r.returncode:
+            raise Fail(f"keys {combo}: {r.stderr.strip()}")
+    journal(st, "keys", f"Pressed {a.combo}", keys=a.combo)
+    print(f"Pressed {a.combo}")
+
+
+def cmd_scroll(a):
+    st = load(a.session)
+    check_taken(st)
+    ptr(st, "scroll", (-1 if a.direction == "up" else 1) * a.amount)
+    journal(st, "scroll", f"Scrolled {a.direction} {a.amount}")
+    print(f"Scrolled {a.direction}")
+
+
+def cmd_focus(a):
+    st = load(a.session)
+    check_taken(st)
+    ws = st.get("windows") or windows(st)
+    n = int(a.window.lstrip("w"))
+    if not 1 <= n <= len(ws):
+        raise Fail(f"there's no window w{n}; run `look`")
+    sway(st, f"[con_id={ws[n - 1]['id']}]", "focus")
+    journal(st, "focus", f"Brought {ws[n - 1]['title']} to the front")
+    print(f"Front: {ws[n - 1]['title']}")
+
+
+def cmd_screenshot(a):
+    st = load(a.session)
+    path = a.file or str(STATE / f"{st['session']}-{time.strftime('%H%M%S')}.png")
+    r = subprocess.run(["grim", path], env=env_for(st), capture_output=True, text=True)
+    if r.returncode:
+        raise Fail(f"screenshot failed: {r.stderr.strip()}")
+    print(path)
+
+
+def cmd_takeover(a):
+    st = load(a.session)
+    if not st.get("taken_over"):
+        st["taken_over"] = True
+        save(st)
+        journal(st, "takeover", "Mike took over")
+        sway(st, "unbindsym", "--whole-window", "button1", check=False)
+    print("Taken over: the errand waits until you hand it back")
+
+
+def cmd_handback(a):
+    st = load(a.session)
+    st["taken_over"] = False
+    save(st)
+    exe = shutil.which("demesne-computer") or os.path.abspath(__file__)
+    sway(st, TAKEOVER_BIND.format(exe=exe, session=st["session"]), check=False)
+    journal(st, "handback", "Handed back to the errand")
+    print("Handed back")
+
+
+# ---- the agent's pointer --------------------------------------------------------
+# A tiny Wayland client, speaking the wire protocol directly, that holds one
+# virtual pointer (zwlr_virtual_pointer_v1) in the errand's screen for as long
+# as the session lives. A pointer that stays plugged in matters: apps only
+# listen to a pointer that exists before the first move. Commands arrive on a
+# unix socket, one per line: "move X Y", "click left", "scroll N".
+
+import socket as _socket  # noqa: E402
+import struct as _struct  # noqa: E402
+
+
+class Wire:
+    def __init__(self, path):
+        self.s = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        self.s.connect(path)
+        self.next_id = 2
+        self.buf = b""
+        self.globals = {}
+        self.synced = set()
+
+    def new_id(self):
+        i = self.next_id
+        self.next_id += 1
+        return i
+
+    @staticmethod
+    def string(t):
+        b = t.encode() + b"\0"
+        return _struct.pack("<I", len(b)) + b + b"\0" * (-len(b) % 4)
+
+    def send(self, obj, opcode, payload=b""):
+        self.s.sendall(_struct.pack("<II", obj, ((8 + len(payload)) << 16) | opcode) + payload)
+
+    def read(self):
+        data = self.s.recv(65536)
+        if not data:
+            raise ConnectionError("compositor went away")
+        self.buf += data
+        while len(self.buf) >= 8:
+            obj, word = _struct.unpack_from("<II", self.buf)
+            size, op = word >> 16, word & 0xFFFF
+            if len(self.buf) < size:
+                break
+            body, self.buf = self.buf[8:size], self.buf[size:]
+            self.event(obj, op, body)
+
+    def event(self, obj, op, body):
+        if obj == 1 and op == 0:  # wl_display.error
+            _id, code = _struct.unpack_from("<II", body)
+            raise ConnectionError(f"wayland error {code}: {body[12:].split(bytes(1))[0].decode(errors='replace')}")
+        if obj == self.registry and op == 0:  # wl_registry.global
+            name, n = _struct.unpack_from("<II", body)
+            iface = body[8:8 + n - 1].decode()
+            ver = _struct.unpack_from("<I", body, 8 + n + (-n % 4))[0]
+            self.globals[iface] = (name, ver)
+        elif op == 0 and obj in self.waiting:  # wl_callback.done
+            self.synced.add(obj)
+
+    def roundtrip(self):
+        cb = self.new_id()
+        self.waiting.add(cb)
+        self.send(1, 0, _struct.pack("<I", cb))  # wl_display.sync
+        while cb not in self.synced:
+            self.read()
+        self.waiting.discard(cb)
+
+    def bind(self, iface, version):
+        name, ver = self.globals[iface]
+        i = self.new_id()
+        self.send(self.registry, 0, _struct.pack("<I", name) + self.string(iface) +
+                  _struct.pack("<II", min(version, ver), i))
+        return i
+
+    def setup(self):
+        self.waiting = set()
+        self.registry = self.new_id()
+        self.send(1, 1, _struct.pack("<I", self.registry))  # wl_display.get_registry
+        self.roundtrip()
+        if "zwlr_virtual_pointer_manager_v1" not in self.globals:
+            raise ConnectionError("this compositor has no virtual pointers")
+        mgr = self.bind("zwlr_virtual_pointer_manager_v1", 1)
+        seat = self.bind("wl_seat", 1)
+        self.ptr = self.new_id()
+        self.send(mgr, 0, _struct.pack("<II", seat, self.ptr))
+        self.roundtrip()
+
+
+BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
+
+
+def cmd_pointer_daemon(a):
+    st = load(a.session)
+    w = Wire(str(RUNTIME / st["wayland"]))
+    w.setup()
+    sock_path = STATE / f"{st['session']}.ptr"
+    sock_path.unlink(missing_ok=True)
+    srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    srv.bind(str(sock_path))
+    srv.listen(4)
+    ms = lambda: int(time.monotonic() * 1000) & 0xFFFFFFFF  # noqa: E731
+    while True:
+        conn, _ = srv.accept()
+        with conn:
+            line = conn.makefile().readline().split()
+            try:
+                if line[0] == "move":
+                    x, y, ew, eh = (int(v) for v in line[1:5])
+                    w.send(w.ptr, 1, _struct.pack("<IIIII", ms(), max(0, x), max(0, y), ew, eh))
+                elif line[0] in ("click", "down", "up"):
+                    b = BUTTONS.get(line[1], 0x110)
+                    if line[0] in ("click", "down"):
+                        w.send(w.ptr, 2, _struct.pack("<III", ms(), b, 1))
+                        w.send(w.ptr, 4)
+                    if line[0] in ("click", "up"):
+                        w.send(w.ptr, 2, _struct.pack("<III", ms(), b, 0))
+                elif line[0] == "scroll":
+                    steps = int(line[1])
+                    w.send(w.ptr, 5, _struct.pack("<I", 0))  # axis_source wheel
+                    w.send(w.ptr, 7, _struct.pack("<IIii", ms(), 0, steps * 15 * 256, steps))  # axis_discrete
+                w.send(w.ptr, 4)  # frame
+                w.roundtrip()  # the compositor has it before we answer
+                conn.sendall(b"ok\n")
+            except (ValueError, IndexError) as e:
+                conn.sendall(f"error {e}\n".encode())
+
+
+def ptr(st, *words):
+    s = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    try:
+        s.connect(str(STATE / f"{st['session']}.ptr"))
+        s.sendall((" ".join(str(x) for x in words) + "\n").encode())
+        reply = s.makefile().readline().strip()
+    except OSError as e:
+        raise Fail(f"the errand's pointer isn't there ({e}); try stop and start")
+    finally:
+        s.close()
+    if reply != "ok":
+        raise Fail(f"pointer: {reply}")
+
+
+def layout_size(st):
+    outs = json.loads(sway(st, "-t", "get_outputs", "-r"))
+    w = max((o["rect"]["x"] + o["rect"]["width"] for o in outs if o.get("active")), default=1440)
+    h = max((o["rect"]["y"] + o["rect"]["height"] for o in outs if o.get("active")), default=900)
+    return w, h
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="demesne-computer", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def add(name, fn, *args):
+        p = sub.add_parser(name)
+        p.add_argument("--session")
+        p.add_argument("--json", action="store_true")
+        for spec in args:
+            p.add_argument(*spec[0], **spec[1])
+        p.set_defaults(fn=fn)
+        return p
+    add("start", cmd_start, (["--size"], {"default": "1440x900"}))
+    add("stop", cmd_stop)
+    add("status", cmd_status)
+    add("open", cmd_open, (["app"], {}))
+    add("look", cmd_look)
+    add("click", cmd_click, (["target"], {}), (["--double"], {"action": "store_true"}),
+        (["--right"], {"action": "store_true"}))
+    add("type", cmd_type, (["text"], {}))
+    add("keys", cmd_keys, (["combo"], {}))
+    add("scroll", cmd_scroll, (["direction"], {"choices": ["up", "down"]}), (["amount"], {"nargs": "?", "type": int, "default": 3}))
+    add("focus", cmd_focus, (["window"], {}))
+    add("screenshot", cmd_screenshot, (["file"], {"nargs": "?"}))
+    add("takeover", cmd_takeover)
+    add("handback", cmd_handback)
+    add("_pointer", cmd_pointer_daemon)
+    a = ap.parse_args()
+    if a.cmd != "start" and not a.session:
+        a.session = latest_session()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

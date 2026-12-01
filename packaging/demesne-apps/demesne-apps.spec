@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        9
+Release:        10
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -61,6 +61,10 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-10
+- Super+A opens the app library ("Ask or open"), as COSMIC and the library's
+  design expect; starting your default agent moves to Super+Shift+D.
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-9
 - Print, Shift + Print and Super + Shift + S take screenshots with
   demesne-capture (the Lens) instead of COSMIC's picker; Super + Shift + R

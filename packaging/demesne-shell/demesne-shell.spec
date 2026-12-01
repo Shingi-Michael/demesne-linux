@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        13
+Release:        14
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -24,6 +24,7 @@ Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       xdg-utils
+Recommends:     demesne-automation
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
 
@@ -86,10 +87,17 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.1-13
+* Tue Dec 01 2026 Demesne Developers - 0.1-14
 - The composer tells the top bar's middle island what the turn is doing
   ($XDG_RUNTIME_DIR/demesne/pulse.json); with the island running, an ask
   shows there instead of the composer taking the screen
+
+* Tue Dec 01 2026 Demesne Developers - 0.1-13
+- Errands: when what you type has a when in it ("every weekday at 7",
+  "tonight", "when a file lands in Downloads"), a "Becomes an errand" box
+  opens under the input with when, the apps it uses, what it does on its
+  own and what waits for you. Enter saves it (demesne-errand add); "Run
+  once now" runs the task as a normal turn.
 
 * Tue Dec 01 2026 Demesne Developers - 0.1-12
 - Screenshots and recordings, "Lens" (demesne-capture): Print dims the
