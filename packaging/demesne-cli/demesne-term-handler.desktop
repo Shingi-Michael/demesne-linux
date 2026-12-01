@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Demesne terminal actions
+Comment=Ask why, Show diff and Undo from the terminal's quiet line
+Exec=/usr/libexec/demesne-term open %u
+MimeType=x-scheme-handler/demesne-term;
+NoDisplay=true
+Terminal=false
