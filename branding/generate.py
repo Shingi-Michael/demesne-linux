@@ -187,109 +187,83 @@ def badge_svg(color, ringed):
 
 
 # --------------------------------------------------------------- plymouth
-# The boot splash: the black of space with a few stars that twinkle, the lit
-# edge of a dark planet rising at the bottom (the wallpaper's planet, seen from
-# straight on), and the mark with "Demesne" and "Milky Way" under it. The
-# script (packaging/demesne-themes/plymouth.script.in) animates these layers.
-PW, PH = 1920, 1080
+# The script (packaging/demesne-themes/plymouth.script.in) places these layers.
 
 
 def plymouth_assets():
+    """The boot splash is the sign-in screen with nothing on it yet: the same
+    softly blurred, darkened wallpaper the lock and sign-in screens draw, the
+    mark, and a short line of light. The disk password asks in the same glass
+    sheet as sign-in. Everything is an image (no fonts in the initrd)."""
+    from PIL import ImageDraw, ImageEnhance, ImageFilter
     PLY.mkdir(exist_ok=True)
-    render(mark_bare_svg(D_STROKE, ELECTRIC_BRIGHT), PLY / "mark.png", 160, 160)
-    render(mark_bare_svg(DAWN_TEXT, DAWN_ELECTRIC), PLY / "mark-dawn.png", 160, 160)
-    solid(PLY / "bar.png", ELECTRIC)
-    solid(PLY / "bar-vert.png", DAWN_ELECTRIC)  # the light theme's bar (name kept for the spec)
-    solid(PLY / "track.png", RAISED)
-    solid(PLY / "track-dawn.png", "#E3E5F0")
-    for name, text, sub in (("words", STRONG, MUTED), ("words-dawn", DAWN_TEXT, "#565D75")):
-        render(splash_words_svg(text, sub), PLY / f"{name}.png")
-    horizon(PLY / "horizon.png", INK, "#020203", ("#F6E7C8", "#C9A36A", "#7F8FB8"))
-    horizon(PLY / "horizon-dawn.png", DAWN_INK, "#E6E8F2", ("#FFFFFF", "#9DB2EA", "#C5CFEE"))
-    stars(PLY / "stars-a.png", seed=7, count=70, sparkles=0)
-    stars(PLY / "stars-b.png", seed=11, count=45, sparkles=5)
-    Image.new("RGBA", (1, 1), (0, 0, 0, 0)).save(PLY / "none.png")
-    # The disk-unlock box: a pill in the dock's glass colours, and its dots.
-    render(entry_svg(RAISED, "#FFFFFF", 0.10), PLY / "entry.png")
-    render(entry_svg("#FFFFFF", "#24283A", 0.14), PLY / "entry-dawn.png")
-    render(svg(10, 10, f'<circle cx="5" cy="5" r="4" fill="{PAPER}"/>'), PLY / "bullet.png")
-    render(svg(10, 10, f'<circle cx="5" cy="5" r="4" fill="{DAWN_TEXT}"/>'), PLY / "bullet-dawn.png")
+    for old in PLY.glob("*.png"):
+        old.unlink()
+    # As cosmic-greeter draws it: wallpaper-blur.png (1280x800, blur 16, colour
+    # 1.1) under its veil, rgba(#05060A, 0.45). Baked in: Plymouth can't blur.
+    for name, src in (("backdrop", "demesne-dark"), ("backdrop-dawn", "demesne-light")):
+        im = Image.open(WALL / f"{src}.png").convert("RGB").resize((1280, 800), Image.LANCZOS)
+        im = ImageEnhance.Color(im.filter(ImageFilter.GaussianBlur(16))).enhance(1.1)
+        im = Image.blend(im, Image.new("RGB", im.size, "#05060A"), 0.45)
+        im.save(PLY / f"{name}.png", optimize=True)
+    render(mark_bare_svg(D_STROKE, ELECTRIC_BRIGHT), PLY / "mark.png", 72, 72)
+    Image.new("RGBA", (120, 2), (255, 255, 255, 31)).save(PLY / "track.png")
+    sweep = Image.new("RGBA", (40, 2))
+    sweep.putdata([(169, 196, 255, int(255 * max(0.0, 1 - abs(x - 19.5) / 20) ** 1.5)) for x in range(40)] * 2)
+    sweep.save(PLY / "sweep.png")
+    # The sheet's soft shadow (0 18 48, black 45%) is drawn here: cairosvg's blur clips.
+    sheet = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=sheet_svg().encode()))).convert("RGBA")
+    m = Image.new("L", sheet.size, 0)
+    m.paste(255, (SHEET_PAD + 12, SHEET_PAD + 18, SHEET_PAD + SHEET_W - 12, SHEET_PAD + SHEET_H))
+    m = m.filter(ImageFilter.GaussianBlur(20)).point(lambda v: int(v * 0.45))
+    # Only outside the sheet, as a CSS box-shadow: the glass stays see-through.
+    ImageDraw.Draw(m).rounded_rectangle((SHEET_PAD, SHEET_PAD, SHEET_PAD + SHEET_W - 1, SHEET_PAD + SHEET_H - 1), 24, fill=0)
+    shadow = Image.new("RGBA", sheet.size, (0, 0, 0, 0))
+    shadow.putalpha(m)
+    Image.alpha_composite(shadow, sheet).save(PLY / "sheet.png", optimize=True)
+    render(svg(8, 8, f'<circle cx="4" cy="4" r="3.5" fill="{STRONG}"/>'), PLY / "bullet.png")
 
 
-def entry_svg(fill, rim, rim_opacity):
-    return svg(320, 44, f'<rect x="0.5" y="0.5" width="319" height="43" rx="21.5" fill="{fill}" '
-                        f'stroke="{rim}" stroke-opacity="{rim_opacity}"/>')
+# The disk-password sheet, as the sign-in screen's: 380 wide, glass, a planet
+# circle (a disk in it), a title, a line under it and the pill field. PAD is the
+# room left round it for its shadow; the script positions dots from these.
+SHEET_W, SHEET_H, SHEET_PAD = 380, 208, 48
+SHEET_FIELD_Y = 146
 
 
-def splash_words_svg(text_color, sub_color):
-    """"Demesne" and "Milky Way" centred, drawn as outlines (no fonts in the initrd)."""
-    name, nw = outline("Demesne", INTER_SEMIBOLD, 30, -0.02)
-    sub, sw = outline("Milky Way", INTER_REGULAR, 14, 0.04)
-    w = round(max(nw, sw)) + 8
-    return svg(w, 64,
-               f'<path d="{name}" fill="{text_color}" transform="translate({(w - nw) / 2:.1f} 30)"/>'
-               f'<path d="{sub}" fill="{sub_color}" transform="translate({(w - sw) / 2:.1f} 56)"/>')
-
-
-def horizon(dst, sky, ground, rim):
-    """The lit edge of a planet seen straight on, brightest in the middle."""
-    from PIL import ImageChops, ImageDraw, ImageFilter
-    w, h = PW, 420
-    R = 3200
-    cx, top = w / 2, h - 150          # the planet's crest sits 150 px above the bottom
-    cy = top + R
-    box = (cx - R, cy - R, cx + R, cy + R)
-
-    def layer(color, width, blur, alpha):
-        m = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(m).ellipse(box, outline=255, width=width)
-        m = m.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * alpha))
-        return color, m
-
-    # Fade the rim towards the sides, as the light falls off round the curve.
-    fade = Image.new("L", (w, 1))
-    fade.putdata([int(255 * pow(max(0.0, 1 - abs((x - cx) / (w * 0.62))), 1.6)) for x in range(w)])
-    fade = fade.resize((w, h))
-
-    out = Image.new("RGB", (w, h), sky)
-    for color, m in (layer(rim[2], 90, 70, 0.30), layer(rim[1], 26, 18, 0.75), layer(rim[0], 5, 2.2, 1.0)):
-        m = ImageChops.multiply(m, fade)
-        out.paste(Image.new("RGB", (w, h), color), (0, 0), m)
-    planet = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(planet).ellipse((box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4), fill=255)
-    planet = planet.filter(ImageFilter.GaussianBlur(3))
-    out.paste(Image.new("RGB", (w, h), ground), (0, 0), planet)
-    out.save(dst, optimize=True)
-
-
-def stars(dst, seed, count, sparkles):
-    """Small white stars (and a few four-point sparkles) away from the middle,
-    where the mark sits, and above the horizon."""
-    import random
-    from PIL import ImageDraw
-    rnd = random.Random(seed)
-    im = Image.new("RGBA", (PW, PH), (0, 0, 0, 0))
-    g = ImageDraw.Draw(im)
-    placed = 0
-    while placed < count + sparkles:
-        x, y = rnd.uniform(20, PW - 20), rnd.uniform(20, PH * 0.74)
-        if abs(x - PW / 2) < 300 and abs(y - PH / 2) < 220:
-            continue
-        a = int(rnd.uniform(0.35, 0.95) * 255)
-        if placed < count:
-            r = rnd.choice((0.8, 1.0, 1.0, 1.3, 1.6))
-            g.ellipse((x - r, y - r, x + r, y + r), fill=(242, 242, 243, a))
-        else:
-            r = rnd.uniform(5, 8)
-            pts = [(x, y - r), (x + r * 0.18, y - r * 0.18), (x + r, y), (x + r * 0.18, y + r * 0.18),
-                   (x, y + r), (x - r * 0.18, y + r * 0.18), (x - r, y), (x - r * 0.18, y - r * 0.18)]
-            g.polygon(pts, fill=(232, 238, 255, 230))
-        placed += 1
-    im.save(dst, optimize=True)
-
-
-def solid(dst, color):
-    Image.new("RGB", (8, 8), color).save(dst)
+def sheet_svg():
+    w, h, p = SHEET_W, SHEET_H, SHEET_PAD
+    title, tw = outline("Unlock this disk", INTER_SEMIBOLD, 20, -0.02)
+    sub, sw = outline("Demesne is encrypted", INTER_REGULAR, 13)
+    fy = SHEET_FIELD_Y
+    cx = w / 2
+    defs = (
+        '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#424754" stop-opacity="0.62"/>'
+        '<stop offset="1" stop-color="#181B24" stop-opacity="0.8"/></linearGradient>'
+        '<radialGradient id="av" cx="0.35" cy="0.3" r="0.7">'
+        '<stop offset="0" stop-color="#3A4A72"/><stop offset="1" stop-color="#141A2A"/></radialGradient>'
+    )
+    body = (
+        f'<g transform="translate({p} {p})">'
+        f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="23.5" fill="url(#g)" stroke="#FFFFFF" stroke-opacity="0.1"/>'
+        f'<path d="M24.5 1.5H{w - 24.5}" stroke="#FFFFFF" stroke-opacity="0.09"/>'
+        # planet circle with its ring, a disk drawn in it
+        f'<circle cx="{cx}" cy="48" r="26" fill="url(#av)" stroke="#A9C4FF" stroke-opacity="0.35"/>'
+        f'<path d="M{cx - 37} 61 A37 7 0 0 0 {cx + 37} 61" fill="none" stroke="#8FB0FB" stroke-opacity="0.5" stroke-width="2" transform="rotate(-14 {cx} 61)"/>'
+        f'<g transform="translate({cx - 11} 37) scale(0.9167)" fill="none" stroke="{STRONG}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+        f'<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 14h.01M11 14h6"/></g>'
+        f'<path d="{title}" fill="{STRONG}" transform="translate({cx - tw / 2:.1f} 106)"/>'
+        f'<path d="{sub}" fill="{MUTED}" transform="translate({cx - sw / 2:.1f} 128)"/>'
+        # the field: pill, blue rim with a faint halo, and the go button
+        f'<rect x="17" y="{fy - 3}" width="{w - 34}" height="50" rx="25" fill="none" stroke="#8FB0FB" stroke-opacity="0.12" stroke-width="3"/>'
+        f'<rect x="20.5" y="{fy + 0.5}" width="{w - 41}" height="43" rx="21.5" fill="#000" fill-opacity="0.38" stroke="#8FB0FB" stroke-opacity="0.6"/>'
+        f'<circle cx="{w - 20 - 22}" cy="{fy + 22}" r="17" fill="{ELECTRIC}"/>'
+        f'<g transform="translate({w - 42 - 8} {fy + 14}) scale(0.6667)" fill="none" stroke="#0B1020" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round">'
+        f'<path d="M5 12h14M13 6l6 6-6 6"/></g>'
+        '</g>'
+    )
+    return svg(w + 2 * p, h + 2 * p, body, defs)
 
 
 def render(svg_text, dst, w=None, h=None):
@@ -297,6 +271,10 @@ def render(svg_text, dst, w=None, h=None):
 
 
 def main():
+    import sys
+    if sys.argv[1:] == ["--plymouth"]:
+        plymouth_assets()
+        return
     for d in (PNG, WALL):
         d.mkdir(exist_ok=True)
 

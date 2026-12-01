@@ -1,7 +1,8 @@
 #!/usr/bin/sh
-# Demesne's glass dock (the Milky Way board, "The dock, in glass"): one
-# floating capsule with the d mark (opens the composer), then the pinned apps
-# drawn as line icons, then your agents as planets (demesne-dock). Glass = a see-through panel that COSMIC blurs, with a
+# Demesne's glass dock (design "A · Slim capsule", design/dock in the project
+# files): one slim floating capsule in the same glass as the top bar's
+# islands, with the d mark (opens the composer), then the pinned apps drawn as
+# line icons, then a hairline and your agents as planets (demesne-dock). Glass = a see-through panel that COSMIC blurs, with a
 # hairline rim. These are COSMIC's system defaults (owned by cosmic-panel,
 # cosmic-applets and cosmic-settings), so demesne-themes re-runs this from an
 # RPM trigger whenever those are installed or updated. A user's own changes in
@@ -26,11 +27,14 @@ put "$K/anchor_gap" 'true'
 put "$K/expand_to_edges" 'false'
 put "$K/background" 'ThemeDefault'
 put "$K/opacity" '0.6'
-put "$K/border_radius_override" 'Some(28)'
+# 52 px tall: S = 32 px icons in 40 px cells, plus 6 px of glass around them
+# (it was 58 px, from before the islands). Fully round, like the islands.
+put "$K/size" 'S'
+put "$K/border_radius_override" 'Some(26)'
 put "$K/border_width" '1.0'
 put "$K/padding_override" 'Some(6)'
-put "$K/spacing" '4'
-put "$K/margin" '10'
+put "$K/spacing" '2'
+put "$K/margin" '12'
 # Hide like the Mac dock: stay on an empty desktop, slide away when a window
 # covers it, come back when the pointer touches the bottom edge. Windows get
 # the full height (no reserved strip).
