@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Demesne Quick Settings
+Comment=The top bar's right island: Wi-Fi, sound, brightness, agents and notifications in one sheet
+Type=Application
+Exec=demesne-quick
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Demesne;Wi-Fi;Sound;Bluetooth;Notifications;Agents;
+Icon=org.demesne.Composer
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-OverflowPriority=10

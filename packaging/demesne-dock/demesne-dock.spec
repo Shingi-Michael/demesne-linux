@@ -4,8 +4,8 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        4
-Summary:        Demesne's agents as planets in the COSMIC dock, and demesne-look
+Release:        6
+Summary:        Demesne's agents in the COSMIC dock and top bar, quick settings and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 
@@ -20,6 +20,11 @@ BuildRequires:  pkgconfig(freetype2)
 BuildRequires:  pkgconfig(expat)
 Requires:       cosmic-panel
 Requires:       demesne-engine
+# The quick settings sheet drives these; each part hides when its tool is missing.
+Recommends:     NetworkManager
+Recommends:     wireplumber
+Recommends:     bluez
+Recommends:     cosmic-notifications
 
 %description
 One planet per recent chat in the Demesne engine, after a hairline that
@@ -30,6 +35,16 @@ Hover for its name, click to open it in the composer.
 Also demesne-look, which tells Demesne's point-at-anything where windows are
 on screen and takes the picture of what was picked.
 
+And the middle island of the top bar (demesne-pulse): the date and time at
+rest; while an agent works, what it is doing, its tools, time, context and
+model in a breathing blue light; when it asks, amber, with a card to allow or
+deny the step.
+
+And the right island (demesne-quick): one glass sheet with Wi-Fi, Bluetooth,
+Focus and Appearance tiles, volume and brightness, anything an agent is
+waiting on (the slim ask pill), one row per agent with Pause all, and your
+notifications grouped by app.
+
 %prep
 
 %build
@@ -38,16 +53,32 @@ export CARGO_HOME=%{_builddir}/cargo
 cargo build --release --locked --target-dir %{_builddir}/target
 
 %install
+install -Dm0755 %{_builddir}/target/release/demesne-quick %{buildroot}%{_bindir}/demesne-quick
+install -Dm0644 %{_sourcedir}/org.demesne.Quick.desktop %{buildroot}%{_datadir}/applications/org.demesne.Quick.desktop
 install -Dm0755 %{_builddir}/target/release/demesne-agent-planets %{buildroot}%{_bindir}/demesne-agent-planets
 install -Dm0755 %{_builddir}/target/release/demesne-look %{buildroot}%{_bindir}/demesne-look
+install -Dm0755 %{_builddir}/target/release/demesne-pulse %{buildroot}%{_bindir}/demesne-pulse
+install -Dm0644 %{_sourcedir}/org.demesne.Pulse.desktop %{buildroot}%{_datadir}/applications/org.demesne.Pulse.desktop
 install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %files
+%{_bindir}/demesne-quick
+%{_datadir}/applications/org.demesne.Quick.desktop
+%{_bindir}/demesne-pulse
+%{_datadir}/applications/org.demesne.Pulse.desktop
 %{_bindir}/demesne-agent-planets
 %{_bindir}/demesne-look
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-6
+- demesne-quick: the top bar's right island, quick settings and
+  notifications in one glass sheet ("One sheet")
+
+* Tue Dec 01 2026 Demesne Developers - 0.1-5
+- demesne-pulse: the top bar's middle island (clock, the running turn, and
+  the ask as Demesne's shared slim pill; the island reads "Waiting for you")
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-4
 - demesne-look stream: raw frames of the screen (or an area of it) at a
   steady rate on stdout, for screen recordings with demesne-capture.

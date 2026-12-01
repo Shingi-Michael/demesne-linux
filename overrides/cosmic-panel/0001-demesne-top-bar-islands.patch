@@ -1,0 +1,253 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: the top bar as three glass islands
+
+When a horizontal panel spans the screen and floats off its edge
+(expand_to_edges + anchor_gap), draw its left, middle and right groups as
+three capsules instead of one strip: the side islands sit 18 px in from the
+screen edges, each island leaves 8 px around its applets, the fill is the
+theme background a touch lighter at the top with a faint light rim, and
+the blur is behind the islands only. DEMESNE_PANEL_NO_ISLANDS=1 turns it
+off.
+---
+diff --git a/cosmic-panel-bin/src/iced/elements/background.rs b/cosmic-panel-bin/src/iced/elements/background.rs
+index 683a900..9f55327 100644
+--- a/cosmic-panel-bin/src/iced/elements/background.rs
++++ b/cosmic-panel-bin/src/iced/elements/background.rs
+@@ -37,6 +37,7 @@ pub fn background_element(
+     scale: f64,
+     border: PanelBorder,
+     border_width: f32,
++    islands: Vec<(f32, f32)>,
+ ) -> BackgroundElement {
+     IcedElement::new(
+         Background {
+@@ -49,6 +50,7 @@ pub fn background_element(
+             scale,
+             border,
+             border_width,
++            islands,
+         },
+         (logical_width, logical_height),
+         loop_handle,
+@@ -68,6 +70,8 @@ pub struct Background {
+     pub scale: f64,
+     pub border: PanelBorder,
+     pub border_width: f32,
++    /// Demesne: (start, length) of each island along the bar; empty for one strip.
++    pub islands: Vec<(f32, f32)>,
+ }
+ 
+ impl Program for Background {
+@@ -80,6 +84,9 @@ impl Program for Background {
+         let [top_left, top_right, bottom_right, bottom_left] = radius_arr;
+ 
+         let color = self.color;
++        if !self.islands.is_empty() {
++            return islands_view(&self.islands, height, color, self.border_width);
++        }
+         // no border when panel is fully transparent
+         let border = if color[3] < 0.01 { PanelBorder::None } else { self.border };
+         let border_width = if matches!(border, PanelBorder::Full) { self.border_width } else { 0. };
+@@ -139,3 +146,50 @@ impl Program for Background {
+         Element::from(bg)
+     }
+ }
++
++/// Demesne: the bar as glass capsules, one per island, the same glass as the
++/// dock and the composer: the theme's background, a touch lighter at the top,
++/// and a faint light rim.
++fn islands_view(islands: &[(f32, f32)], height: f32, color: [f32; 4], border_width: f32) -> Element<'static, ()> {
++    use cosmic::iced::{Background as Fill, Gradient, Radians, gradient};
++    let mut row = cosmic::widget::row::with_capacity(islands.len() * 2).height(Length::Fixed(height));
++    let mut cursor = 0.0f32;
++    for &(start, len) in islands {
++        if start > cursor {
++            row = row.push(space::horizontal().width(Length::Fixed(start - cursor)));
++        }
++        let top = [
++            color[0] + (1. - color[0]) * 0.08,
++            color[1] + (1. - color[1]) * 0.08,
++            color[2] + (1. - color[2]) * 0.08,
++            color[3],
++        ];
++        let rim = border_width.max(1.);
++        let island = container(space::horizontal().width(Length::Fixed(len)))
++            .width(Length::Fixed(len))
++            .height(Length::Fixed(height))
++            .class(theme::Container::custom(move |theme| {
++                let cosmic = theme.cosmic();
++                let fill = Gradient::Linear(
++                    gradient::Linear::new(Radians(std::f32::consts::PI))
++                        .add_stop(0.0, Color::from(top))
++                        .add_stop(1.0, Color::from(color)),
++                );
++                container::Style {
++                    text_color: Some(cosmic.background(theme.transparent).on.into()),
++                    background: Some(Fill::Gradient(fill)),
++                    border: cosmic::iced::Border {
++                        radius: (height / 2.).into(),
++                        width: rim,
++                        color: Color::from_rgba(1., 1., 1., 0.10),
++                    },
++                    shadow: Shadow::default(),
++                    snap: true,
++                    icon_color: Some(cosmic.background(theme.transparent).on.into()),
++                }
++            }));
++        row = row.push(island);
++        cursor = start + len;
++    }
++    Element::from(row)
++}
+diff --git a/cosmic-panel-bin/src/space/layout.rs b/cosmic-panel-bin/src/space/layout.rs
+index afc1ff1..8f0ebc3 100644
+--- a/cosmic-panel-bin/src/space/layout.rs
++++ b/cosmic-panel-bin/src/space/layout.rs
+@@ -474,11 +474,15 @@ impl PanelSpace {
+ 
+         let mut center_pos = layer_major as f64 / 2. - center_sum / 2.;
+ 
+-        let left_pos = container_lengthwise_pos as f64 + padding_u32 as f64;
++        // Demesne: in islands mode the side islands sit in from the screen edges.
++        let islands_mode = !is_dock && self.islands_mode();
++        let island_inset = if islands_mode { ISLAND_INSET } else { 0. };
++        let left_pos = container_lengthwise_pos as f64 + padding_u32 as f64 + island_inset;
+         let mut right_pos = new_list_dim_length as f64
+             - container_lengthwise_pos as f64
+             - right_sum
+-            - padding_u32 as f64;
++            - padding_u32 as f64
++            - island_inset;
+ 
+         let one_third = (layer_major as f64 - (spacing_u32 * num_lists.saturating_sub(1)) as f64)
+             / (3.min(num_lists) as f64);
+@@ -582,6 +586,18 @@ impl PanelSpace {
+             (crosswise_dim as i32 - dim as i32) / 2
+         }
+ 
++        // Demesne: where the three islands go (start, length), before the
++        // overflow buttons move the cursors.
++        let island_spans: Vec<(f64, f64)> = if islands_mode {
++            [(left_pos, left_sum), (center_pos, center_sum), (right_pos, right_sum)]
++                .into_iter()
++                .filter(|(_, len)| *len > 0.5)
++                .map(|(start, len)| (start - ISLAND_PAD, len + 2. * ISLAND_PAD))
++                .collect()
++        } else {
++            Vec::new()
++        };
++
+         // offset for centering
+         let margin_offset = match anchor {
+             PanelAnchor::Top | PanelAnchor::Left => gap,
+@@ -850,6 +866,7 @@ impl PanelSpace {
+                     && self.bg_color() == p.color
+                     && p.scale == self.scale
+                     && p.border == border
++                    && p.islands == island_spans_f32(&island_spans, p.logical_pos.0 as f64)
+             })
+         }) || self.animate_state.as_ref().is_some()
+             || self.transitioning
+@@ -911,6 +928,7 @@ impl PanelSpace {
+             } else {
+                 w -= self.config.margin as i32;
+             }
++            let islands = island_spans_f32(&island_spans, loc[0] as f64);
+             let bg = background_element(
+                 Id::new("panel_bg"),
+                 w,
+@@ -924,6 +942,7 @@ impl PanelSpace {
+                 self.scale,
+                 border,
+                 self.config.border_width,
++                islands,
+             );
+             bg.output_enter(&output, Rectangle::default());
+             self.background_element = Some(bg.clone());
+@@ -1030,7 +1049,12 @@ impl PanelSpace {
+                 if !((self.actual_size.w <= 20 && self.actual_size.h <= 20)
+                     && !(self.dimensions.w <= 20 && self.dimensions.h <= 20))
+                 {
+-                    self.blur(smithay::utils::Rectangle::new(loc.into(), size.into()), radius);
++                    if islands_mode {
++                        let y = self.config.margin as i32 + self.anchor_gap;
++                        self.blur_islands(&island_spans, y, new_logical_crosswise_dim);
++                    } else {
++                        self.blur(smithay::utils::Rectangle::new(loc.into(), size.into()), radius);
++                    }
+                 }
+             };
+         }
+@@ -1946,3 +1970,13 @@ impl OverflowClientPartition {
+         }
+     }
+ }
++
++/// Demesne: how far the side islands sit in from the screen edges, and how
++/// much room each island leaves around its applets (logical px).
++const ISLAND_INSET: f64 = 18.;
++const ISLAND_PAD: f64 = 8.;
++
++/// Island spans relative to `origin`, rounded, for the background element.
++fn island_spans_f32(spans: &[(f64, f64)], origin: f64) -> Vec<(f32, f32)> {
++    spans.iter().map(|(s, l)| ((s - origin).round() as f32, l.round() as f32)).collect()
++}
+diff --git a/cosmic-panel-bin/src/space/panel_space.rs b/cosmic-panel-bin/src/space/panel_space.rs
+index 38a5bd5..45180dc 100644
+--- a/cosmic-panel-bin/src/space/panel_space.rs
++++ b/cosmic-panel-bin/src/space/panel_space.rs
+@@ -2173,6 +2173,54 @@ impl PanelSpace {
+         }
+     }
+ 
++    /// Demesne: the top bar as three floating islands (left, middle, right)
++    /// instead of one strip, for a horizontal panel that spans the screen and
++    /// floats off its edge (expand_to_edges + anchor_gap).
++    pub(crate) fn islands_mode(&self) -> bool {
++        self.config.expand_to_edges
++            && self.config.anchor_gap
++            && self.config.is_horizontal()
++            && std::env::var_os("DEMESNE_PANEL_NO_ISLANDS").is_none()
++    }
++
++    /// Demesne: blur behind each island only, with rounded ends drawn as thin
++    /// rectangles so no square corner of blur shows past the capsule.
++    pub(crate) fn blur_islands(&self, spans: &[(f64, f64)], y: i32, height: i32) {
++        if !self.colors.panel_blur(self.config.opacity) {
++            if let Some(blur_surface) = self.blur_surface.as_ref() {
++                blur_surface.set_blur_region(None);
++            }
++            return;
++        }
++        if let Some(corner_radius_wlr) = self.corner_radius_wlr.as_ref() {
++            corner_radius_wlr.unset_padding();
++            corner_radius_wlr.unset_radius();
++        }
++        let Some((blur_surface, compositor_state)) =
++            self.blur_surface.as_ref().zip(self.compositor_state.as_ref())
++        else {
++            return;
++        };
++        let Ok(blur_region) = Region::new(compositor_state) else {
++            tracing::error!("Failed to create region for island blur");
++            return;
++        };
++        let r = (height as f64 / 2.).max(1.);
++        for &(start, len) in spans {
++            let (x0, w) = (start.round() as i32, len.round() as i32);
++            // Middle band at full height, then the rounded ends row by row.
++            let ri = r.round() as i32;
++            blur_region.add(x0 + ri, y, (w - 2 * ri).max(0), height);
++            for row in 0..height {
++                let dy = (row as f64 + 0.5) - r;
++                let inset = (r - (r * r - dy * dy).max(0.).sqrt()).round() as i32;
++                blur_region.add(x0 + inset, y + row, (ri - inset).max(0), 1);
++                blur_region.add(x0 + w - ri, y + row, (ri - inset).max(0), 1);
++            }
++        }
++        blur_surface.set_blur_region(Some(blur_region.wl_region()));
++    }
++
+     pub(crate) fn blur(
+         &self,
+         rect: smithay::utils::Rectangle<i32, Logical>,
