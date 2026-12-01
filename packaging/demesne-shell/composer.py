@@ -475,8 +475,15 @@ class Composer(Gtk.Application):
         first = self.window is None
         if first:
             self._build()
+        if first:
+            self._watch_self()
+            draft = os.environ.pop("DEMESNE_COMPOSER_DRAFT", "")
+            if draft:
+                self.input.get_buffer().set_text(draft)
         if "--background" in args and first:
             self.hold()
+            if "--show" in args:
+                self.show()
         elif "--hide" in args:
             self.hide()
         elif "--model" in args or "--providers" in args:
@@ -489,6 +496,50 @@ class Composer(Gtk.Application):
         else:
             self.toggle()
         return 0
+
+    # ---- updating itself ---------------------------------------------------
+    # `demesne update` replaces these files under the running composer. It
+    # watches its own folder and starts again on the new code by itself: at
+    # once when it is idle, otherwise as soon as the turn ends or you put it
+    # away. What you were doing (chat, folder, mode) is in its state file.
+    def _watch_self(self):
+        here = Gio.File.new_for_path(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            self._monitor = here.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        except GLib.Error:
+            return
+        self._monitor.connect("changed", self._self_changed)
+        self._stale = False
+        self._reload_timer = 0
+
+    def _self_changed(self, _monitor, file, other, _event):
+        names = [f.get_basename() for f in (file, other) if f]
+        if not any(n.endswith(".py") for n in names):
+            return
+        # A package update writes several files: wait until they are all in.
+        if self._reload_timer:
+            GLib.source_remove(self._reload_timer)
+        self._reload_timer = GLib.timeout_add(1500, self._updated)
+
+    def _updated(self):
+        self._reload_timer = 0
+        self._stale = True
+        self._reload_if_idle()
+        return False
+
+    def _reload_if_idle(self):
+        if not getattr(self, "_stale", False) or self.working or self.ask:
+            return
+        self._save_state()
+        # Whatever you had typed comes back in the new one.
+        buf = self.input.get_buffer()
+        os.environ["DEMESNE_COMPOSER_DRAFT"] = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        args = [sys.executable, os.path.abspath(__file__), "--background"]
+        if self.window and self.window.get_visible():
+            args.append("--show")
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, args)
 
     def _load_state(self):
         try:
@@ -548,12 +599,14 @@ class Composer(Gtk.Application):
             self.window.set_visible(False)
             if not (self.working or self.ask):
                 self.cards_window.set_visible(False)
+            self._reload_if_idle()
         return False
 
     def hide(self):
         self.picker.set_reveal_child(False)
         self.window.set_visible(False)
         self.cards_window.set_visible(False)
+        self._reload_if_idle()
 
     # ---- building ------------------------------------------------------
     def _build(self):
@@ -963,6 +1016,7 @@ class Composer(Gtk.Application):
                 self.refresh_engine()
             else:  # put away mid-turn: the cards go once it is done
                 self.cards_window.set_visible(False)
+            GLib.idle_add(lambda: self._reload_if_idle() or False)
         elif kind == "turn.reverted":
             self.changes = []
             self._update_cards()
