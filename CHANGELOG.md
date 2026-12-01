@@ -54,6 +54,11 @@ The OS now wears the Demesne app's Milky Way look.
   home, Settings pages (Dark style and Do not disturb switch in the row), what
   agents did (the Ledger, with Undo) and sums. A sentence offers "Ask
   Demesne" and Enter hands it to the composer.
+- **Workspaces overview**: a sky map. Your workspaces sit in a row under the
+  top bar, the one you are on spreads its windows out over a dimmed, blurred
+  desktop, and a glass shelf at the bottom lists your agents ("Working",
+  "Waiting for you", "Finished 4 min ago"; click to open one). When an agent
+  asks, one slim pill sits above the shelf: who, what, Deny and Allow.
 - **App library**: one glass sheet under the top bar, "Ask or open". The
   field opens apps or asks Demesne; under it your dock's pinned apps, then
   every app A to Z in one box. Typing turns it into rows; a sentence (or
@@ -65,8 +70,13 @@ The OS now wears the Demesne app's Milky Way look.
   rows get a thin blue edge and their own Undo. While an agent works in the
   folder a strip above the list says so, with Pause; afterwards it says what
   changed, with Review and Undo all (from the snapshot taken before it began).
-- **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
-  the greeting and the password box on the black of space.
+- **Lock and sign-in screens**: part of the desktop. The wallpaper softly
+  blurred, the Islands top bar, one glass sheet with your planet, name and a
+  pill password field, and a shelf where the dock sits. When locked the shelf
+  shows your running agents; if one asks, the slim ask pill sits in the sheet
+  and the middle island turns amber, but the command stays hidden and nothing
+  can be allowed until you unlock. Sign-in keeps session, keyboard,
+  accessibility and power on the shelf.
 - **Windows**: glass title bars, the same frosted glass as the islands and
   the dock, over each window's backdrop; lists, cards and the terminal stay
   solid so text is crisp, and maximised windows go solid. The window an agent

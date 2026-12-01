@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        13
+Release:        14
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -48,6 +48,7 @@ for v in night:dark dawn:light; do
     d=%{buildroot}%{_datadir}/demesne/themes/milky-way-${v%%:*}
     install -m0644 $B/wallpapers/demesne-${v#*:}.jxl $d/wallpaper.jxl
     install -m0644 $B/wallpapers/demesne-${v#*:}.png $d/wallpaper.png
+    install -m0644 $B/wallpapers/demesne-${v#*:}-blur.png $d/wallpaper-blur.png
 done
 # Old theme names (0.2) are mapped by `demesne theme`, not by symlinks here:
 # rpm can't turn 0.2's heraldic-* directories into symlinks on upgrade.
@@ -156,10 +157,15 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.3-13
+* Tue Dec 01 2026 Demesne Developers - 0.3-14
 - Glass windows: COSMIC frosts every window's title bar and backdrop
   (frosted_windows), while lists, cards and the terminal stay solid and
   maximised windows go solid; 14 px corners and the quiet focus outline stay
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-13
+- A softly blurred copy of each Milky Way wallpaper (wallpaper-blur.png) for
+  the lock and sign-in screens, which draw it under their glass
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-12
 - Terminal: "demesne-linux main ›" prompt and one quiet line under a command
   when it helps (Failed · Ask why, Changed N files · Show diff · Undo,
