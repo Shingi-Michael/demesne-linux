@@ -15,6 +15,10 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Volume and brightness pop-ups**: pressing the volume, mute or brightness
+  keys no longer shows a card at the bottom. The top bar's right island grows
+  a little to the left with a thin level and the number, then settles back
+  after 1.5 seconds.
 - **First run, learn by doing**: first boot says hello in the composer's glass
   panel (your name, a password, then the language, keyboard, time zone and
   network it found, each one click to change) and makes the account, with
