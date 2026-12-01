@@ -1,0 +1,305 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: the Store as quiet rows ("Quiet tools")
+
+No side panel: the Store's pages (Discover, the categories, Installed apps,
+Updates with a count) are a row of chips above the content. Every grid
+becomes one column of rows inside one rounded box with hairlines between
+them: icon, name over summary, and the Install/Open/Update buttons on the
+right. Set DEMESNE_STORE_GRID=1 to get COSMIC's card grid back.
+
+Written against COSMIC epoch-1.12.0.
+---
+ src/main.rs   |  13 +++++
+ src/search.rs |  16 +++++-
+ src/update.rs |   3 ++
+ src/view.rs   | 132 ++++++++++++++++++++++++++++++++++++--------------
+ 4 files changed, 125 insertions(+), 39 deletions(-)
+
+diff --git a/src/main.rs b/src/main.rs
+index ad7534e..92df452 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -285,6 +285,8 @@ impl CosmicFlags for Flags {
+ /// Messages that are used specifically by our [`App`].
+ #[derive(Clone, Debug)]
+ pub enum Message {
++    /// Demesne: a page chip under the header was pressed.
++    DemesnePage(widget::nav_bar::Id),
+     AppTheme(AppTheme),
+     BackendUpdate(BackendName, Arc<dyn Backend>),
+     BackendUpdateFinished,
+@@ -2254,6 +2256,9 @@ impl Application for App {
+             }
+         }
+ 
++        // Demesne: no side panel; the pages are chips above the list.
++        app.core.nav_bar_set_toggled(false);
++
+         let command = Task::batch([
+             app.update_title(),
+             app.update_backends(false),
+@@ -2663,6 +2668,14 @@ impl Application for App {
+                 widget::id_container(
+                     widget::column::with_capacity(2)
+                         .spacing(space_xxs)
++                        .push(
++                            self.demesne_pages()
++                                .apply(widget::container)
++                                .padding([0, space_xl, 0, space_xl])
++                                .max_width(MAX_GRID_WIDTH)
++                                .apply(widget::container)
++                                .align_x(Alignment::Center),
++                        )
+                         .push_maybe(self.back_button().map(|element| {
+                             element
+                                 .apply(widget::container)
+diff --git a/src/search.rs b/src/search.rs
+index d1e8fc2..1848035 100644
+--- a/src/search.rs
++++ b/src/search.rs
+@@ -28,6 +28,15 @@ pub struct GridMetrics {
+ 
+ impl GridMetrics {
+     pub fn new(width: usize, min_width: usize, column_spacing: u16) -> Self {
++        // Demesne: always one column, so every list is rows in one box.
++        if std::env::var_os("DEMESNE_STORE_GRID").is_none() {
++            let _ = min_width;
++            return Self {
++                cols: 1,
++                item_width: width.saturating_sub(2),
++                column_spacing: 0,
++            };
++        }
+         let width_m1 = width.saturating_sub(min_width);
+         let cols_m1 = width_m1 / (min_width + column_spacing as usize);
+         let cols = cols_m1 + 1;
+@@ -255,6 +264,10 @@ impl SearchResult {
+         for (result_i, result) in results.iter().enumerate() {
+             if col >= cols {
+                 grid = grid.insert_row();
++                if cols == 1 {
++                    grid = grid.push(crate::view::demesne_hairline(item_width));
++                    grid = grid.insert_row();
++                }
+                 col = 0;
+             }
+             grid = grid.push(
+@@ -263,8 +276,7 @@ impl SearchResult {
+             );
+             col += 1;
+         }
+-        grid.column_spacing(column_spacing)
+-            .row_spacing(column_spacing)
++        crate::view::demesne_rows(grid.column_spacing(column_spacing).row_spacing(column_spacing))
+             .into()
+     }
+ 
+diff --git a/src/update.rs b/src/update.rs
+index 503df95..b92d144 100644
+--- a/src/update.rs
++++ b/src/update.rs
+@@ -60,6 +60,9 @@ impl App {
+         }
+ 
+         match message {
++            Message::DemesnePage(id) => {
++                return cosmic::Application::on_nav_select(self, id);
++            }
+             Message::AppTheme(app_theme) => {
+                 config_set!(app_theme, app_theme);
+                 return self.update_config();
+diff --git a/src/view.rs b/src/view.rs
+index 84f4620..1937a0d 100644
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -92,52 +92,40 @@ pub fn package_card_view<'a>(
+     spacing: &cosmic_theme::Spacing,
+     width: usize,
+ ) -> Element<'a, Message> {
+-    let height = 21.0 + 21.0 + spacing.space_xs as f32 + 32.0 + 2.0 * spacing.space_xxs as f32;
+-    let column = widget::column::with_children([
+-        widget::column::with_children([
+-            widget::text::heading(&info.name)
+-                .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+-                .height(21.0)
+-                .into(),
+-            widget::text::body(&info.summary)
+-                .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+-                .height(21.0)
+-                .into(),
+-        ])
+-        .into(),
+-        widget::space::vertical()
+-            .height(Length::Fixed(spacing.space_xs.into()))
++    // Demesne: a row, not a card. Icon, name over summary, then the buttons on the right.
++    let height = 21.0 + 21.0 + 2.0 * spacing.space_xs as f32;
++    let text = widget::column::with_children([
++        widget::text::heading(&info.name)
++            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
++            .height(21.0)
+             .into(),
+-        widget::row::with_children(controls)
+-            .height(32.0)
+-            .spacing(spacing.space_xxs)
++        widget::text::caption(&info.summary)
++            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
++            .height(21.0)
+             .into(),
+-    ]);
++    ])
++    .width(Length::Fill);
+ 
+     let icon: Element<_> = match icon_opt {
+-        Some(icon) => widget::icon::icon(icon.clone())
+-            .size(ICON_SIZE_PACKAGE)
+-            .into(),
+-        None => widget::space()
+-            .width(ICON_SIZE_PACKAGE)
+-            .height(ICON_SIZE_PACKAGE)
+-            .into(),
++        Some(icon) => widget::icon::icon(icon.clone()).size(32).into(),
++        None => widget::space().width(32).height(32).into(),
+     };
+ 
+-    widget::row::with_capacity(2)
++    widget::row::with_capacity(3)
++        .push(icon)
++        .push(text)
+         .push(
+-            widget::container(icon)
+-                .padding(spacing.space_xxs)
+-                .class(theme::Container::Card),
++            widget::row::with_children(controls)
++                .spacing(spacing.space_xxs)
++                .align_y(Alignment::Center),
+         )
+-        .push(column)
+         .align_y(Alignment::Center)
+-        .spacing(spacing.space_xs)
++        .spacing(spacing.space_s)
+         .apply(widget::container)
+         .align_y(Alignment::Center)
+         .width(width as f32)
+         .height(height)
+-        .padding([spacing.space_xxs, spacing.space_s])
++        .padding([spacing.space_xxs, 14])
+         .into()
+ }
+ 
+@@ -160,7 +148,71 @@ impl Package {
+     }
+ }
+ 
++/// Demesne: one column of rows. Every grid in the Store goes through here, so lists
++/// read as hairline-divided rows in one box instead of a wall of cards.
++pub fn demesne_rows<'a>(grid: widget::Grid<'a, Message>) -> Element<'a, Message> {
++    widget::container(grid)
++        .padding([4, 0])
++        .width(Length::Fill)
++        .class(theme::Container::custom(|theme| {
++            let c = theme.cosmic();
++            let bg = c.bg_component_color();
++            widget::container::Style {
++                background: Some(cosmic::iced::Background::Color(bg.into())),
++                border: cosmic::iced::Border {
++                    radius: 12.0.into(),
++                    width: 1.0,
++                    color: cosmic::iced::Color::from_rgba(1.0, 1.0, 1.0, 0.07),
++                },
++                ..Default::default()
++            }
++        }))
++        .into()
++}
++
++/// Demesne: the hairline between two rows.
++pub fn demesne_hairline<'a>(width: usize) -> Element<'a, Message> {
++    widget::container(widget::divider::horizontal::light())
++        .width(Length::Fixed(width as f32))
++        .padding([0, 14])
++        .into()
++}
++
+ impl App {
++    /// Demesne: the Store's pages (Discover, the categories, Installed, Updates)
++    /// as a row of chips; the side panel stays closed.
++    pub fn demesne_pages(&self) -> Element<'_, Message> {
++        let active = self.nav_model.active();
++        let mut row = widget::row::with_capacity(16)
++            .spacing(4)
++            .align_y(Alignment::Center);
++        for id in self.nav_model.iter() {
++            let mut label = self.nav_model.text(id).unwrap_or_default().to_string();
++            if let Some(NavPage::Explore) = self.nav_model.data::<NavPage>(id) {
++                label = "Discover".to_string();
++            }
++            if let Some(NavPage::Updates) = self.nav_model.data::<NavPage>(id)
++                && let Some(n) = self.updates.as_ref().map(|u| u.len()).filter(|n| *n > 0)
++            {
++                label = format!("{label} · {n}");
++            }
++            row = row.push(
++                widget::button::custom(widget::text::body(label))
++                    .padding([5, 12])
++                    .class(if id == active {
++                        theme::Button::Standard
++                    } else {
++                        theme::Button::Text
++                    })
++                    .on_press(Message::DemesnePage(id)),
++            );
++        }
++        widget::container(widget::scrollable::horizontal(row))
++            .padding([4, 0, 8, 0])
++            .width(Length::Fill)
++            .into()
++    }
++
+     fn loading_indicator(&self, text: &str) -> Element<'_, Message> {
+         widget::column::with_capacity(2)
+             .push(widget::indeterminate_circular())
+@@ -982,6 +1034,10 @@ impl App {
+                                 for (installed_i, result) in installed.iter().enumerate() {
+                                     if col >= cols {
+                                         grid = grid.insert_row();
++                                        if cols == 1 {
++                                            grid = grid.push(crate::view::demesne_hairline(item_width));
++                                            grid = grid.insert_row();
++                                        }
+                                         col = 0;
+                                     }
+                                     let mut buttons = Vec::with_capacity(1);
+@@ -1011,8 +1067,7 @@ impl App {
+                                     col += 1;
+                                 }
+                                 column = column.push(
+-                                    grid.column_spacing(column_spacing)
+-                                        .row_spacing(column_spacing),
++                                    crate::view::demesne_rows(grid.column_spacing(column_spacing).row_spacing(column_spacing)),
+                                 );
+                             }
+                             None => {
+@@ -1148,6 +1203,10 @@ impl App {
+                                     };
+                                     if col >= cols {
+                                         grid = grid.insert_row();
++                                        if cols == 1 {
++                                            grid = grid.push(crate::view::demesne_hairline(item_width));
++                                            grid = grid.insert_row();
++                                        }
+                                         col = 0;
+                                     }
+                                     grid = grid.push(
+@@ -1159,8 +1218,7 @@ impl App {
+                                     col += 1;
+                                 }
+                                 column = column.push(
+-                                    grid.column_spacing(column_spacing)
+-                                        .row_spacing(column_spacing),
++                                    crate::view::demesne_rows(grid.column_spacing(column_spacing).row_spacing(column_spacing)),
+                                 );
+                             }
+                             None => {
+-- 
+2.43.0
+
