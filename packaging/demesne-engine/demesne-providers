@@ -1,0 +1,4 @@
+#!/bin/sh
+# Sign in to the harness's providers (Codex, ChatGPT, OpenRouter, Anthropic)
+# from the OS. The engine binary doubles as its Bun runtime (BUN_BE_BUN).
+BUN_BE_BUN=1 exec /usr/lib/demesne/engine/demesned run /usr/lib/demesne/engine/providers.js "$@"

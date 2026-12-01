@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        5
+Release:        6
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -13,7 +13,7 @@ Requires:       python3-gobject
 Requires:       python3-cairo
 Requires:       gtk4
 Requires:       gtk4-layer-shell
-Requires:       demesne-engine
+Requires:       demesne-engine >= 0.1-2
 Requires:       demesne-dock
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
@@ -50,6 +50,11 @@ install -Dm0644 $S/demesne-composer-autostart.desktop %{buildroot}%{_sysconfdir}
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-6
+- Providers in the model picker: sign in to Codex, ChatGPT and OpenRouter in
+  the browser, add an Anthropic key, sign out (demesne-providers, the
+  harness's own Settings › Providers); demesne-composer --providers
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-5
 - The composer no longer sits on "Engine starting…": only /v1/status decides
   whether the engine is up, it looks again every 2 s while down, and the
