@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        2
+Release:        3
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -21,6 +21,8 @@ Requires:       wtype
 Requires:       grim
 Requires:       python3-gobject
 Requires:       at-spi2-core
+Requires:       gtk4
+Requires:       gtk4-layer-shell
 
 %description
 Type something with a when in it into the composer ("every weekday at 7,
@@ -40,6 +42,10 @@ types and presses keys. A click on anything that sends, pays, deletes or
 installs waits for you, and clicking inside the errand's window takes over
 until you hand it back.
 
+When you unlock and errands ran (or wait for you) since you locked, one
+"While you were away" sheet hangs from the top bar: a row per run with Undo,
+the slim ask pill for anything waiting (Deny / Allow), and Undo all.
+
 %prep
 
 %build
@@ -49,13 +55,24 @@ S=%{_sourcedir}
 install -Dm0644 $S/errands.py %{buildroot}%{_datadir}/demesne/automation/errands.py
 install -Dm0755 $S/demesne-errand %{buildroot}%{_bindir}/demesne-errand
 install -Dm0755 $S/demesne-computer %{buildroot}%{_bindir}/demesne-computer
+install -Dm0644 $S/away.py %{buildroot}%{_datadir}/demesne/automation/away.py
+install -Dm0755 $S/demesne-away %{buildroot}%{_bindir}/demesne-away
+install -Dm0644 $S/demesne-away-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-away.desktop
 
 %files
 %{_datadir}/demesne/automation
 %{_bindir}/demesne-errand
 %{_bindir}/demesne-computer
+%{_bindir}/demesne-away
+%{_sysconfdir}/xdg/autostart/demesne-away.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-3
+- While you were away: demesne-away watches logind's LockedHint and, on
+  unlock, opens a glass sheet under the top bar with what errands did since
+  the lock (Undo per run, Undo all), the slim ask pill for waiting runs
+  (Deny / Allow, Enter allows) and a link to the Ledger.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-2
 - Computer use: demesne-computer start/open/look/click/type/keys/scroll/
   focus/screenshot/takeover/handback/stop. Each errand run gets a nested sway

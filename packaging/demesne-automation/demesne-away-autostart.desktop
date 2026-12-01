@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=While you were away
+Comment=Shows what your errands did when you unlock
+Exec=demesne-away --background
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
