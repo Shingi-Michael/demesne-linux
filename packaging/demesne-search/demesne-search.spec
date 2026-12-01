@@ -1,0 +1,47 @@
+# Demesne quick search: Super Space from anywhere, find anything or ask.
+Name:           demesne-search
+Version:        0.1
+Release:        1
+Summary:        Demesne quick search on Super Space
+License:        MIT
+URL:            https://github.com/Shingi-Michael/demesne-linux
+BuildArch:      noarch
+
+Requires:       python3
+Requires:       python3-gobject
+Requires:       gtk4
+Requires:       gtk4-layer-shell
+Recommends:     demesne-shell
+Recommends:     demesne-cli
+Recommends:     rsms-inter-fonts
+
+%description
+Press Super Space anywhere and a glass search pill comes up over whatever is
+open, with the results in a card beneath it. One box finds apps, files and
+folders in your home, Settings pages (Dark style and Do not disturb switch
+right in the row), what agents did (the Ledger, with Undo) and sums. Type a
+sentence and it offers "Ask Demesne", which hands it to the composer when
+you press Enter.
+
+%prep
+
+%build
+
+%install
+S=%{_sourcedir}
+install -Dm0644 $S/search.py %{buildroot}%{_datadir}/demesne/search/search.py
+install -Dm0755 $S/demesne-search %{buildroot}%{_bindir}/demesne-search
+install -Dm0644 $S/demesne-search-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/demesne-search.desktop
+
+%files
+%{_datadir}/demesne/search
+%{_bindir}/demesne-search
+%{_sysconfdir}/xdg/autostart/demesne-search.desktop
+
+%changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-1
+- Quick search on Super Space ("Beam"): a glass pill with the results in a
+  card under it. Apps, files and folders in ~, Settings pages with Dark style
+  and Do not disturb switches in the row, the Ledger with Undo (press twice),
+  sums (Enter copies), and "Ask Demesne" for a sentence
+  (demesne-composer --ask). Recent picks show when it opens.

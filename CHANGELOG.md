@@ -20,6 +20,11 @@ The OS now wears the Demesne app's Milky Way look.
   hard it thinks, with the context ring beside it. The turn runs in place and
   asks there before it changes anything (Allow ↵, Always, Deny Esc). Cards on
   the right edge show Environment, Context, Changes (with Undo) and Agents.
+- **Quick search**: press Super Space anywhere and a glass pill comes up with
+  the results in a card under it. It finds apps, files and folders in your
+  home, Settings pages (Dark style and Do not disturb switch in the row), what
+  agents did (the Ledger, with Undo) and sums. A sentence offers "Ask
+  Demesne" and Enter hands it to the composer.
 - **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
   the greeting and the password box on the black of space.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as
