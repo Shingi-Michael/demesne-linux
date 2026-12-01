@@ -1262,6 +1262,7 @@ dependencies = [
  "png 0.18.1",
  "serde_json",
  "tokio",
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -6634,6 +6635,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_repr",
+ "tokio",
  "tracing",
  "uds_windows",
  "uuid",

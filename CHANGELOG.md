@@ -82,6 +82,12 @@ The OS now wears the Demesne app's Milky Way look.
   apps as planets: a breathing blue ring while one works, an amber ring when
   it waits for you, dimmed when asleep. Click one to open that chat in the
   composer.
+- **Quick settings**: the top bar's right island opens one glass sheet: the
+  date with Settings, Lock and Power; anything an agent is waiting on, as the
+  slim ask pill; Wi-Fi, Bluetooth, Focus and Appearance tiles; volume with the
+  output device and brightness with the battery; a row per agent with Pause
+  all; and notifications grouped by app. Focus holds notifications but not
+  agent asks.
 - **The engine**: the Demesne app's own daemon (from demesne-cli) runs as a
   user service, so the composer shares the app's chats, models, tools and
   permissions. On first run it points at the local model; add Claude from the
