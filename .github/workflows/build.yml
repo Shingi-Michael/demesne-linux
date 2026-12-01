@@ -84,3 +84,5 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run Keep tests
         run: tests/keep-ci.sh
+      - name: Run errand tests
+        run: python3 tests/automation/test_errands.py

@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        11
+Release:        12
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -17,6 +17,7 @@ Requires:       gtk4-layer-shell
 Requires:       demesne-engine >= 0.1-2
 Requires:       demesne-dock >= 0.1-2
 Requires:       at-spi2-core
+Recommends:     demesne-automation
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
 
@@ -69,6 +70,13 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-12
+- Errands: when what you type has a when in it ("every weekday at 7",
+  "tonight", "when a file lands in Downloads"), a "Becomes an errand" box
+  opens under the input with when, the apps it uses, what it does on its
+  own and what waits for you. Enter saves it (demesne-errand add); "Run
+  once now" runs the task as a normal turn.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-11
 - Point at anything (Super + ., or the target button in the composer): the
   screen dims and the window, panel or button under the pointer stays lit

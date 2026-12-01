@@ -30,6 +30,15 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import demesne_engine as engine  # noqa: E402
 import markdown_gtk as md  # noqa: E402
+# Errands (demesne-automation): a when in what you type makes it an errand.
+for _p in (os.environ.get("DEMESNE_AUTOMATION_DIR"), "/usr/share/demesne/automation",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demesne-automation")):
+    if _p and os.path.isdir(_p) and _p not in sys.path:
+        sys.path.append(_p)
+try:
+    import errands  # noqa: E402
+except ImportError:
+    errands = None
 import time  # noqa: E402
 
 HOME = pathlib.Path.home()
@@ -58,6 +67,7 @@ P = dict(
     move="M5 12h14M13 6l6 6-6 6",
     x="M7 7l10 10M17 7 7 17",
     target="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 2v3M12 19v3M2 12h3M19 12h3",
+    clock="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2",
     branch="M7 4v12M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 8c0 4-10 3-10 8",
 )
 
@@ -136,6 +146,15 @@ label.amber {{ color: {AMBER}; }} label.green {{ color: {GREEN}; }} label.red {{
 .target-num {{ border-radius: 9px; min-width: 18px; min-height: 18px; background: {BLUE}; }}
 .target-num label {{ color: #0b1020; font-size: 11px; font-weight: 700; }}
 .bubble-targets label {{ color: #A9C4FF; font-size: 12px; }}
+.errand {{ border: 1px solid {HAIR}; border-radius: 12px; background: rgba(8,9,13,0.32); }}
+.errand-row {{ padding: 9px 14px; border-top: 1px solid {HAIR}; }}
+.errand-key {{ font-size: 12.5px; color: {MUTED}; }}
+.errand-chip {{ border-radius: 11px; padding: 3px 10px; font-size: 12px; font-weight: 500; background: rgba(255,255,255,0.07); color: {SEC}; }}
+.errand-chip.ok {{ background: rgba(113,201,148,0.14); color: #94d9ae; }}
+.errand-chip.wait {{ background: rgba(231,185,106,0.14); color: #e9c88a; }}
+button.errand-save {{ border-radius: 999px; padding: 4px 14px; min-height: 0; background: {BLUE}; border: none; box-shadow: none; }}
+button.errand-save label {{ color: #0b1020; font-weight: 600; font-size: 12.5px; }}
+.errand-saved {{ border: 1px solid rgba(143,176,251,0.35); border-radius: 10px; background: rgba(8,9,13,0.45); padding: 10px 14px; font-size: 13px; }}
 .key-entry {{ border: 1px solid {EDGE}; border-radius: 10px; background: rgba(8,9,13,0.5); min-height: 34px; padding: 0 10px; }}
 """
 
@@ -708,6 +727,14 @@ class Composer(Gtk.Application):
         panel.append(box)
         self.input.get_buffer().connect("changed", lambda *_: self._input_changed())
 
+        # "Becomes an errand": shown while what you type has a when in it.
+        self.errand_preview = None
+        self.errand_reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.errand_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_start=16, margin_end=16,
+                                  margin_bottom=12)
+        self.errand_reveal.set_child(self.errand_box)
+        panel.append(self.errand_reveal)
+
         row = Gtk.Box(spacing=16, margin_top=9, margin_bottom=9, margin_start=16, margin_end=16)
         rowwrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         rowwrap.add_css_class("hair-top")
@@ -955,6 +982,111 @@ class Composer(Gtk.Application):
         text = self._text()
         self.placeholder.set_visible(not text)
         self._update_send()
+        self._update_errand(text)
+
+    # ---- errands -------------------------------------------------------
+    def _update_errand(self, text):
+        p = errands.preview(text) if errands and text and not self.targets else None
+        key = p and (p["when"], p["task"], tuple(p["apps"]), tuple(p["waits"]))
+        if key == (self.errand_preview and self.errand_preview.get("_key")):
+            return
+        self.errand_preview = p
+        if not p:
+            self.errand_reveal.set_reveal_child(False)
+            return
+        p["_key"] = key
+        while (child := self.errand_box.get_first_child()):
+            self.errand_box.remove(child)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.add_css_class("errand")
+        head = Gtk.Box(spacing=8, margin_top=10, margin_bottom=10, margin_start=14, margin_end=14)
+        head.append(svg_icon("clock", 14, "#A9C4FF"))
+        title = label("Becomes an errand", "strong", "semibold", "small")
+        title.set_hexpand(True)
+        head.append(title)
+        head.append(label("runs even when you're away", "muted", "small"))
+        box.append(head)
+
+        def row(key, widgets):
+            r = Gtk.Box(spacing=8)
+            r.add_css_class("errand-row")
+            k = label(key, "errand-key")
+            k.set_size_request(110, -1)
+            r.append(k)
+            for w in widgets:
+                r.append(w)
+            box.append(r)
+
+        def chip(text, kind=None):
+            c = label(text, "errand-chip")
+            if kind:
+                c.add_css_class(kind)
+            return c
+        row("When", [label(p["when"]["label"], "strong", "small")])
+        if p["apps"]:
+            row("Uses", [chip(a) for a in p["apps"]])
+        row("On its own", [chip(t, "ok") for t in p["allow_labels"]])
+        row("Waits for you", [chip(t, "wait") for t in p["wait_labels"]])
+        foot = Gtk.Box(spacing=12, margin_top=10, margin_bottom=10, margin_start=14, margin_end=10)
+        foot.add_css_class("hair-top")
+        hint = label("Shift+Enter for a new line", "muted", "small")
+        hint.set_hexpand(True)
+        foot.append(hint)
+        foot.append(flat_button(label("Run once now", "sec", "small"), self._errand_run_now))
+        save = Gtk.Button()
+        save.add_css_class("errand-save")
+        save.set_child(label("Save errand ↵"))
+        save.set_can_focus(False)
+        save.connect("clicked", lambda *_: self._errand_save())
+        foot.append(save)
+        box.append(foot)
+        self.errand_box.append(box)
+        self.errand_reveal.set_reveal_child(True)
+
+    def _errand_run_now(self):
+        p = self.errand_preview
+        if not p:
+            return
+        self.input.get_buffer().set_text(p["task"])
+        self.errand_preview = None
+        self.errand_reveal.set_reveal_child(False)
+        self.submit_or_stop(errand_ok=False)
+
+    def _errand_save(self):
+        text = self._text()
+        if not self.errand_preview:
+            return
+        p = self.errand_preview
+        self.input.get_buffer().set_text("")
+        self.errand_reveal.set_reveal_child(False)
+        cmd = ["demesne-errand", "add", text, "--workspace", str(self.workspace), "--json"]
+
+        def work():
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise engine.EngineError(f"demesne-errand didn't run ({e})") from None
+            if r.returncode:
+                raise engine.EngineError((r.stderr or r.stdout).strip().removeprefix("demesne-errand: "))
+            return json.loads(r.stdout)
+
+        def done(e):
+            row = Gtk.Box(spacing=10)
+            row.add_css_class("errand-saved")
+            row.append(svg_icon("clock", 15, BLUE))
+            t = label(f"Errand saved · {e['when']['label']} · {e['task']}", "paper", wrap=True)
+            t.set_hexpand(True)
+            row.append(t)
+            row.append(label("on the agents shelf", "muted", "small"))
+            self.convo.append(row)
+            self.convo_reveal.set_reveal_child(True)
+            self._scroll_down()
+
+        def fail(err):
+            self.input.get_buffer().set_text(text)
+            self._show_error(f"Couldn't save the errand: {err}")
+        self._bg(work, done, fail)
+        self.errand_preview = None
 
     def _update_send(self):
         on = bool(self._text()) or self.working
@@ -969,8 +1101,11 @@ class Composer(Gtk.Application):
         buf = self.input.get_buffer()
         return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).strip()
 
-    def submit_or_stop(self):
+    def submit_or_stop(self, errand_ok=True):
         text = self._text()
+        if errand_ok and text and self.errand_preview:
+            self._errand_save()
+            return
         if not text and self.working and self.turn_id:
             self._bg(lambda: engine.cancel(self.turn_id))
             return

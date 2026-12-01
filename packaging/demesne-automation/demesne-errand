@@ -1,0 +1,421 @@
+#!/usr/bin/python3
+"""demesne errand: hand Demesne work to do later, or again and again.
+
+    demesne-errand add "every weekday at 7, sort my Downloads into folders"
+                       [--workspace DIR] [--allow edit,apps,commands] [--json]
+    demesne-errand list [--json]
+    demesne-errand show ID [--json]
+    demesne-errand run ID            run it now (what the timer does)
+    demesne-errand remove ID
+    demesne-errand enable|disable ID
+    demesne-errand pause             Pause all: stop running errands, start none
+    demesne-errand resume
+    demesne-errand report [--since ISO] [--json]   what ran while you were away
+    demesne-errand answer RUN allow|deny           answer an errand that waits
+    demesne-errand undo RUN          put back what one run changed
+    demesne-errand when "TEXT"       just show the when it reads (for testing)
+
+An errand runs through the Demesne engine like a composer turn, in its own
+chat, in ask mode. Its rules decide each permission: reading never asks; editing
+files and using apps are allowed unless you said otherwise; deleting, sending,
+paying and installing always wait for you. A run that waits keeps waiting until
+you answer (here, in the top bar or in the "While you were away" sheet). Every
+step goes to the journal for the Ledger (SYSLOG_IDENTIFIER=demesne-errand), and
+the engine keeps the run's changes so Undo can put them back.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import secrets
+import subprocess
+import sys
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+for p in (os.environ.get("DEMESNE_AUTOMATION_DIR"), "/usr/share/demesne/automation", HERE,
+          os.environ.get("DEMESNE_SHELL_DIR"), "/usr/share/demesne/shell", HERE.parent / "demesne-shell"):
+    if p and pathlib.Path(p).is_dir():
+        sys.path.insert(0, str(p))
+import errands  # noqa: E402
+
+NO_SYSTEMD = bool(os.environ.get("DEMESNE_ERRAND_NO_SYSTEMD"))
+
+
+def now_iso():
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def journal(errand, run_id, event, message, **fields):
+    lines = [f"MESSAGE={message}", "SYSLOG_IDENTIFIER=demesne-errand", f"DEMESNE_ERRAND={errand['id']}",
+             f"DEMESNE_ERRAND_NAME={errand['name']}", f"DEMESNE_RUN={run_id}", f"DEMESNE_EVENT={event}"]
+    for k, v in fields.items():
+        if v is not None:
+            lines.append(f"DEMESNE_{k.upper()}={str(v).replace(chr(10), ' ')}")
+    try:
+        subprocess.run(["logger", "--journald"], input="\n".join(lines) + "\n", text=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def notify(title, body, urgent=False):
+    if os.environ.get("DEMESNE_ERRAND_QUIET"):
+        return
+    try:
+        subprocess.Popen(["notify-send", "-a", "Demesne", "-i", "org.demesne.Composer",
+                          "-u", "critical" if urgent else "normal", title, body],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def systemctl(*args):
+    if NO_SYSTEMD:
+        return 0
+    try:
+        return subprocess.run(["systemctl", "--user", *args], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode
+    except OSError:
+        return 1
+
+
+# ---- scheduling ----------------------------------------------------------------
+
+def install_units(errand):
+    errands.UNITS.mkdir(parents=True, exist_ok=True)
+    for name, text in errands.units(errand).items():
+        (errands.UNITS / name).write_text(text)
+    systemctl("daemon-reload")
+    if errand.get("enabled", True):
+        systemctl("enable", "--now", errands.trigger_unit(errand))
+
+
+def remove_units(errand_id):
+    for kind in ("timer", "path", "service"):
+        name = errands.unit_name(errand_id, kind)
+        systemctl("disable", "--now", name)
+        try:
+            (errands.UNITS / name).unlink()
+        except OSError:
+            pass
+    systemctl("daemon-reload")
+
+
+def get(errand_id):
+    e = errands.load(errand_id)
+    if not e:
+        # Let people type the start of an id or the name.
+        matches = [x for x in errands.all_errands()
+                   if x["id"].startswith(errand_id) or x["name"].lower() == errand_id.lower()]
+        if len(matches) == 1:
+            return matches[0]
+        sys.exit(f"demesne-errand: no errand {errand_id!r}")
+    return e
+
+
+# ---- running -------------------------------------------------------------------
+
+PROMPT = """This is an errand: Mike set it up to run on its own, maybe while he is away from the computer.
+
+Errand: {task}
+It runs: {when}.
+
+Do it start to finish without asking questions; choose sensible defaults and say what you chose. Anything that sends, deletes, pays or installs will wait for Mike's approval: prepare it fully, ask once, and carry on with the rest. End with two or three short lines saying what you did and what, if anything, waits for him."""
+
+
+class Runner:
+    def __init__(self, errand):
+        import demesne_engine as engine
+        self.engine = engine
+        self.errand = errand
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.run = {"id": f"{stamp}-{secrets.token_hex(2)}", "errand": errand["id"], "name": errand["name"],
+                    "task": errand["task"], "started": now_iso(), "ended": None, "status": "starting",
+                    "session": None, "turn": None, "steps": [], "changes": [], "waiting": [], "allowed": 0,
+                    "summary": ""}
+        self.done = threading.Event()
+        self.lock = threading.Lock()
+
+    def save(self):
+        with self.lock:
+            errands.save_run(self.run)
+
+    def log(self, event, message, **fields):
+        journal(self.errand, self.run["id"], event, message, session=self.run["session"], **fields)
+
+    def start(self):
+        if errands.is_paused():
+            self.run.update(status="skipped", ended=now_iso(), summary="Skipped: Pause all is on.")
+            self.save()
+            self.log("skipped", f"Errand {self.errand['name']} skipped: Pause all is on")
+            return self.run
+        self.save()
+        try:
+            for _ in range(30):  # the engine may still be starting after login
+                try:
+                    self.engine.status()
+                    break
+                except self.engine.EngineError:
+                    time.sleep(2)
+            sess = self.engine.create_session(self.errand.get("workspace") or errands.HOME)
+            self.run["session"] = sess["id"]
+            stream = self.engine.EventStream(sess["id"], 0, self.on_event)
+            stream.start()
+            turn = self.engine.submit(sess["id"], PROMPT.format(task=self.errand["task"], when=self.errand["when"]["label"].lower() + (" (a file just changed there; look for new files)" if self.errand["when"]["kind"] == "path" else "")), "ask")
+            self.run["turn"] = turn["id"]
+            self.run["status"] = "running"
+            self.save()
+            self.log("start", f"Errand {self.errand['name']} started", task=self.errand["task"])
+        except self.engine.EngineError as e:
+            self.run.update(status="failed", ended=now_iso(), summary=f"Couldn't start: {e}")
+            self.save()
+            self.log("failed", f"Errand {self.errand['name']} couldn't start: {e}")
+            notify(f"{self.errand['name']} couldn't start", str(e))
+            return self.run
+        while not self.done.wait(1):
+            if errands.is_paused() and self.run["status"] in ("running", "waiting"):
+                try:
+                    self.engine.cancel(self.run["turn"])
+                except self.engine.EngineError:
+                    pass
+                self.finish("paused", "Stopped by Pause all.")
+        stream.stop()
+        return self.run
+
+    def finish(self, status, note=None):
+        if self.run["ended"]:
+            return
+        self.run["status"] = status
+        self.run["ended"] = now_iso()
+        if note and not self.run["summary"].strip():
+            self.run["summary"] = note
+        self.save()
+        self.log(status, f"Errand {self.errand['name']} {status}", summary=self.run["summary"][:500])
+        if status == "done" and self.errand["when"]["kind"] == "once":
+            self.errand["enabled"] = False
+            errands.save(self.errand)
+            systemctl("disable", errands.trigger_unit(self.errand))
+        self.done.set()
+
+    def on_event(self, ev):
+        kind, p = ev.get("type", ""), ev.get("payload") or {}
+        if kind == "tool.call_requested":
+            name = p.get("name", "")
+            self.run["steps"].append({"id": p.get("toolCallId"), "tool": name, "args": p.get("arguments"),
+                                      "at": now_iso(), "result": None})
+            self.save()
+        elif kind in ("tool.call_completed", "tool.call_failed", "tool.call_denied"):
+            for s in self.run["steps"]:
+                if s["id"] == p.get("toolCallId"):
+                    s["result"] = kind.rsplit("_", 1)[-1]
+                    if kind == "tool.call_completed" and s["tool"] in errands.GROUPS["edit"] | {"delete_path"}:
+                        self.run["changes"].append({"tool": s["tool"], "args": s["args"]})
+                    self.log("step", f"{s['tool']} {kind.rsplit('_', 1)[-1]}", tool=s["tool"],
+                             args=json.dumps(s["args"])[:800] if s["args"] else None)
+            self.save()
+        elif kind == "permission.requested":
+            self.on_permission(p)
+        elif kind == "permission.resolved":
+            self.run["waiting"] = [w for w in self.run["waiting"] if w["permission"] != p.get("permissionId")]
+            if not self.run["waiting"] and self.run["status"] == "waiting":
+                self.run["status"] = "running"
+            self.save()
+        elif kind == "message.delta":
+            self.run["summary"] += p.get("delta", "")
+        elif kind == "turn.completed":
+            self.finish("done")
+        elif kind in ("turn.failed",):
+            self.finish("failed", p.get("message") or p.get("error") or "The run failed.")
+        elif kind in ("turn.cancelled", "turn.interrupted"):
+            self.finish("paused" if errands.is_paused() else "stopped", "Stopped.")
+
+    def on_permission(self, p):
+        name = p.get("name") or p.get("toolName") or ""
+        args = p.get("arguments") or p.get("input") or {}
+        summary = p.get("summary") or name
+        pid = p.get("permissionId")
+        if errands.decide(self.errand, name, args) == "allow":
+            try:
+                self.engine.resolve_permission(pid, "allow_once")
+                self.run["allowed"] += 1
+                self.log("allowed", f"Allowed by the errand's rules: {summary}", tool=name)
+                self.save()
+                return
+            except self.engine.EngineError:
+                pass
+        self.run["waiting"].append({"permission": pid, "summary": summary, "tool": name,
+                                    "group": errands.group_of(name, args), "since": now_iso()})
+        self.run["status"] = "waiting"
+        self.save()
+        self.log("waiting", f"Waiting for you: {summary}", tool=name)
+        notify(f"{self.errand['name']} is waiting for you", summary[:1].upper() + summary[1:], urgent=True)
+
+
+# ---- commands ------------------------------------------------------------------
+
+def show_errand(e):
+    state = "on" if e.get("enabled", True) else "off"
+    return f"{e['id']:<34} {e['when']['label']:<28} {state:<4} {e['task']}"
+
+
+def cmd_add(a):
+    allow = a.allow.split(",") if a.allow else None
+    try:
+        e = errands.make(text=a.text, workspace=a.workspace, allow=allow, model=a.model)
+    except ValueError as err:
+        sys.exit(f"demesne-errand: {err}")
+    errands.save(e)
+    install_units(e)
+    print(json.dumps(e) if a.json else f"Saved errand {e['id']}: {e['when']['label']}, {e['task']}")
+
+
+def cmd_list(a):
+    es = errands.all_errands()
+    if a.json:
+        print(json.dumps(es))
+        return
+    if not es:
+        print("No errands yet. Ask the composer with a when in it, like \"every weekday at 7, ...\"")
+    for e in es:
+        print(show_errand(e))
+
+
+def cmd_show(a):
+    e = get(a.id)
+    e["runs"] = errands.runs(e["id"])[-5:]
+    print(json.dumps(e, indent=1) if a.json else show_errand(e))
+
+
+def cmd_run(a):
+    e = get(a.id)
+    run = Runner(e).start()
+    print(json.dumps(run) if getattr(a, "json", False) else f"{run['status']}: {run['summary'].strip()[:400]}")
+    return 0 if run["status"] in ("done", "skipped", "paused") else 1
+
+
+def cmd_remove(a):
+    e = get(a.id)
+    remove_units(e["id"])
+    (errands.CONFIG / f"{e['id']}.toml").unlink(missing_ok=True)
+    print(f"Removed {e['id']}")
+
+
+def cmd_enable(a, on):
+    e = get(a.id)
+    e["enabled"] = on
+    errands.save(e)
+    if on:
+        install_units(e)
+    else:
+        systemctl("disable", "--now", errands.trigger_unit(e))
+    print(f"{e['id']} {'on' if on else 'off'}")
+
+
+def cmd_pause(_a):
+    errands.STATE.mkdir(parents=True, exist_ok=True)
+    errands.PAUSED.write_text(now_iso())
+    print("Pause all is on: running errands stop, none start until you resume.")
+
+
+def cmd_resume(_a):
+    errands.PAUSED.unlink(missing_ok=True)
+    print("Errands resumed.")
+
+
+def find_run(run_id):
+    for r in errands.runs():
+        if r["id"] == run_id or r["id"].startswith(run_id):
+            return r
+    sys.exit(f"demesne-errand: no run {run_id!r}")
+
+
+def cmd_answer(a):
+    import demesne_engine as engine
+    r = find_run(a.run)
+    if not r["waiting"]:
+        sys.exit("demesne-errand: that run isn't waiting for anything")
+    w = r["waiting"][0]
+    engine.resolve_permission(w["permission"], "allow_once" if a.decision == "allow" else "deny")
+    print(f"{a.decision}: {w['summary']}")
+
+
+def cmd_undo(a):
+    import demesne_engine as engine
+    r = find_run(a.run)
+    if not r.get("session"):
+        sys.exit("demesne-errand: that run made no changes")
+    engine.undo(r["session"])
+    r["undone"] = now_iso()
+    errands.save_run(r)
+    print(f"Put back what {r['name']} changed at {r['started']}")
+
+
+def cmd_report(a):
+    since = a.since or (dt.datetime.now() - dt.timedelta(hours=12)).isoformat(timespec="seconds")
+    rs = errands.runs(since=since)
+    rep = {"since": since, "paused": errands.is_paused(), "runs": rs,
+           "waiting": sum(len(r["waiting"]) for r in rs if r["status"] == "waiting")}
+    if a.json:
+        print(json.dumps(rep))
+        return
+    if not rs:
+        print("Nothing ran.")
+    for r in rs:
+        line = (r["summary"].strip().splitlines() or [""])[-1][:120]
+        print(f"{r['started'][11:16]}  {r['name']:<30} {r['status']:<8} {len(r['changes'])} changes  {line}")
+        for w in r["waiting"]:
+            print(f"        waiting for you: {w['summary']}")
+
+
+def cmd_when(a):
+    when, task = errands.parse_when(a.text)
+    print(json.dumps({"when": when, "task": task}, indent=1))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="demesne-errand", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("add")
+    p.add_argument("text")
+    p.add_argument("--workspace")
+    p.add_argument("--allow", help="comma list of: edit, apps, commands")
+    p.add_argument("--model")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_add)
+    p = sub.add_parser("list")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_list)
+    for name, fn in (("show", cmd_show), ("run", cmd_run), ("remove", cmd_remove)):
+        p = sub.add_parser(name)
+        p.add_argument("id")
+        p.add_argument("--json", action="store_true")
+        p.set_defaults(fn=fn)
+    for name, on in (("enable", True), ("disable", False)):
+        p = sub.add_parser(name)
+        p.add_argument("id")
+        p.set_defaults(fn=lambda a, on=on: cmd_enable(a, on))
+    sub.add_parser("pause").set_defaults(fn=cmd_pause)
+    sub.add_parser("resume").set_defaults(fn=cmd_resume)
+    p = sub.add_parser("report")
+    p.add_argument("--since")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("answer")
+    p.add_argument("run")
+    p.add_argument("decision", choices=["allow", "deny"])
+    p.set_defaults(fn=cmd_answer)
+    p = sub.add_parser("undo")
+    p.add_argument("run")
+    p.set_defaults(fn=cmd_undo)
+    p = sub.add_parser("when")
+    p.add_argument("text")
+    p.set_defaults(fn=cmd_when)
+    a = ap.parse_args()
+    sys.exit(a.fn(a) or 0)
+
+
+if __name__ == "__main__":
+    main()
