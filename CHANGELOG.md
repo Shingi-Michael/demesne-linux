@@ -27,6 +27,9 @@ The OS now wears the Demesne app's Milky Way look.
   and model, and Enter hands it to the composer. No folders to manage.
 - **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
   the greeting and the password box on the black of space.
+- **Windows**: glass title bars, the same frosted glass as the islands and
+  the dock, over each window's backdrop; lists, cards and the terminal stay
+  solid so text is crisp, and maximised windows go solid.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as
   planets with a state dot (amber working, red asks you, green ready, grey
   asleep). Click one to open that chat in the composer.

@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        7
+Release:        8
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -160,6 +160,11 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
+- Glass windows: COSMIC frosts every window's title bar and backdrop
+  (frosted_windows), while lists, cards and the terminal stay solid and
+  maximised windows go solid; 14 px corners and the quiet focus outline stay
+
 * Mon Nov 30 2026 Demesne Developers - 0.3-7
 - The rest of the desktop in the Milky Way look: a new boot splash (the
   planet's lit edge rising under twinkling stars, a glass unlock box), a slim
