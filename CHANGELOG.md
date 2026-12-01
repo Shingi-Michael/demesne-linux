@@ -25,6 +25,11 @@ The OS now wears the Demesne app's Milky Way look.
   home, Settings pages (Dark style and Do not disturb switch in the row), what
   agents did (the Ledger, with Undo) and sums. A sentence offers "Ask
   Demesne" and Enter hands it to the composer.
+- **App library**: one glass sheet under the top bar, "Ask or open". The
+  field opens apps or asks Demesne; under it your dock's pinned apps, then
+  every app A to Z in one box. Typing turns it into rows; a sentence (or
+  nothing that matches) makes "Ask Demesne" the first row, naming the folder
+  and model, and Enter hands it to the composer. No folders to manage.
 - **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
   the greeting and the password box on the black of space.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as

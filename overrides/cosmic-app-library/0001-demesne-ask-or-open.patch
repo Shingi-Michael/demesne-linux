@@ -1,0 +1,1169 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: the app library as one glass sheet, "Ask or open"
+
+A compact sheet under the top bar (design/app-library, direction A): a
+field that opens apps or asks Demesne, the dock's pinned apps, then every
+app A to Z in one hairline box. Typing narrows it to rows; a sentence, or
+nothing that matches, makes "Ask Demesne" the first row, and Enter hands
+the text to the composer (demesne-composer --ask). No folders.
+---
+diff --git a/src/app.rs b/src/app.rs
+index b838303..8569ca9 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -95,7 +95,7 @@ use serde::{Deserialize, Serialize};
+ use crate::app_group::{AppGroup, AppLibraryConfig};
+ use crate::fl;
+ use crate::subscriptions::desktop_files::desktop_files;
+-use crate::widgets::application::{AppletString, ApplicationButton};
++use crate::widgets::application::{AppletString, ApplicationButton, Look, muted_text};
+ 
+ /// Shared zbus session connection for reuse
+ pub static SHARED_ZBUS_SESSION: OnceLock<Option<zbus::Connection>> = OnceLock::new();
+@@ -133,6 +133,196 @@ pub(crate) static MENU_ID: LazyLock<SurfaceId> = LazyLock::new(SurfaceId::unique
+ pub(crate) static MENU_AUTOSIZE_ID: LazyLock<cosmic::widget::Id> =
+     LazyLock::new(cosmic::widget::Id::unique);
+ 
++// ---- Demesne: the "Ask or open" sheet (design/app-library, direction A) ----
++const SHEET_WIDTH: f32 = 700.;
++const SHEET_RADIUS: f32 = 24.;
++const FIELD_HEIGHT: f32 = 52.;
++const LABEL_HEIGHT: f32 = 28.;
++const MAX_SHEET_HEIGHT: f32 = 600.;
++const GRID_COLS: usize = 3;
++const PLACEHOLDER: &str = "Open an app, or ask Demesne";
++
++/// The theme's text colour at a given strength (works for Night and Dawn).
++fn on_bg(theme: &cosmic::Theme, alpha: f32) -> Color {
++    let mut c: Color = theme.cosmic().on_bg_color().into();
++    c.a = alpha;
++    c
++}
++
++/// The glass of the dock and composer: translucent, a hairline rim, round.
++fn glass_style(theme: &cosmic::Theme) -> container::Style {
++    let t = theme.cosmic();
++    let mut bg = Color::from(t.background(theme.transparent).base);
++    if t.frosted_system_interface {
++        bg.a = bg.a.min(0.62);
++    }
++    container::Style {
++        text_color: Some(t.on_bg_color().into()),
++        icon_color: Some(t.on_bg_color().into()),
++        background: Some(bg.into()),
++        border: Border {
++            radius: SHEET_RADIUS.into(),
++            width: 1.0,
++            color: on_bg(theme, 0.10),
++        },
++        shadow: Shadow::default(),
++        snap: true,
++    }
++}
++
++/// One rounded box that holds a list, hairlines between its rows.
++fn box_style(theme: &cosmic::Theme) -> container::Style {
++    container::Style {
++        background: Some(on_bg(theme, 0.03).into()),
++        border: Border {
++            radius: 14.0.into(),
++            width: 1.0,
++            color: on_bg(theme, 0.08),
++        },
++        ..Default::default()
++    }
++}
++
++/// The row Enter would open: a wash of the accent.
++fn chosen_style(theme: &cosmic::Theme) -> container::Style {
++    let mut c: Color = theme.cosmic().accent_color().into();
++    c.a = 0.14;
++    container::Style {
++        background: Some(c.into()),
++        ..Default::default()
++    }
++}
++
++fn chosen<'a>(content: impl Into<Element<'a, Message>>, on: bool) -> Element<'a, Message> {
++    if on {
++        container(content)
++            .width(Length::Fill)
++            .class(theme::Container::Custom(Box::new(chosen_style)))
++            .into()
++    } else {
++        content.into()
++    }
++}
++
++fn hairline_style(theme: &cosmic::Theme) -> container::Style {
++    container::Style {
++        background: Some(on_bg(theme, 0.07).into()),
++        ..Default::default()
++    }
++}
++
++fn boxed<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
++    container(content)
++        .padding(1)
++        .width(Length::Fill)
++        .height(Length::Fill)
++        .class(theme::Container::Custom(Box::new(box_style)))
++        .into()
++}
++
++fn hline<'a>() -> Element<'a, Message> {
++    container(space::horizontal().width(Length::Fill))
++        .width(Length::Fill)
++        .height(Length::Fixed(1.))
++        .class(theme::Container::Custom(Box::new(hairline_style)))
++        .into()
++}
++
++fn vline<'a>() -> Element<'a, Message> {
++    container(space::vertical().height(Length::Fill))
++        .width(Length::Fixed(1.))
++        .height(Length::Fill)
++        .class(theme::Container::Custom(Box::new(hairline_style)))
++        .into()
++}
++
++/// The Demesne mark: a "d" whose full stop is the accent blue.
++fn mark<'a>(size: f32) -> Element<'a, Message> {
++    row![
++        text("d").size(size).font(cosmic::font::bold()),
++        text(".")
++            .size(size)
++            .font(cosmic::font::bold())
++            .class(theme::Text::Accent),
++    ]
++    .into()
++}
++
++/// A quiet note for a search result: what kind of app it is.
++fn app_kind(entry: &DesktopEntryData) -> String {
++    const KINDS: &[(&str, &str)] = &[
++        ("TerminalEmulator", "Terminal"),
++        ("WebBrowser", "Web browser"),
++        ("FileManager", "Files"),
++        ("TextEditor", "Text editor"),
++        ("Settings", "Settings"),
++        ("Development", "Development"),
++        ("Office", "Office"),
++        ("Graphics", "Graphics"),
++        ("AudioVideo", "Media"),
++        ("Audio", "Media"),
++        ("Video", "Media"),
++        ("Game", "Game"),
++        ("Network", "Internet"),
++        ("System", "System"),
++        ("Utility", "Utility"),
++    ];
++    KINDS
++        .iter()
++        .find(|(cat, _)| entry.categories.iter().any(|c| c == cat))
++        .map(|(_, kind)| (*kind).to_string())
++        .unwrap_or_default()
++}
++
++/// Where the composer works and which model it uses, from its state file
++/// ($XDG_STATE_HOME/demesne/composer.json), for the "Ask Demesne" row.
++fn composer_state() -> (Option<String>, Option<String>) {
++    let home = std::env::var("HOME").unwrap_or_default();
++    let base = std::env::var_os("XDG_STATE_HOME")
++        .map(PathBuf::from)
++        .unwrap_or_else(|| PathBuf::from(&home).join(".local/state"));
++    let Ok(raw) = std::fs::read_to_string(base.join("demesne/composer.json")) else {
++        return (None, None);
++    };
++    let Ok(state) = serde_json::from_str::<serde_json::Value>(&raw) else {
++        return (None, None);
++    };
++    let place = state.get("workspace").and_then(|w| w.as_str()).map(|w| {
++        match w.strip_prefix(home.as_str()) {
++            Some(rest) if !home.is_empty() => format!("~{rest}"),
++            _ => w.to_string(),
++        }
++    });
++    let model = state
++        .get("model")
++        .and_then(|m| m.as_str())
++        .filter(|m| !m.is_empty())
++        .map(short_model);
++    (place, model)
++}
++
++/// "claude-opus-5-5" -> "Opus 5.5"; other model names as they are.
++fn short_model(id: &str) -> String {
++    let name = id.rsplit('/').next().unwrap_or(id);
++    let name = name.rsplit("://").next().unwrap_or(name);
++    let Some(rest) = name.strip_prefix("claude-") else {
++        return name.to_string();
++    };
++    let mut parts = rest.split('-');
++    let mut family = parts.next().unwrap_or_default().to_string();
++    if let Some(first) = family.get_mut(0..1) {
++        first.make_ascii_uppercase();
++    }
++    let version: Vec<&str> = parts
++        .filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
++        .collect();
++    if version.is_empty() {
++        family
++    } else {
++        format!("{family} {}", version.join("."))
++    }
++}
++
+ #[derive(Parser, Debug, Serialize, Deserialize, Clone)]
+ #[command(author, version, about, long_about = None)]
+ #[command(propagate_version = true)]
+@@ -274,6 +464,9 @@ struct CosmicAppLibrary {
+     group_keys: Vec<u64>,
+     next_group_key: u64,
+     dummy_id: Option<window::Id>,
++    /// Demesne: where and with which model "Ask Demesne" would run (from the composer's state).
++    ask_where: Option<String>,
++    ask_model: Option<String>,
+ }
+ 
+ impl Default for CosmicAppLibrary {
+@@ -312,6 +505,8 @@ impl Default for CosmicAppLibrary {
+             group_keys: Default::default(),
+             next_group_key: Default::default(),
+             dummy_id: None,
++            ask_where: None,
++            ask_model: None,
+         }
+     }
+ }
+@@ -368,12 +563,23 @@ impl CosmicAppLibrary {
+             self.search_value = "".to_string();
+             self.scroll_offset = 0.0;
+             self.cur_group = None;
++            (self.ask_where, self.ask_model) = composer_state();
++            // Demesne: read the dock's pinned apps now, not only when they change.
++            if let Ok(helper) = Config::new(cosmic_app_list_config::APP_ID, AppListConfig::VERSION)
++            {
++                self.app_list_config = AppListConfig::get_entry(&helper).unwrap_or_else(|(_, c)| c);
++            }
+             self.load_apps();
+             self.needs_clear = true;
+             return cosmic::surface::surface_task(app_layer_shell(
+                 |app: &CosmicAppLibrary| LiveSettings {
+                     padding: Some(app.layer_padding()),
+-                    corners: None,
++                    corners: Some(CornerRadius {
++                        top_left: SHEET_RADIUS as u32,
++                        top_right: SHEET_RADIUS as u32,
++                        bottom_left: SHEET_RADIUS as u32,
++                        bottom_right: SHEET_RADIUS as u32,
++                    }),
+                     // Blur is sent with the padding in handle_overlap
+                     blur: Some(false),
+                 },
+@@ -445,16 +651,92 @@ impl CosmicAppLibrary {
+         Task::batch(cmds)
+     }
+ 
++    #[allow(clippy::cast_possible_truncation)]
+     fn layer_padding(&self) -> IcedMargin {
++        let top = self.sheet_top();
+         IcedMargin {
+-            #[allow(clippy::cast_possible_truncation)]
+-            top: self.margin as i32 + 16,
+-            left: ((self.size.width - 1200.) / 2.).max(0.) as i32,
+-            right: ((self.size.width - 1200.) / 2.).max(0.) as i32,
+-            bottom: (self.size.height - 690. - 16. - self.margin).max(0.) as i32,
++            top: top as i32,
++            left: ((self.size.width - SHEET_WIDTH) / 2.).max(0.) as i32,
++            right: ((self.size.width - SHEET_WIDTH) / 2.).max(0.) as i32,
++            bottom: (self.size.height - self.sheet_height() - top).max(0.) as i32,
+         }
+     }
+ 
++    // ---- Demesne: "Ask or open" -------------------------------------------
++    // One glass sheet under the top bar (design/app-library, direction A):
++    // a field that opens apps or asks Demesne, pinned apps, then every app.
++
++    /// The sheet hangs a little below the top bar, about a seventh of the way down.
++    fn sheet_top(&self) -> f32 {
++        (self.margin + 16.).max((self.size.height * 0.14).floor())
++    }
++
++    fn searching(&self) -> bool {
++        !self.search_value.trim().is_empty()
++    }
++
++    /// A sentence (three words or more), or nothing that matches, is a
++    /// question for Demesne rather than an app's name.
++    fn ask_first(&self) -> bool {
++        self.searching()
++            && (self.entry_path_input.is_empty()
++                || self.search_value.split_whitespace().count() >= 3)
++    }
++
++    /// Apps per row of the list the keyboard arrows walk.
++    fn cols(&self) -> usize {
++        if self.searching() { 1 } else { GRID_COLS }
++    }
++
++    /// The dock's pinned apps, as indexes into the list, at most six.
++    fn pinned(&self) -> Vec<usize> {
++        if self.searching() {
++            return Vec::new();
++        }
++        self.app_list_config
++            .favorites
++            .iter()
++            .filter_map(|id| self.entry_path_input.iter().position(|e| &e.id == id))
++            .take(6)
++            .collect()
++    }
++
++    fn sheet_height(&self) -> f32 {
++        let chrome = 14. + FIELD_HEIGHT + 12. + 14.;
++        if self.searching() {
++            let rows = self.entry_path_input.len().min(7) as f32;
++            let ask = if self.ask_first() { 58. } else { 46. };
++            (chrome + rows * 47. + ask + 2.).min(MAX_SHEET_HEIGHT)
++        } else {
++            let pinned = if self.pinned().is_empty() {
++                0.
++            } else {
++                LABEL_HEIGHT + 92. + 12.
++            };
++            let rows = self.entry_path_input.len().div_ceil(GRID_COLS).clamp(1, 7) as f32;
++            (chrome + pinned + LABEL_HEIGHT + rows * 45. + 2.).min(MAX_SHEET_HEIGHT)
++        }
++    }
++
++    fn ask(&mut self) -> Task<Message> {
++        let question = self.search_value.trim().to_string();
++        if !question.is_empty() {
++            std::thread::spawn(move || {
++                match std::process::Command::new("demesne-composer")
++                    .arg("--ask")
++                    .arg(&question)
++                    .spawn()
++                {
++                    Ok(mut child) => {
++                        _ = child.wait();
++                    }
++                    Err(why) => log::error!("could not hand the question to the composer: {why}"),
++                }
++            });
++        }
++        self.hide()
++    }
++
+     /// Update entry IDs and their icon handles.
+     fn update_entry_metadata(&mut self) {
+         self.entry_ids = (0..self.entry_path_input.len())
+@@ -488,6 +770,7 @@ enum Message {
+     Hide,
+     ActivateApp(usize, Option<gpu::Preference>),
+     StartCurAppFocus,
++    Ask,
+     ActivationToken {
+         entry: Arc<DesktopEntryData>,
+         action: Option<String>,
+@@ -617,7 +900,9 @@ impl CosmicAppLibrary {
+             iced::Task::perform(
+                 async move {
+                     let mut apps = config.filtered(cur_group, &input, &all_entries);
+-                    apps.sort_by(|a, b| a.name.cmp(&b.name));
++                    // Demesne: names that start with what you typed come first.
++                    let q = input.trim().to_lowercase();
++                    apps.sort_by_key(|a| (!a.name.to_lowercase().starts_with(&q), a.name.clone()));
+                     (input, apps)
+                 },
+                 |(input, apps)| Message::FilterApps(input, apps),
+@@ -714,8 +999,10 @@ impl cosmic::Application for CosmicAppLibrary {
+                     .as_ref()
+                     .and_then(|focused| self.entry_ids.iter().position(|i| i == focused))
+                     .unwrap_or(0);
+-                let y =
+-                    ((i / 7) as f32 / ((self.entry_path_input.len() / 7) as f32).max(1.)).max(0.0);
++                let cols = self.cols() as f32;
++                let y = ((i as f32 / cols).floor()
++                    / (self.entry_path_input.len() as f32 / cols).floor().max(1.))
++                .max(0.0);
+ 
+                 return iced_runtime::task::widget(operation::scrollable::snap_to(
+                     self.scrollable_id.clone(),
+@@ -753,7 +1040,7 @@ impl cosmic::Application for CosmicAppLibrary {
+                     .focused_id
+                     .as_ref()
+                     .and_then(|focused| self.entry_ids.iter().position(|i| i == focused))
+-                    .unwrap_or(self.entry_ids.len().saturating_add(6));
++                    .unwrap_or(self.entry_ids.len().saturating_add(self.cols() - 1));
+                 if i == 0 {
+                     self.focused_id = None;
+ 
+@@ -764,9 +1051,11 @@ impl cosmic::Application for CosmicAppLibrary {
+                             .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
+                     ]);
+                 }
+-                i = i.saturating_sub(7);
+-                let y =
+-                    ((i / 7) as f32 / ((self.entry_path_input.len() / 7) as f32).max(1.)).max(0.0);
++                i = i.saturating_sub(self.cols());
++                let cols = self.cols() as f32;
++                let y = ((i as f32 / cols).floor()
++                    / (self.entry_path_input.len() as f32 / cols).floor().max(1.))
++                .max(0.0);
+ 
+                 let Some(focused) = self.entry_ids.get(i).cloned() else {
+                     return Task::none();
+@@ -790,7 +1079,7 @@ impl cosmic::Application for CosmicAppLibrary {
+                     .as_ref()
+                     .and_then(|focused| self.entry_ids.iter().position(|i| i == focused))
+                     .map(|i| i as i32)
+-                    .unwrap_or(-7);
++                    .unwrap_or(-(self.cols() as i32));
+                 if i == self.entry_ids.len() as i32 - 1 {
+                     self.focused_id = None;
+                     return iced::Task::batch(vec![
+@@ -800,14 +1089,16 @@ impl cosmic::Application for CosmicAppLibrary {
+                             .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
+                     ]);
+                 }
+-                i += 7;
++                i += self.cols() as i32;
+                 i = i.min(self.entry_ids.len() as i32 - 1);
+                 let Some(focused) = self.entry_ids.get(i as usize).cloned() else {
+                     return Task::none();
+                 };
+                 self.focused_id = Some(focused.clone());
+-                let y =
+-                    ((i / 7) as f32 / ((self.entry_path_input.len() / 7) as f32).max(1.)).max(0.0);
++                let cols = self.cols() as f32;
++                let y = ((i as f32 / cols).floor()
++                    / (self.entry_path_input.len() as f32 / cols).floor().max(1.))
++                .max(0.0);
+ 
+                 return Task::batch(vec![
+                     iced_runtime::task::widget(operation::scrollable::snap_to(
+@@ -864,7 +1155,17 @@ impl cosmic::Application for CosmicAppLibrary {
+             Message::ActivateApp(i, gpu_override) => {
+                 return self.activate_app(i, gpu_override);
+             }
++            Message::Ask => {
++                return self.ask();
++            }
+             Message::StartCurAppFocus => {
++                let on_field = self
++                    .focused_id
++                    .as_ref()
++                    .is_none_or(|cur_focus| cur_focus == &*SEARCH_ID);
++                if on_field && self.ask_first() {
++                    return self.ask();
++                }
+                 let i = if self
+                     .focused_id
+                     .as_ref()
+@@ -1195,6 +1496,8 @@ impl cosmic::Application for CosmicAppLibrary {
+                 if self.search_value != input {
+                     return self.filter_apps();
+                 }
++                // Demesne: the sheet grows and shrinks with what it shows.
++                return self.handle_overlap();
+             }
+             Message::PinToAppTray(usize) => {
+                 let pinned_id = self.entry_path_input.get(usize).map(|e| e.id.clone());
+@@ -1474,285 +1777,219 @@ impl cosmic::Application for CosmicAppLibrary {
+             return autosize(dialog, DELETE_GROUP_AUTOSIZE_ID.clone()).into();
+         }
+ 
+-        let cur_group = self.current_group();
+-        let top_row = if self.cur_group.is_none() {
+-            row![
+-                container(
+-                    search_input(SEARCH_PLACEHOLDER.as_str(), self.search_value.as_str())
+-                        .on_input(Message::InputChanged)
+-                        .on_paste(Message::InputChanged)
+-                        .on_submit(|_| Message::StartCurAppFocus)
+-                        .style(TextInput::Search)
+-                        .width(Length::Fixed(400.0))
+-                        .size(14)
+-                        .id(SEARCH_ID.clone())
+-                )
+-                .align_y(Vertical::Center)
+-                .height(Length::Fixed(96.0))
+-            ]
+-            .align_y(Alignment::Center)
+-            .spacing(space_xxs)
++        // ---- Demesne: the "Ask or open" sheet ----------------------------
++        let searching = self.searching();
++        let ask_first = self.ask_first();
++        let on_field = self
++            .focused_id
++            .as_ref()
++            .is_none_or(|focused| focused == &*SEARCH_ID);
++
++        let lead: Element<'a, Message> = if ask_first {
++            container(mark(17.)).width(Length::Fixed(22.)).into()
+         } else {
+-            row![
+-                space::horizontal().width(Length::FillPortion(1)),
+-                if let Some(edit_name) = self.edit_name.as_ref() {
+-                    container(
+-                        text_input(cur_group.name(), edit_name)
+-                            .on_input(Message::EditName)
+-                            .on_paste(Message::EditName)
+-                            .on_clear(Message::EditName(String::new()))
+-                            .on_submit(|_| Message::SubmitName)
+-                            .id(EDIT_GROUP_ID.clone())
+-                            .width(Length::Fixed(200.0))
+-                            .size(14),
+-                    )
+-                } else {
+-                    container(text(cur_group.name()).size(24))
+-                },
+-                row![
+-                    space::horizontal(),
+-                    tooltip(
+-                        {
+-                            let mut b = button::custom(
+-                                icon::icon(icon::from_name("edit-symbolic").into())
+-                                    .width(Length::Fixed(32.0))
+-                                    .height(Length::Fixed(32.0)),
+-                            )
+-                            .padding(space_xs)
+-                            .class(Button::Icon);
+-                            if self.edit_name.is_none() {
+-                                b = b.on_press(Message::StartEditName(cur_group.name()));
+-                            }
+-                            container(b)
+-                                .height(Length::Fixed(96.0))
+-                                .align_y(Vertical::Center)
+-                        },
+-                        text(fl!("rename")),
+-                        tooltip::Position::Bottom
+-                    ),
+-                    tooltip(
+-                        container(
+-                            button::custom(
+-                                icon::icon(icon::from_name("edit-delete-symbolic").into())
+-                                    .width(Length::Fixed(32.0))
+-                                    .height(Length::Fixed(32.0)),
+-                            )
+-                            .padding(space_xs)
+-                            .class(Button::Icon)
+-                            .on_press_maybe(self.cur_group.map(Message::Delete))
+-                        )
+-                        .height(Length::Fixed(96.0))
+-                        .align_y(Vertical::Center),
+-                        text(fl!("delete")),
+-                        tooltip::Position::Bottom
+-                    )
+-                ]
+-                .spacing(space_xxs)
+-                .width(Length::FillPortion(1))
+-            ]
+-            .padding([0, space_l])
+-            .align_y(Alignment::Center)
++            container(
++                icon::icon(from_name("system-search-symbolic").into())
++                    .width(Length::Fixed(20.))
++                    .height(Length::Fixed(20.)),
++            )
++            .width(Length::Fixed(22.))
++            .into()
+         };
+-
+-        // TODO grid widget in libcosmic
+-        let app_grid_list: Vec<_> = self
+-            .entry_path_input
+-            .iter()
+-            .zip(self.entry_ids.iter())
+-            .zip(self.entry_icon_handles.iter())
+-            .enumerate()
+-            .map(|(i, ((entry, id), icon_handle))| {
+-                let dup = entry
+-                    .path
+-                    .as_ref()
+-                    .and_then(|path| self.duplicates.get(path));
+-                let selected = self.menu.is_some_and(|m| m == i);
+-
+-                let b = ApplicationButton::new(
+-                    id.clone(),
+-                    &entry.name,
+-                    icon_handle.clone(),
+-                    &entry.path,
+-                    move |rect| Message::OpenContextMenu(rect, i),
+-                    if self.menu.is_none() {
+-                        Some(Message::ActivateApp(i, None))
+-                    } else if selected {
+-                        Some(Message::CloseContextMenu)
+-                    } else {
+-                        None
+-                    },
+-                    // TODO add icon and text if duplicated
+-                    dup,
+-                    selected,
+-                    self.menu.is_none().then_some(Message::StartDrag(i)),
+-                    self.menu.is_none().then_some(Message::FinishDrag(false)),
+-                    self.menu.is_none().then_some(Message::CancelDrag),
+-                );
+-
+-                b.into()
+-            })
+-            .chunks(7)
+-            .into_iter()
+-            .map(|row_chunk| {
+-                let mut new_row = row_chunk.collect_vec();
+-                let missing = 7 - new_row.len();
+-                if missing > 0 {
+-                    new_row.push(
+-                        iced::widget::space::horizontal()
+-                            .width(Length::FillPortion(missing.try_into().unwrap()))
+-                            .into(),
+-                    );
+-                }
+-                row(new_row).spacing(space_xxs).into()
+-            })
+-            .collect();
+-
+-        let app_scrollable = container(
+-            scrollable(
+-                column(app_grid_list)
+-                    .width(Length::Fill)
+-                    .spacing(space_xxs)
+-                    // padding on top needed to avoid focus highlight clipping
+-                    .padding([4, space_xxl, space_xxs, space_xxl]),
++        let field = row![
++            lead,
++            text_input(PLACEHOLDER, self.search_value.as_str())
++                .on_input(Message::InputChanged)
++                .on_paste(Message::InputChanged)
++                .on_submit(|_| Message::StartCurAppFocus)
++                .style(TextInput::Inline)
++                .size(16)
++                .width(Length::Fill)
++                .id(SEARCH_ID.clone()),
++        ]
++        .spacing(12)
++        .align_y(Alignment::Center)
++        .padding([0, 8, 0, 10])
++        .height(Length::Fixed(FIELD_HEIGHT));
++
++        let label = |words: &'static str| -> Element<'a, Message> {
++            container(
++                text(words)
++                    .size(12.5)
++                    .class(theme::Text::Custom(muted_text)),
+             )
+-            .on_scroll(|viewport| Message::ScrollYOffset(viewport.absolute_offset().y))
+-            .id(self.scrollable_id.clone())
+-            .height(Length::Fill),
+-        )
+-        .max_height(444.0);
+-
+-        // TODO use the spacing variables from the theme
+-        let (group_icon_size, h_padding, group_width) = if self.config.groups.len() + 1 > 15 {
+-            (16.0, space_xxs, 96.0)
+-        } else {
+-            (32.0, space_s, 128.0)
++            .padding([0, 4])
++            .height(Length::Fixed(LABEL_HEIGHT))
++            .align_y(Vertical::Center)
++            .into()
+         };
+-        let group_height =
+-            group_icon_size + 21.0 + (space_none as f32) + (space_xxs as f32) + (space_s as f32);
+-
+-        let build_group_button = |group_ref: Option<usize>, group: &crate::app_group::AppGroup| {
+-            let is_active = self.offer_group == Some(group_ref)
+-                || (self.cur_group == group_ref && self.offer_group.is_none());
+-            dnd_destination_for_data::<AppletString, Message>(
+-                button::custom(
+-                    column![
+-                        container(
+-                            icon::icon(from_name(group.icon.clone()).into())
+-                                .width(Length::Fixed(group_icon_size))
+-                                .height(Length::Fixed(group_icon_size))
+-                        )
+-                        .padding(space_xxs),
+-                        text::body(group.name()).width(Length::Shrink)
+-                    ]
+-                    .align_x(Alignment::Center)
+-                    .width(Length::Fill),
+-                )
+-                .height(Length::Fixed(group_height))
+-                .width(Length::Fixed(group_width))
+-                .class(if is_active {
+-                    Button::Custom {
+-                        active: Box::new(|focused, theme| {
+-                            theme.pressed(focused, false, &Button::IconVertical)
+-                        }),
+-                        disabled: Box::new(|theme| theme.disabled(&Button::IconVertical)),
+-                        hovered: Box::new(|focused, theme| {
+-                            theme.hovered(focused, false, &Button::IconVertical)
+-                        }),
+-                        pressed: Box::new(|focused, theme| {
+-                            theme.pressed(focused, false, &Button::IconVertical)
+-                        }),
+-                    }
++
++        let app_button = |i: usize, id: widget::Id, look: Look, selected: bool| -> Element<'a, Message> {
++            let (Some(entry), Some(icon_handle)) =
++                (self.entry_path_input.get(i), self.entry_icon_handles.get(i))
++            else {
++                return space::horizontal().width(Length::Fill).into();
++            };
++            let dup = entry.path.as_ref().and_then(|path| self.duplicates.get(path));
++            let menu_open = self.menu.is_some_and(|m| m == i);
++            ApplicationButton::new(
++                id,
++                &entry.name,
++                icon_handle.clone(),
++                &entry.path,
++                move |rect| Message::OpenContextMenu(rect, i),
++                if self.menu.is_none() {
++                    Some(Message::ActivateApp(i, None))
++                } else if menu_open {
++                    Some(Message::CloseContextMenu)
+                 } else {
+-                    Button::IconVertical
+-                })
+-                .padding([space_none, h_padding, space_xxs, h_padding])
+-                .on_press_maybe(
+-                    self.menu
+-                        .is_none()
+-                        .then_some(Message::SelectGroup(group_ref)),
+-                ),
+-                move |data, _| {
+-                    Message::FinishDndOffer(
+-                        group_ref,
+-                        data.and_then(|data| load_desktop_file(&[], data.0)),
+-                    )
++                    None
+                 },
++                dup,
++                selected || menu_open,
++                self.menu.is_none().then_some(Message::StartDrag(i)),
++                self.menu.is_none().then_some(Message::FinishDrag(false)),
++                self.menu.is_none().then_some(Message::CancelDrag),
++                look,
+             )
+-            .drag_id(group_ref.map(|i| i as u64 + 1).unwrap_or(0))
+-            .on_enter(move |_, _, _| Message::StartDndOffer(group_ref))
+-            .on_leave(move || Message::LeaveDndOffer(group_ref))
++            .into()
+         };
+ 
+-        let add_group_btn = button::custom(
+-            column![
+-                container(
+-                    icon::icon(icon::from_name("folder-new-symbolic").into())
+-                        .width(Length::Fixed(group_icon_size))
+-                        .height(Length::Fixed(group_icon_size))
+-                )
+-                .padding(space_xxs),
+-                text::body(ADD_GROUP.as_str()).width(Length::Shrink)
+-            ]
+-            .align_x(Alignment::Center)
+-            .width(Length::Fill),
+-        )
+-        .height(Length::Fixed(group_height))
+-        .width(Length::Fixed(group_width))
+-        .class(theme::Button::IconVertical)
+-        .padding([space_none, h_padding, space_xxs, h_padding])
+-        .on_press(Message::StartNewGroup);
+-
+-        let home = AppLibraryConfig::home();
+-        let group_row = self
+-            .config
+-            .groups
+-            .iter()
+-            .enumerate()
+-            .fold(
+-                reorderable_flex_row::<GroupRowKey, Message>(Message::ReorderGroup)
+-                    .spacing(space_xxs)
+-                    .padding([space_s, space_none])
+-                    .push_locked(GroupRowKey::Home, build_group_button(None, home)),
+-                |row, (i, group)| {
+-                    let key = self.group_keys.get(i).copied().unwrap_or(i as u64);
+-                    row.push(GroupRowKey::Custom(key), build_group_button(Some(i), group))
+-                },
+-            )
+-            .push_locked(GroupRowKey::NewGroup, add_group_btn);
+-
+-        let content = column![
+-            top_row,
+-            app_scrollable,
+-            container(horizontal_rule(1))
+-                .padding([space_none, space_xxl])
+-                .width(Length::Fill),
+-            group_row
+-        ]
+-        .align_x(Alignment::Center);
+-
+-        let window = container(content)
+-            .height(Length::Fixed(690.))
+-            .max_height(690)
+-            .max_width(1200.0)
+-            .class(theme::Container::Custom(Box::new(|theme| {
+-                let t = theme.cosmic();
+-                let radii = t.radius_s().map(|x| if x < 4.0 { x } else { x + 4.0 });
+-
+-                container::Style {
+-                    text_color: Some(t.on_bg_color().into()),
+-                    icon_color: Some(t.on_bg_color().into()),
+-                    background: Some(Color::from(t.background(theme.transparent).base).into()),
+-                    border: Border {
+-                        radius: radii.into(),
+-                        width: 1.0,
+-                        color: t.bg_divider().into(),
+-                    },
+-                    shadow: Shadow::default(),
+-                    snap: true,
++        let gap = || space::vertical().height(Length::Fixed(12.));
++        let n = self.entry_path_input.len();
++        let mut body = column![field, gap()].width(Length::Fill);
++
++        if searching {
++            let question = self.search_value.trim();
++            let mut list: Vec<Element<'a, Message>> = Vec::new();
++            if ask_first {
++                let note = match (&self.ask_where, &self.ask_model) {
++                    (Some(place), Some(model)) => format!("Opens the composer in {place} · {model}"),
++                    (Some(place), None) => format!("Opens the composer in {place}"),
++                    (None, Some(model)) => format!("Opens the composer · {model}"),
++                    (None, None) => "Opens the composer with this".to_string(),
++                };
++                list.push(chosen(
++                    button::custom(
++                        row![
++                            container(mark(16.)).width(Length::Fixed(20.)),
++                            column![
++                                text("Ask Demesne").size(15).font(cosmic::font::semibold()),
++                                text(note).size(13).class(theme::Text::Custom(muted_text)),
++                            ]
++                            .spacing(2),
++                            space::horizontal().width(Length::Fill),
++                            text("↵").size(13).class(theme::Text::Custom(muted_text)),
++                        ]
++                        .spacing(12)
++                        .align_y(Alignment::Center)
++                        .padding([0, 14])
++                        .height(Length::Fixed(58.))
++                        .width(Length::Fill),
++                    )
++                    .class(Button::MenuItem)
++                    .padding(0)
++                    .width(Length::Fill)
++                    .on_press(Message::Ask),
++                    on_field,
++                ));
++            }
++            for i in 0..n {
++                if !list.is_empty() {
++                    list.push(hline());
++                }
++                let kind = self
++                    .entry_path_input
++                    .get(i)
++                    .map(|e| app_kind(e))
++                    .filter(|k| self.entry_path_input.get(i).is_none_or(|e| &e.name != k))
++                    .unwrap_or_default();
++                let selected = i == 0 && on_field && !ask_first;
++                let id = self.entry_ids.get(i).cloned().unwrap_or_else(widget::Id::unique);
++                list.push(chosen(app_button(i, id, Look::Result(kind), false), selected));
++            }
++            if !ask_first {
++                if !list.is_empty() {
++                    list.push(hline());
+                 }
+-            })))
+-            .center_x(Length::Fill)
+-            .width(Length::Fixed(1200.));
++                list.push(
++                    button::custom(
++                        row![
++                            container(mark(15.)).width(Length::Fixed(20.)),
++                            text(format!("Ask Demesne “{question}”"))
++                                .size(14)
++                                .class(theme::Text::Custom(muted_text)),
++                        ]
++                        .spacing(12)
++                        .align_y(Alignment::Center)
++                        .padding([0, 14])
++                        .height(Length::Fixed(46.))
++                        .width(Length::Fill),
++                    )
++                    .class(Button::MenuItem)
++                    .padding(0)
++                    .width(Length::Fill)
++                    .on_press(Message::Ask)
++                    .into(),
++                );
++            }
++            body = body.push(boxed(
++                scrollable(column(list).width(Length::Fill))
++                    .on_scroll(|viewport| Message::ScrollYOffset(viewport.absolute_offset().y))
++                    .id(self.scrollable_id.clone())
++                    .height(Length::Fill),
++            ));
++        } else {
++            let pinned = self.pinned();
++            if !pinned.is_empty() {
++                let mut tiles: Vec<Element<'a, Message>> = pinned
++                    .iter()
++                    .map(|&i| app_button(i, widget::Id::from(format!("pinned-{i}")), Look::Tile, false))
++                    .collect();
++                for _ in pinned.len()..6 {
++                    tiles.push(space::horizontal().width(Length::Fill).into());
++                }
++                body = body
++                    .push(label("Pinned"))
++                    .push(row(tiles).spacing(4).width(Length::Fill))
++                    .push(gap());
++            }
++            let all: Vec<usize> = (0..n).collect();
++            let mut grid: Vec<Element<'a, Message>> = Vec::new();
++            for (r, chunk) in all.chunks(GRID_COLS).enumerate() {
++                if r > 0 {
++                    grid.push(hline());
++                }
++                let mut cells: Vec<Element<'a, Message>> = Vec::new();
++                for (c, &i) in chunk.iter().enumerate() {
++                    if c > 0 {
++                        cells.push(vline());
++                    }
++                    cells.push(
++                        container(app_button(i, self.entry_ids.get(i).cloned().unwrap_or_else(widget::Id::unique), Look::Row, false))
++                            .width(Length::FillPortion(1))
++                            .into(),
++                    );
++                }
++                for _ in chunk.len()..GRID_COLS {
++                    cells.push(vline());
++                    cells.push(space::horizontal().width(Length::FillPortion(1)).into());
++                }
++                grid.push(row(cells).height(Length::Fixed(44.)).into());
++            }
++            body = body.push(label("All apps")).push(boxed(
++                scrollable(column(grid).width(Length::Fill))
++                    .on_scroll(|viewport| Message::ScrollYOffset(viewport.absolute_offset().y))
++                    .id(self.scrollable_id.clone())
++                    .height(Length::Fill),
++            ));
++        }
++
++        let window = container(body)
++            .padding(14)
++            .width(Length::Fixed(SHEET_WIDTH))
++            .height(Length::Fixed(self.sheet_height()))
++            .class(theme::Container::Custom(Box::new(glass_style)));
+         stack![
+             mouse_area(
+                 container(space::horizontal().width(Length::Fill))
+@@ -1761,7 +1998,7 @@ impl cosmic::Application for CosmicAppLibrary {
+             )
+             .on_press(Message::Hide),
+             column!(
+-                space::vertical().height(Length::Fixed(self.margin + 16.)),
++                space::vertical().height(Length::Fixed(self.sheet_top())),
+                 mouse_area(window).on_press(Message::CloseContextMenu),
+             )
+             .align_x(Alignment::Center)
+diff --git a/src/app_group.rs b/src/app_group.rs
+index 0e41242..fdf4716 100644
+--- a/src/app_group.rs
++++ b/src/app_group.rs
+@@ -264,7 +264,8 @@ impl AppLibraryConfig {
+         entries: &[Arc<DesktopEntryData>],
+     ) -> Vec<Arc<DesktopEntryData>> {
+         match group {
+-            None => HOME.filtered(input_value, &self.groups, entries),
++            // Demesne: the library has no folders; home lists every app.
++            None => HOME.filtered(input_value, &[], entries),
+             Some(i) => self
+                 .groups
+                 .get(i)
+diff --git a/src/widgets/application.rs b/src/widgets/application.rs
+index 527b820..89ce2df 100644
+--- a/src/widgets/application.rs
++++ b/src/widgets/application.rs
+@@ -9,7 +9,7 @@ use cosmic::iced::core::widget::{Operation, Tree, tree};
+ use cosmic::iced::core::{
+     Alignment, Clipboard, Event, Length, Rectangle, Shell, Widget, layout, mouse, overlay, renderer,
+ };
+-use cosmic::iced::widget::{column, text};
++use cosmic::iced::widget::{column, row, text};
+ use cosmic::iced::{Size, Vector};
+ use cosmic::widget::{
+     button, container, dnd_source, icon, {self},
+@@ -24,6 +24,45 @@ use std::str::FromStr;
+ 
+ pub const MIME_TYPE: &str = "text/uri-list";
+ 
++/// Demesne: how an app button is drawn.
++#[derive(Clone, Debug)]
++pub enum Look {
++    /// COSMIC's own big grid tile.
++    Grid,
++    /// A pinned app: a line icon over its name, no box.
++    Tile,
++    /// One cell of the "All apps" box: icon and name on a line.
++    Row,
++    /// A search result: icon, name and a quiet note.
++    Result(String),
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum LookKind {
++    Grid,
++    Other,
++}
++
++impl Look {
++    fn kind(&self) -> LookKind {
++        if matches!(self, Look::Grid) {
++            LookKind::Grid
++        } else {
++            LookKind::Other
++        }
++    }
++}
++
++/// Secondary text: the theme's text colour, quieter.
++pub fn muted_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
++    let mut c: cosmic::iced::Color = theme.cosmic().on_bg_color().into();
++    c.a = 0.55;
++    cosmic::iced::widget::text::Style {
++        color: Some(c),
++        ..Default::default()
++    }
++}
++
+ /// A widget that can be dragged and dropped.
+ #[allow(missing_debug_implementations)]
+ pub struct ApplicationButton<'a, Message> {
+@@ -50,7 +89,9 @@ impl<'a, Message: Clone + 'static> ApplicationButton<'a, Message> {
+         on_start: Option<Message>,
+         on_finish: Option<Message>,
+         on_cancel: Option<Message>,
++        look: Look,
+     ) -> Self {
++        let look_kind = look.kind();
+         let cosmic::cosmic_theme::Spacing {
+             space_xxs, space_s, ..
+         } = theme::active().cosmic().spacing;
+@@ -87,35 +128,89 @@ impl<'a, Message: Clone + 'static> ApplicationButton<'a, Message> {
+             name.to_string()
+         };
+         let path_ = path.clone();
++        // Demesne: the same draggable button in three looks (design/app-library).
++        let inner: Element<'a, Message> = match look {
++            Look::Grid => column![
++                icon_handle
++                    .clone()
++                    .icon()
++                    .width(Length::Fixed(72.0))
++                    .height(Length::Fixed(72.0)),
++                container(
++                    text(name)
++                        .size(14.0)
++                        .width(Length::Shrink)
++                        .align_x(text::Alignment::Center)
++                )
++                .align_x(Horizontal::Center)
++                .width(Length::Fill)
++                .height(Length::Fixed(40.0))
++            ]
++            .width(Length::Fixed(120.0))
++            .height(Length::Fixed(120.0))
++            .spacing(space_xxs)
++            .align_x(Alignment::Center)
++            .width(Length::Fill)
++            .into(),
++            Look::Tile => column![
++                icon_handle
++                    .clone()
++                    .icon()
++                    .width(Length::Fixed(28.0))
++                    .height(Length::Fixed(28.0)),
++                text(name)
++                    .size(13.0)
++                    .width(Length::Shrink)
++                    .align_x(text::Alignment::Center)
++            ]
++            .spacing(10)
++            .padding([16, 0, 12, 0])
++            .height(Length::Fixed(92.0))
++            .align_x(Alignment::Center)
++            .width(Length::Fill)
++            .into(),
++            Look::Row => row![
++                icon_handle
++                    .clone()
++                    .icon()
++                    .width(Length::Fixed(16.0))
++                    .height(Length::Fixed(16.0)),
++                text(name).size(14.0)
++            ]
++            .spacing(12)
++            .padding([0, 14])
++            .height(Length::Fixed(44.0))
++            .align_y(Alignment::Center)
++            .width(Length::Fill)
++            .into(),
++            Look::Result(sub) => row![
++                icon_handle
++                    .clone()
++                    .icon()
++                    .width(Length::Fixed(20.0))
++                    .height(Length::Fixed(20.0)),
++                text(name).size(15.0),
++                text(sub).size(13.0).class(theme::Text::Custom(muted_text))
++            ]
++            .spacing(12)
++            .padding([0, 14])
++            .height(Length::Fixed(46.0))
++            .align_y(Alignment::Center)
++            .width(Length::Fill)
++            .into(),
++        };
++        let compact = !matches!(look_kind, LookKind::Grid);
+         let content = dnd_source(
+-            button::custom(
+-                column![
+-                    icon_handle
+-                        .clone()
+-                        .icon()
+-                        .width(Length::Fixed(72.0))
+-                        .height(Length::Fixed(72.0)),
+-                    container(
+-                        text(name)
+-                            .size(14.0)
+-                            .width(Length::Shrink)
+-                            .align_x(text::Alignment::Center)
+-                    )
+-                    .align_x(Horizontal::Center)
+-                    .width(Length::Fill)
+-                    .height(Length::Fixed(40.0))
+-                ]
+-                .width(Length::Fixed(120.0))
+-                .height(Length::Fixed(120.0))
+-                .spacing(space_xxs)
+-                .align_x(Alignment::Center)
+-                .width(Length::Fill),
+-            )
++            button::custom(inner)
+             .id(widget_id)
+             .selected(selected)
+             .width(Length::FillPortion(1))
+-            .class(theme::Button::IconVertical)
+-            .padding(space_s)
++            .class(if compact {
++                theme::Button::MenuItem
++            } else {
++                theme::Button::IconVertical
++            })
++            .padding(if compact { 0 } else { space_s })
+             .on_press_maybe(on_pressed.clone()),
+         )
+         .drag_icon(move |_| {

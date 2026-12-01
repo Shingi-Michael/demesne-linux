@@ -491,6 +491,11 @@ class Composer(Gtk.Application):
             self.picker.set_reveal_child(True)
             if "--providers" in args and not self.setup.get_visible():
                 self._toggle_providers()
+        elif "--ask" in args and args.index("--ask") + 1 < len(args):
+            # From the app library: a sentence typed there, sent as if typed here.
+            self.input.get_buffer().set_text(args[args.index("--ask") + 1])
+            self.show()
+            self.submit_or_stop()
         elif "--session" in args and args.index("--session") + 1 < len(args):
             self.open_session(args[args.index("--session") + 1])
         else:
@@ -1490,6 +1495,10 @@ class Composer(Gtk.Application):
         GLib.timeout_add(4000, lambda: self.refresh_engine() and False)
 
     def _update_model_label(self):
+        # The app library's "Ask Demesne" row names the model: keep it in state.
+        if self.model and self.state.get("model") != self.model:
+            self.state["model"] = self.model
+            self._save_state()
         if not self.engine_online:
             text, cls = ("Engine starting…" if getattr(self, "engine_unit", None) == "activating"
                          else "Engine not running"), MUTED
