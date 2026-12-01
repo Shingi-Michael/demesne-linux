@@ -1,0 +1,5 @@
+#!/bin/sh
+# Screenshots and recordings (Print, Shift + Print, Super + Shift + S/R):
+# layer-shell surfaces, so gtk4-layer-shell loads before libwayland-client.
+export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
+exec /usr/bin/python3 /usr/share/demesne/shell/capture.py "$@"
