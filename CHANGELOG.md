@@ -49,9 +49,11 @@ The OS now wears the Demesne app's Milky Way look.
   and the middle island turns amber, but the command stays hidden and nothing
   can be allowed until you unlock. Sign-in keeps session, keyboard,
   accessibility and power on the shelf.
-- **Dock**: the d mark opens the composer, and your agents follow the apps as
-  planets with a state dot (amber working, red asks you, green ready, grey
-  asleep). Click one to open that chat in the composer.
+- **Dock**: a slim glass capsule (52 px) that matches the top bar's islands.
+  The d mark opens the composer, and after a hairline your agents follow the
+  apps as planets: a breathing blue ring while one works, an amber ring when
+  it waits for you, dimmed when asleep. Click one to open that chat in the
+  composer.
 - **The engine**: the Demesne app's own daemon (from demesne-cli) runs as a
   user service, so the composer shares the app's chats, models, tools and
   permissions. On first run it points at the local model; add Claude from the
