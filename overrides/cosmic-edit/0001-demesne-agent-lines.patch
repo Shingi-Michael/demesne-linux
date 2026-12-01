@@ -1,0 +1,760 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: the Text Editor knows which lines an agent wrote
+
+Lines an agent wrote get a blue number and bar in the gutter and a faint blue
+wash, worked out from `demesne undo <session> --diff FILE` (the snapshot taken
+before the agent started). Above the text a strip says what is going on: an
+agent working in this file's folder (Pause / Resume), or afterwards how many
+lines it wrote here (Review opens the Ledger, Undo puts this one file back).
+With text selected, the header shows "Ask about this" (also in the right-click
+menu), which hands the selection to the composer (`demesne-composer --ask`).
+Agent sessions and the ledger are read every 4 seconds off the UI thread.
+
+Written against COSMIC epoch-1.12.0.
+---
+ src/demesne.rs  | 352 ++++++++++++++++++++++++++++++++++++++++++++++++
+ src/main.rs     | 204 ++++++++++++++++++++++++++++
+ src/menu.rs     |   2 +
+ src/text_box.rs |  54 +++++++-
+ 4 files changed, 611 insertions(+), 1 deletion(-)
+ create mode 100644 src/demesne.rs
+
+diff --git a/src/demesne.rs b/src/demesne.rs
+new file mode 100644
+index 0000000..62ac173
+--- /dev/null
++++ b/src/demesne.rs
+@@ -0,0 +1,352 @@
++// SPDX-License-Identifier: GPL-3.0-only
++//! Demesne: which lines of this file an agent wrote.
++//!
++//! Agents run in the Keep (`demesne agent run`). Before a session starts /home is
++//! snapshotted; when it ends the files it changed go to the journal.
++//! `demesne agent ps --tsv` lists running sessions, `demesne ledger --tsv` the files
++//! finished ones changed, and `demesne undo <session> --diff FILE` how a file differs
++//! from the snapshot taken before that session. The editor reads them every few
++//! seconds off the UI thread and keeps the answers here, so drawing never blocks.
++
++use std::collections::{HashMap, HashSet};
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++use std::sync::{Arc, LazyLock, Mutex, RwLock};
++use std::time::{SystemTime, UNIX_EPOCH};
++
++/// How long after a session ends its lines stay marked.
++const RECENT_SECS: i64 = 24 * 60 * 60;
++
++#[derive(Clone, Debug)]
++struct Running {
++    session: String,
++    agent: String,
++    project: PathBuf,
++    started: i64,
++}
++
++#[derive(Clone, Debug)]
++struct Finished {
++    session: String,
++    agent: String,
++    end: i64,
++}
++
++#[derive(Default)]
++struct State {
++    running: Vec<Running>,
++    files: HashMap<PathBuf, Finished>,
++    /// (session, file) -> (file mtime when diffed, 0-based lines the agent wrote)
++    lines: HashMap<(String, PathBuf), (i64, Arc<HashSet<usize>>)>,
++    /// Files open in the editor, so refresh() only diffs those.
++    open: HashSet<PathBuf>,
++}
++
++static STATE: LazyLock<RwLock<State>> = LazyLock::new(|| RwLock::new(State::default()));
++
++#[derive(Default)]
++struct Local {
++    undone: HashSet<PathBuf>,
++    paused: HashSet<String>,
++}
++
++static LOCAL: LazyLock<Mutex<Local>> = LazyLock::new(|| Mutex::new(Local::default()));
++
++/// What the strip above the text says for the open file.
++#[derive(Clone, Debug)]
++pub enum Strip {
++    Working {
++        agent: String,
++        session: String,
++        since: i64,
++        paused: bool,
++        lines: usize,
++    },
++    Changed {
++        agent: String,
++        session: String,
++        time: i64,
++        lines: usize,
++    },
++}
++
++pub fn now() -> i64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_secs() as i64)
++        .unwrap_or_default()
++}
++
++fn mtime(path: &Path) -> i64 {
++    std::fs::metadata(path)
++        .and_then(|m| m.modified())
++        .ok()
++        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
++        .map(|d| d.as_secs() as i64)
++        .unwrap_or_default()
++}
++
++fn output(args: &[&str]) -> Option<String> {
++    let out = Command::new("demesne")
++        .args(args)
++        .stdin(Stdio::null())
++        .stderr(Stdio::null())
++        .output()
++        .ok()?;
++    out.status
++        .success()
++        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
++}
++
++/// Lines (0-based, in the current file) that a unified diff adds or changes.
++fn added_lines(diff: &str) -> HashSet<usize> {
++    let mut set = HashSet::new();
++    let mut new_line: Option<usize> = None;
++    for l in diff.lines() {
++        if let Some(rest) = l.strip_prefix("@@ ") {
++            // @@ -a,b +c,d @@
++            new_line = rest
++                .split_whitespace()
++                .find_map(|p| p.strip_prefix('+'))
++                .and_then(|p| p.split(',').next())
++                .and_then(|n| n.parse::<usize>().ok());
++            continue;
++        }
++        let Some(n) = new_line.as_mut() else {
++            continue;
++        };
++        if l.starts_with("+++") || l.starts_with("---") {
++            continue;
++        }
++        if l.starts_with('+') {
++            set.insert(n.saturating_sub(1));
++            *n += 1;
++        } else if l.starts_with('-') {
++        } else {
++            *n += 1;
++        }
++    }
++    set
++}
++
++/// Tell refresh() which files the editor has open.
++pub fn set_open(paths: impl Iterator<Item = PathBuf>) {
++    if let Ok(mut s) = STATE.write() {
++        s.open = paths.collect();
++    }
++}
++
++/// Reads running sessions, the ledger, and diffs for open files. Blocking.
++pub fn refresh() {
++    let running = output(&["agent", "ps", "--tsv"]).unwrap_or_default();
++    let ledger = output(&["ledger", "--tsv", "--since", "2 days ago"]).unwrap_or_default();
++    let mut runs = Vec::new();
++    for line in running.lines() {
++        let mut f = line.splitn(4, '\t');
++        if let (Some(session), Some(agent), Some(started), Some(project)) =
++            (f.next(), f.next(), f.next(), f.next())
++        {
++            runs.push(Running {
++                session: session.into(),
++                agent: agent.into(),
++                project: PathBuf::from(project),
++                started: started.parse().unwrap_or_default(),
++            });
++        }
++    }
++    let mut files: HashMap<PathBuf, Finished> = HashMap::new();
++    for line in ledger.lines() {
++        let mut f = line.splitn(4, '\t');
++        if let (Some(end), Some(agent), Some(session), Some(path)) =
++            (f.next(), f.next(), f.next(), f.next())
++        {
++            let end = end.parse().unwrap_or_default();
++            if files.get(Path::new(path)).is_none_or(|x| x.end <= end) {
++                files.insert(
++                    PathBuf::from(path),
++                    Finished {
++                        session: session.into(),
++                        agent: agent.into(),
++                        end,
++                    },
++                );
++            }
++        }
++    }
++    let (open, old) = match STATE.read() {
++        Ok(s) => (s.open.clone(), s.lines.clone()),
++        Err(_) => return,
++    };
++    let mut lines = HashMap::new();
++    for path in open {
++        let session = runs
++            .iter()
++            .find(|r| !r.project.as_os_str().is_empty() && path.starts_with(&r.project))
++            .map(|r| r.session.clone())
++            .or_else(|| {
++                files
++                    .get(&path)
++                    .filter(|f| f.end >= now() - RECENT_SECS)
++                    .map(|f| f.session.clone())
++            });
++        let Some(session) = session else { continue };
++        let m = mtime(&path);
++        let key = (session.clone(), path.clone());
++        if let Some(v) = old.get(&key).filter(|(t, _)| *t == m) {
++            lines.insert(key, v.clone());
++            continue;
++        }
++        let Some(p) = path.to_str() else { continue };
++        let set = output(&["undo", &session, "--diff", p])
++            .map(|d| added_lines(&d))
++            .unwrap_or_default();
++        lines.insert(key, (m, Arc::new(set)));
++    }
++    if let Ok(mut s) = STATE.write() {
++        s.running = runs;
++        s.files = files;
++        s.lines = lines;
++    }
++}
++
++fn session_for(s: &State, path: &Path) -> Option<(String, String, i64, bool)> {
++    if let Some(r) = s
++        .running
++        .iter()
++        .find(|r| !r.project.as_os_str().is_empty() && path.starts_with(&r.project))
++    {
++        return Some((r.session.clone(), r.agent.clone(), r.started, true));
++    }
++    s.files
++        .get(path)
++        .filter(|f| f.end >= now() - RECENT_SECS)
++        .map(|f| (f.session.clone(), f.agent.clone(), f.end, false))
++}
++
++/// The lines an agent wrote in this file, for the gutter.
++pub fn agent_lines(path: &Path) -> Option<Arc<HashSet<usize>>> {
++    if LOCAL.lock().is_ok_and(|l| l.undone.contains(path)) {
++        return None;
++    }
++    let s = STATE.read().ok()?;
++    let (session, ..) = session_for(&s, path)?;
++    s.lines
++        .get(&(session, path.to_path_buf()))
++        .map(|(_, set)| set.clone())
++        .filter(|set| !set.is_empty())
++}
++
++pub fn strip_for(path: &Path) -> Option<Strip> {
++    let s = STATE.read().ok()?;
++    let (session, agent, time, running) = session_for(&s, path)?;
++    let lines = s
++        .lines
++        .get(&(session.clone(), path.to_path_buf()))
++        .map_or(0, |(_, set)| set.len());
++    let local = LOCAL.lock().ok()?;
++    if running {
++        let paused = local.paused.contains(&session);
++        Some(Strip::Working {
++            agent,
++            session,
++            since: time,
++            paused,
++            lines,
++        })
++    } else if local.undone.contains(path) || lines == 0 {
++        None
++    } else {
++        Some(Strip::Changed {
++            agent,
++            session,
++            time,
++            lines,
++        })
++    }
++}
++
++/// "Claude" for "claude"; agent ids are short lowercase names from their charter.
++pub fn agent_title(agent: &str) -> String {
++    let mut c = agent.chars();
++    match c.next() {
++        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
++        None => "An agent".to_string(),
++    }
++}
++
++pub fn ago(time: i64) -> String {
++    let d = (now() - time).max(0);
++    match d {
++        0..=59 => "just now".to_string(),
++        60..=3599 => format!("{} min ago", d / 60),
++        3600..=7199 => "1 hour ago".to_string(),
++        7200..=86399 => format!("{} hours ago", d / 3600),
++        _ => "yesterday".to_string(),
++    }
++}
++
++fn spawn(program: &str, args: &[&str]) {
++    match Command::new(program)
++        .args(args)
++        .stdin(Stdio::null())
++        .stdout(Stdio::null())
++        .stderr(Stdio::null())
++        .spawn()
++    {
++        Ok(mut child) => {
++            std::thread::spawn(move || child.wait());
++        }
++        Err(err) => log::warn!("failed to run {program} {args:?}: {err}"),
++    }
++}
++
++/// Puts this file back as it was before the session (from its snapshot).
++pub fn undo_file(session: &str, path: &Path) {
++    if let Some(p) = path.to_str() {
++        if let Ok(mut l) = LOCAL.lock() {
++            l.undone.insert(path.to_path_buf());
++        }
++        spawn("demesne", &["undo", session, p]);
++    }
++}
++
++pub fn pause(session: &str) {
++    if let Ok(mut l) = LOCAL.lock() {
++        l.paused.insert(session.to_string());
++    }
++    spawn("demesne", &["agent", "pause", session]);
++}
++
++pub fn resume(session: &str) {
++    if let Ok(mut l) = LOCAL.lock() {
++        l.paused.remove(session);
++    }
++    spawn("demesne", &["agent", "resume", session]);
++}
++
++pub fn review() {
++    spawn("demesne-ledger-app", &[]);
++}
++
++/// Hands the selected text to the composer as a question about this file.
++pub fn ask(selection: &str, path: Option<&Path>) {
++    let place = path
++        .map(|p| format!(" in {}", p.display()))
++        .unwrap_or_default();
++    let text = format!("About this{place}:\n\n{selection}");
++    spawn("demesne-composer", &["--ask", &text]);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::added_lines;
++
++    #[test]
++    fn diff_lines() {
++        let d = "--- a/x\n+++ b/x\n@@ -12,3 +12,5 @@\n ctx\n-old\n+new1\n+new2\n ctx\n+tail\n";
++        let s = added_lines(d);
++        let mut v: Vec<_> = s.into_iter().collect();
++        v.sort();
++        assert_eq!(v, vec![12, 13, 15]);
++    }
++}
+diff --git a/src/main.rs b/src/main.rs
+index d73fdce..73f358c 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -43,6 +43,8 @@ use tokio::time;
+ use unicode_segmentation::UnicodeSegmentation;
+ 
+ use config::{AppTheme, CONFIG_VERSION, Config, ConfigState};
++mod demesne;
++
+ mod config;
+ 
+ use git::{GitDiff, GitDiffLine, GitRepository, GitStatus, GitStatusKind};
+@@ -198,6 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+ #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+ pub enum Action {
+     Todo,
++    DemesneAsk,
+     NoOp,
+     About,
+     CloseFile,
+@@ -250,6 +253,7 @@ impl Action {
+         match self {
+             Self::Todo => Message::Todo,
+             Self::NoOp => Message::NoOp,
++            Self::DemesneAsk => Message::DemesneAsk,
+             Self::About => Message::ToggleContextPage(ContextPage::About),
+             Self::CloseFile => Message::CloseFile,
+             Self::CloseProject(project_i) => Message::CloseProject(*project_i),
+@@ -341,6 +345,14 @@ enum NewTab {
+ #[allow(dead_code)]
+ #[derive(Clone, Debug)]
+ pub enum Message {
++    /// Demesne: read agent sessions and the ledger again.
++    DemesneTick,
++    DemesneRefreshed,
++    DemesneAsk,
++    DemesnePause(String),
++    DemesneResume(String),
++    DemesneReview,
++    DemesneUndoFile(String, PathBuf),
+     AppTheme(AppTheme),
+     AutoScroll(Option<f32>),
+     Config(Config),
+@@ -2885,6 +2897,33 @@ impl Application for App {
+             Message::Todo => {
+                 log::warn!("TODO");
+             }
++            Message::DemesneTick => {
++                demesne::set_open(self.tab_model.iter().filter_map(|id| {
++                    match self.tab_model.data::<Tab>(id) {
++                        Some(Tab::Editor(tab)) => tab.path_opt.clone(),
++                        _ => None,
++                    }
++                }));
++                return Task::perform(
++                    async {
++                        let _ = tokio::task::spawn_blocking(demesne::refresh).await;
++                    },
++                    |_| action::app(Message::DemesneRefreshed),
++                );
++            }
++            Message::DemesneRefreshed => {}
++            Message::DemesneAsk => {
++                if let Some(Tab::Editor(tab)) = self.active_tab() {
++                    let selection = tab.editor.lock().unwrap().copy_selection();
++                    if let Some(selection) = selection {
++                        demesne::ask(&selection, tab.path_opt.as_deref());
++                    }
++                }
++            }
++            Message::DemesnePause(session) => demesne::pause(&session),
++            Message::DemesneResume(session) => demesne::resume(&session),
++            Message::DemesneReview => demesne::review(),
++            Message::DemesneUndoFile(session, path) => demesne::undo_file(&session, &path),
+             Message::ToggleAutoIndent => {
+                 config_set!(auto_indent, !self.config.auto_indent);
+                 return self.update_config();
+@@ -3058,6 +3097,23 @@ impl Application for App {
+         )]
+     }
+ 
++    fn header_end(&self) -> Vec<Element<'_, Message>> {
++        // Demesne: with text selected, ask about it.
++        let has_selection = match self.active_tab() {
++            Some(Tab::Editor(tab)) => tab.editor.lock().unwrap().selection() != Selection::None,
++            _ => false,
++        };
++        if !has_selection {
++            return Vec::new();
++        }
++        vec![
++            widget::button::standard("Ask about this")
++                .leading_icon(icon::from_name("starred-symbolic").size(16))
++                .on_press(Message::DemesneAsk)
++                .into(),
++        ]
++    }
++
+     fn view(&self) -> Element<'_, Message> {
+         let cosmic_theme::Spacing {
+             space_none,
+@@ -3094,7 +3150,14 @@ impl Application for App {
+         let tab_id = self.tab_model.active();
+         match self.tab_model.data::<Tab>(tab_id) {
+             Some(Tab::Editor(tab)) => {
++                let agent_lines = tab.path_opt.as_deref().and_then(demesne::agent_lines);
++                if let Some(path) = tab.path_opt.as_deref()
++                    && let Some(strip) = demesne::strip_for(path)
++                {
++                    tab_column = tab_column.push(demesne_strip(strip, path.to_path_buf()));
++                }
+                 let mut text_box = text_box(&tab.editor, self.config.metrics(tab.zoom_adj()))
++                    .agent_lines(agent_lines)
+                     .id(self.text_box_id.clone())
+                     .on_focus(Message::FindFocused(false))
+                     .on_auto_scroll(Message::AutoScroll)
+@@ -3503,6 +3566,147 @@ impl Application for App {
+             );
+         }
+ 
++        // Demesne: which lines agents wrote, every few seconds.
++        subscriptions.push(
++            iced::time::every(time::Duration::from_secs(4)).map(|_| Message::DemesneTick),
++        );
++
+         Subscription::batch(subscriptions)
+     }
+ }
++
++/// Demesne: the strip above the text. While an agent works in this file's folder it
++/// says so with Pause; afterwards it says how many lines it wrote, with Review and Undo.
++fn demesne_strip(strip: demesne::Strip, path: PathBuf) -> Element<'static, Message> {
++    use demesne::{Strip, agent_title, ago};
++    let lines = |n: usize| {
++        if n == 1 {
++            "1 line".to_string()
++        } else {
++            format!("{n} lines")
++        }
++    };
++    let (title, detail, working, buttons): (String, String, bool, Vec<Element<'static, Message>>) =
++        match strip {
++            Strip::Working {
++                agent,
++                session,
++                since,
++                paused,
++                lines: n,
++            } => {
++                let name = agent_title(&agent);
++                (
++                    if paused {
++                        format!("{name} is paused in this folder")
++                    } else {
++                        format!("{name} is working in this folder")
++                    },
++                    if n > 0 {
++                        format!(
++                            "{} in this file so far, marked in blue · started {} · your version from before is kept",
++                            lines(n),
++                            ago(since)
++                        )
++                    } else {
++                        format!(
++                            "Started {} · lines it writes here are marked in blue · your version from before is kept",
++                            ago(since)
++                        )
++                    },
++                    !paused,
++                    vec![if paused {
++                        widget::button::standard("Resume")
++                            .leading_icon(icon::from_name("media-playback-start-symbolic").size(16))
++                            .on_press(Message::DemesneResume(session))
++                            .into()
++                    } else {
++                        widget::button::standard("Pause")
++                            .leading_icon(icon::from_name("media-playback-pause-symbolic").size(16))
++                            .on_press(Message::DemesnePause(session))
++                            .into()
++                    }],
++                )
++            }
++            Strip::Changed {
++                agent,
++                session,
++                time,
++                lines: n,
++            } => (
++                format!("{} wrote {} of this file, {}", agent_title(&agent), lines(n), ago(time)),
++                "Marked in blue · the version from before it started is kept".to_string(),
++                false,
++                vec![
++                    widget::button::text("Review")
++                        .on_press(Message::DemesneReview)
++                        .into(),
++                    widget::button::standard("Undo")
++                        .leading_icon(icon::from_name("edit-undo-symbolic").size(16))
++                        .on_press(Message::DemesneUndoFile(session, path))
++                        .into(),
++                ],
++            ),
++        };
++
++    let dot = widget::container(widget::space::horizontal().width(Length::Fixed(10.0)))
++        .width(Length::Fixed(10.0))
++        .height(Length::Fixed(10.0))
++        .class(theme::Container::custom(|theme| widget::container::Style {
++            background: Some(Background::Color(theme.cosmic().accent_color().into())),
++            border: iced::Border {
++                radius: 5.0.into(),
++                ..Default::default()
++            },
++            ..Default::default()
++        }));
++
++    let mut row = widget::row::with_capacity(4)
++        .spacing(12)
++        .align_y(Alignment::Center)
++        .push(dot)
++        .push(
++            widget::column::with_children([
++                widget::text::heading(title).into(),
++                widget::text::caption(detail).into(),
++            ])
++            .spacing(2)
++            .width(Length::Fill),
++        );
++    for b in buttons {
++        row = row.push(b);
++    }
++
++    widget::container(
++        widget::container(row)
++            .padding([8, 12])
++            .width(Length::Fill)
++            .class(theme::Container::custom(move |theme| {
++                let c = theme.cosmic();
++                let accent = c.accent_color();
++                let bg = c.bg_component_color();
++                widget::container::Style {
++                    background: Some(Background::Color(Color::from_rgba(
++                        bg.red * 0.9 + accent.red * 0.1,
++                        bg.green * 0.9 + accent.green * 0.1,
++                        bg.blue * 0.9 + accent.blue * 0.1,
++                        1.0,
++                    ))),
++                    border: iced::Border {
++                        radius: 14.0.into(),
++                        width: 1.0,
++                        color: Color::from_rgba(
++                            accent.red,
++                            accent.green,
++                            accent.blue,
++                            if working { 0.45 } else { 0.18 },
++                        ),
++                    },
++                    ..Default::default()
++                }
++            })),
++    )
++    .padding([4, 4, 6, 4])
++    .width(Length::Fill)
++    .into()
++}
+diff --git a/src/menu.rs b/src/menu.rs
+index 79388bc..7b679f5 100644
+--- a/src/menu.rs
++++ b/src/menu.rs
+@@ -158,6 +158,8 @@ pub fn context_menu(
+             optional(fl!("copy"), Action::Copy, has_selection),
+             item(fl!("paste"), Action::Paste),
+             item(fl!("select-all"), Action::SelectAll),
++            MenuItem::Divider,
++            optional("Ask Demesne about this".to_string(), Action::DemesneAsk, has_selection),
+         ],
+     )
+ }
+diff --git a/src/text_box.rs b/src/text_box.rs
+index f65f892..e4b7944 100644
+--- a/src/text_box.rs
++++ b/src/text_box.rs
+@@ -54,6 +54,8 @@ pub struct TextBox<'a, Message> {
+     on_context_menu: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+     highlight_current_line: bool,
+     line_numbers: bool,
++    /// Demesne: 0-based lines an agent wrote, marked in the gutter.
++    agent_lines: Option<std::sync::Arc<std::collections::HashSet<usize>>>,
+ }
+ 
+ impl<'a, Message> TextBox<'a, Message>
+@@ -74,6 +76,7 @@ where
+             on_context_menu: None,
+             highlight_current_line: false,
+             line_numbers: false,
++            agent_lines: None,
+         }
+     }
+ 
+@@ -122,6 +125,15 @@ where
+         self
+     }
+ 
++    /// Demesne: mark the lines an agent wrote with a blue bar in the gutter.
++    pub fn agent_lines(
++        mut self,
++        lines: Option<std::sync::Arc<std::collections::HashSet<usize>>>,
++    ) -> Self {
++        self.agent_lines = lines;
++        self
++    }
++
+     pub fn on_focus(mut self, on_focus: Message) -> Self {
+         self.on_focus = Some(on_focus);
+         self
+@@ -572,6 +584,29 @@ where
+                                 last_line_number = line_number;
+                             }
+ 
++                            // Demesne: agent lines get a blue number and a bar.
++                            let is_agent = self
++                                .agent_lines
++                                .as_ref()
++                                .is_some_and(|set| set.contains(&run.line_i));
++                            let number_color = if is_agent {
++                                draw_rect(
++                                    pixels,
++                                    image_canvas,
++                                    Canvas {
++                                        w: 2,
++                                        h: metrics.line_height as i32 - 4,
++                                    },
++                                    Offset {
++                                        x: editor_offset_x - 4,
++                                        y: run.line_top as i32 + 2,
++                                    },
++                                    cosmic_text::Color::rgb(0xA9, 0xC4, 0xFF),
++                                );
++                                cosmic_text::Color::rgb(0xA9, 0xC4, 0xFF)
++                            } else {
++                                gutter_foreground
++                            };
+                             if let Some(layout_line) = line_number_cache
+                                 .get(
+                                     font_system.raw(),
+@@ -598,7 +633,7 @@ where
+                                     swash_cache.with_pixels(
+                                         font_system.raw(),
+                                         physical_glyph.cache_key,
+-                                        gutter_foreground,
++                                        number_color,
+                                         |x, y, color| {
+                                             draw_rect(
+                                                 pixels,
+@@ -765,6 +800,23 @@ where
+                         });
+                     }
+ 
++                    // Demesne: a faint blue wash behind lines an agent wrote.
++                    if let Some(set) = self.agent_lines.as_ref() {
++                        editor.with_buffer(|buffer| {
++                            for run in buffer.layout_runs() {
++                                if set.contains(&run.line_i) {
++                                    custom_renderer.rectangle(
++                                        scroll_x as i32,
++                                        run.line_top as i32,
++                                        (image_w - editor_offset_x) as u32,
++                                        metrics.line_height as u32,
++                                        cosmic_text::Color::rgba(0x8F, 0xB0, 0xFB, 0x16),
++                                    );
++                                }
++                            }
++                        });
++                    }
++
+                     // Draw editor selection, cursor, etc.
+                     editor.render(&mut custom_renderer);
+ 
+-- 
+2.43.0
+

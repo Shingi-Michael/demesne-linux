@@ -1,0 +1,343 @@
+From: Demesne Developers
+Subject: [PATCH] Demesne: volume and brightness grow out of the right island
+
+The pop-up for the volume, mute, mic, brightness and keyboard light keys
+(and airplane mode, touchpad, display mode, keyboard layout) is no longer a
+card at the bottom of the screen. It is drawn as the top bar's right island
+growing to the left (design/osd, direction A "Grow in place"): a 40 px glass
+capsule anchored top right over the island, with the icon, a thin level and
+the number ("Muted" when muted), or the icon and a few words. Same glass as
+the islands, nearly opaque so the status icons underneath don't show. It
+stays 1.5 seconds instead of 3. Written against COSMIC epoch-1.12.0.
+---
+diff --git a/src/components/app.rs b/src/components/app.rs
+index 9a02518..fe7ea2f 100644
+--- a/src/components/app.rs
++++ b/src/components/app.rs
+@@ -392,6 +392,10 @@ impl App {
+ 
+             state.margin = (top, right, bottom, left);
+         }
++        // Demesne: the pop-up stays on the top bar's right island.
++        if !is_display_number {
++            state.margin = osd_indicator::ISLAND_MARGIN;
++        }
+         let mut cmds = Vec::with_capacity(2);
+ 
+         // TODO what to do about rounded corners...
+@@ -457,6 +461,10 @@ impl App {
+                 .collect()
+         }
+ 
++        // Demesne: fully round, like the island it sits on.
++        if !is_display_number {
++            radius = vec![(osd_indicator::ISLAND_HEIGHT / 2.0) as u32; 4];
++        }
+         cmds.push(
+             corner_radius(
+                 *id,
+diff --git a/src/components/osd_indicator.rs b/src/components/osd_indicator.rs
+index 47a9233..3c22b48 100644
+--- a/src/components/osd_indicator.rs
++++ b/src/components/osd_indicator.rs
+@@ -13,12 +13,29 @@ use cosmic::iced::runtime::platform_specific::wayland::layer_surface::{
+ use cosmic::iced::window::Id as SurfaceId;
+ use cosmic::iced::{self, Alignment, Border, Length};
+ use cosmic::surface::action::{LiveSettings, simple_layer_shell};
+-use cosmic::{Apply, Element, Task, widget};
++use cosmic::{Element, Task, widget};
+ use cosmic_comp_config::input::TouchpadOverride;
+ use futures::future::{AbortHandle, Aborted, abortable};
+ use std::sync::LazyLock;
+ use std::time::Duration;
+ 
++// Demesne: the pop-up is the top bar's right island growing to the left
++// (design/osd, direction A "Grow in place"). The numbers match the islands
++// patch on cosmic-panel: the bar floats 8 px under the screen edge, an XS
++// panel is 32 px applets plus 4 px padding above and below, and the side
++// islands sit 18 px in from the screen edge.
++pub const ISLAND_HEIGHT: f32 = 40.0;
++pub const ISLAND_MARGIN: (i32, i32, i32, i32) = (8, 18, 0, 0); // top, right, bottom, left
++// Wide enough to cover the right island's status icons while it shows.
++const ISLAND_WIDTH: f32 = 248.0;
++const ISLAND_PAD: f32 = 14.0;
++const ICON_SIZE: u16 = 16;
++const GAP: f32 = 10.0;
++const VALUE_WIDTH: f32 = 44.0;
++const TRACK_WIDTH: f32 =
++    ISLAND_WIDTH - 2.0 * ISLAND_PAD - ICON_SIZE as f32 - 2.0 * GAP - VALUE_WIDTH;
++const TRACK_HEIGHT: f32 = 6.0;
++
+ pub static OSD_INDICATOR_ID: LazyLock<widget::Id> =
+     LazyLock::new(|| widget::Id::new("osd-indicator".to_string()));
+ 
+@@ -80,6 +97,28 @@ impl Params {
+         }
+     }
+ 
++    /// Demesne: what the island says for a pop-up without a level.
++    fn label(&self) -> String {
++        match self {
++            Self::DisplayToggle(DisplayMode::All) => "All displays".into(),
++            Self::DisplayToggle(DisplayMode::External) => "External display only".into(),
++            Self::KeyboardLayout(layout) => layout.clone(),
++            Self::AirplaneMode(true) => "Airplane mode on".into(),
++            Self::AirplaneMode(false) => "Airplane mode off".into(),
++            Self::TouchpadEnabled(TouchpadOverride::None) => "Touchpad on".into(),
++            Self::TouchpadEnabled(TouchpadOverride::ForceDisable) => "Touchpad off".into(),
++            _ => String::new(),
++        }
++    }
++
++    fn muted(&self) -> bool {
++        matches!(
++            self,
++            Self::SinkVolume(NodeVolume { mute: true, .. })
++                | Self::SourceVolume(NodeVolume { mute: true, .. })
++        )
++    }
++
+     pub(crate) fn value(&self) -> Option<u32> {
+         match self {
+             Self::DisplayBrightness(value) => {
+@@ -146,7 +185,8 @@ pub struct State {
+ 
+ fn close_timer(id: SurfaceId) -> (Task<Msg>, AbortHandle) {
+     let (future, timer_abort) = abortable(async {
+-        let duration = Duration::from_secs(3);
++        // Demesne: a quick glance, then the island settles back.
++        let duration = Duration::from_millis(1500);
+         tokio::time::sleep(duration).await;
+     });
+     let command = cosmic::task::future(async move {
+@@ -192,15 +232,14 @@ impl State {
+         let mut cmds = vec![];
+ 
+         let is_display_number = matches!(params, Params::DisplayNumber(_));
++        // Demesne: the pop-up sits on the top bar's right island, over the
++        // bar's exclusive zone (-1), never under it.
+         let anchor = if is_display_number {
+             Anchor::TOP
+         } else {
+-            Anchor::BOTTOM
++            Anchor::TOP | Anchor::RIGHT
+         };
+-
+-        // For display numbers, set exclusive_zone to -1 so they don't block input
+-        // in transparent areas. For other OSDs, use default behavior.
+-        let exclusive_zone = if is_display_number { -1 } else { 0 };
++        let exclusive_zone = -1;
+         let margin = if is_display_number {
+             // Set top margin for display identifiers
+             IcedMargin {
+@@ -210,7 +249,13 @@ impl State {
+                 left: 0,
+             }
+         } else {
+-            margin
++            let _ = margin;
++            IcedMargin {
++                top: ISLAND_MARGIN.0,
++                right: ISLAND_MARGIN.1,
++                bottom: ISLAND_MARGIN.2,
++                left: ISLAND_MARGIN.3,
++            }
+         };
+ 
+         cmds.push(cosmic::surface::surface_task(simple_layer_shell(
+@@ -266,7 +311,7 @@ impl State {
+         let margin = if is_display_number {
+             (0, 0, 0, 0) // Top margin for display numbers
+         } else {
+-            (0, 0, 48, 0) // Bottom margin for other OSDs
++            ISLAND_MARGIN // Demesne: on the right island
+         };
+ 
+         (
+@@ -324,83 +369,42 @@ impl State {
+             return self.view_display_number(display_number);
+         }
+ 
+-        let icon = widget::icon::from_name(self.params.icon_name());
+-
+-        // Use large radius on value-OSD to enforce pill-shape with "Round" system style
+-        let radius;
++        // Demesne: one row in the island's glass: icon, a thin level and the
++        // number ("Muted" when muted), or icon and a few words.
++        let icon = widget::icon::from_name(self.params.icon_name()).size(ICON_SIZE);
++        let muted = self.params.muted();
+ 
+-        let osd_contents = if let Some(value) = self.params.value() {
+-            radius = cosmic::theme::active().cosmic().radius_l();
+-            let max_value = self.max_value();
+-            let progress = value as f32 / max_value;
+-
+-            let osd_bar = if max_value > 100.0 {
+-                widget::determinate_linear(progress).markers([1.0 / 1.5])
++        let row = if let Some(value) = self.params.value() {
++            let progress = (value as f32 / self.max_value()).clamp(0.0, 1.0);
++            let number = if muted {
++                "Muted".to_string()
+             } else {
+-                widget::determinate_linear(progress)
+-            }
+-            .girth(4)
+-            .width(Length::Fixed(266.0));
+-
++                value.to_string()
++            };
+             iced::widget::row![
+-                widget::container(icon.size(20)).center_x(Length::Fixed(32.0)),
+-                widget::text::body(format!("{}%", value))
+-                    .width(Length::Fixed(32.0))
+-                    .center(),
+-                widget::space::horizontal().width(Length::Fixed(8.0)),
+-                osd_bar,
++                icon,
++                level_track(progress, muted),
++                widget::text::body(number)
++                    .width(Length::Fixed(VALUE_WIDTH))
++                    .align_x(Alignment::End),
+             ]
+-            .align_y(Alignment::Center)
+-            .apply(widget::container)
+-            .width(Length::Fixed(392.0))
+-            .height(Length::Fixed(52.0))
+-        } else if let Params::KeyboardLayout(layout) = &self.params {
+-            radius = cosmic::theme::active().cosmic().radius_m();
+-
+-            iced::widget::row![
+-                widget::container(icon.size(20)).center_x(Length::Fixed(32.0)),
+-                widget::text::body(layout)
+-            ]
+-            .align_y(Alignment::Center)
+-            .apply(widget::container)
+-            .width(Length::Fixed(392.0))
+-            .height(Length::Fixed(52.0))
+         } else {
+-            radius = cosmic::theme::active().cosmic().radius_m();
+-            const ICON_SIZE: u16 = 112;
+-            widget::container(icon.size(ICON_SIZE))
+-                .width(ICON_SIZE + 2 * cosmic::theme::active().cosmic().space_l())
+-                .height(ICON_SIZE + 2 * cosmic::theme::active().cosmic().space_s())
++            iced::widget::row![icon, widget::text::body(self.params.label())]
+         }
+-        .align_x(Alignment::Center)
+-        .align_y(Alignment::Center)
+-        .class(cosmic::theme::Container::custom(move |theme| {
+-            widget::container::Style {
+-                text_color: Some(theme.cosmic().background(theme.transparent).on.into()),
+-                background: Some(
+-                    iced::Color::from(theme.cosmic().background(theme.transparent).base).into(),
+-                ),
+-                border: Border {
+-                    radius: radius.into(),
+-                    width: 1.0,
+-                    color: theme.cosmic().bg_divider().into(),
+-                },
+-                shadow: Default::default(),
+-                icon_color: Some(theme.cosmic().background(theme.transparent).on.into()),
+-                snap: true,
+-            }
+-        }));
++        .spacing(GAP)
++        .align_y(Alignment::Center);
+ 
+-        widget::autosize::autosize(
+-            widget::container(osd_contents)
+-                .align_x(Alignment::Center)
+-                .width(Length::Shrink)
+-                .align_bottom(Length::Shrink),
+-            OSD_INDICATOR_ID.clone(),
+-        )
+-        .min_width(1.)
+-        .min_height(1.)
+-        .into()
++        let island = widget::container(row)
++            .padding([0.0, ISLAND_PAD])
++            .width(Length::Fixed(ISLAND_WIDTH))
++            .height(Length::Fixed(ISLAND_HEIGHT))
++            .align_y(Alignment::Center)
++            .class(cosmic::theme::Container::custom(island_glass));
++
++        widget::autosize::autosize(island, OSD_INDICATOR_ID.clone())
++            .min_width(1.)
++            .min_height(1.)
++            .into()
+     }
+ 
+     fn view_display_number(&self, display_number: u32) -> Element<'_, Msg> {
+@@ -457,3 +461,73 @@ impl State {
+         }
+     }
+ }
++
++/// Demesne: the island's glass, as the top bar's islands draw it (the theme
++/// background, a touch lighter at the top, a faint light rim), but nearly
++/// opaque so the status icons underneath don't show through.
++fn island_glass(theme: &cosmic::Theme) -> widget::container::Style {
++    use cosmic::iced::{Background, Color, Gradient, Radians, gradient};
++    let cosmic = theme.cosmic();
++    let mut base: Color = cosmic.background(theme.transparent).base.into();
++    base.a = 0.94;
++    let top = Color {
++        r: base.r + (1.0 - base.r) * 0.08,
++        g: base.g + (1.0 - base.g) * 0.08,
++        b: base.b + (1.0 - base.b) * 0.08,
++        a: base.a,
++    };
++    let fill = Gradient::Linear(
++        gradient::Linear::new(Radians(std::f32::consts::PI))
++            .add_stop(0.0, top)
++            .add_stop(1.0, base),
++    );
++    let on: Color = cosmic.background(theme.transparent).on.into();
++    widget::container::Style {
++        text_color: Some(on),
++        background: Some(Background::Gradient(fill)),
++        border: Border {
++            radius: (ISLAND_HEIGHT / 2.0).into(),
++            width: 1.0,
++            color: Color::from_rgba(1.0, 1.0, 1.0, 0.10),
++        },
++        shadow: Default::default(),
++        icon_color: Some(on),
++        snap: true,
++    }
++}
++
++/// Demesne: the thin level from the quick settings sheet: a faint track with
++/// a light fill, dimmed when muted.
++fn level_track(progress: f32, muted: bool) -> Element<'static, Msg> {
++    use cosmic::iced::Color;
++    let filled = (TRACK_WIDTH * progress).round();
++    let rounded = Border {
++        radius: (TRACK_HEIGHT / 2.0).into(),
++        ..Default::default()
++    };
++    let fill = widget::container(widget::space::horizontal().width(Length::Fixed(filled)))
++        .width(Length::Fixed(filled))
++        .height(Length::Fixed(TRACK_HEIGHT))
++        .class(cosmic::theme::Container::custom(move |theme| {
++            let mut c: Color = theme.cosmic().background(theme.transparent).on.into();
++            c.a = if muted { 0.28 } else { 0.92 };
++            widget::container::Style {
++                background: Some(c.into()),
++                border: rounded,
++                ..Default::default()
++            }
++        }));
++    widget::container(fill)
++        .width(Length::Fixed(TRACK_WIDTH))
++        .height(Length::Fixed(TRACK_HEIGHT))
++        .class(cosmic::theme::Container::custom(move |theme| {
++            let mut c: Color = theme.cosmic().background(theme.transparent).on.into();
++            c.a = 0.14;
++            widget::container::Style {
++                background: Some(c.into()),
++                border: rounded,
++                ..Default::default()
++            }
++        }))
++        .into()
++}

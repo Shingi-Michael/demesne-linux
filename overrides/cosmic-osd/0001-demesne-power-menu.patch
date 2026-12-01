@@ -1,0 +1,1140 @@
+diff --git a/src/components/app.rs b/src/components/app.rs
+index 9a02518..9d01c4f 100644
+--- a/src/components/app.rs
++++ b/src/components/app.rs
+@@ -1,4 +1,5 @@
+ use crate::components::osd_indicator::Params;
++use crate::components::power_menu::{self, Choice};
+ use crate::components::{osd_indicator, polkit_dialog};
+ use crate::cosmic_session::CosmicSessionProxy;
+ use crate::fl;
+@@ -57,6 +58,8 @@ type WlOutput = cosmic::cctk::sctk::reexports::client::protocol::wl_output::WlOu
+ const COUNTDOWN_LENGTH: u8 = 60;
+ static CONFIRM_ID: LazyLock<iced::id::Id> = LazyLock::new(|| iced::id::Id::new("confirm-id"));
+ static CANCEL_ID: LazyLock<iced::id::Id> = LazyLock::new(|| iced::id::Id::new("cancel-id"));
++static POWER_WAIT_AUTOSIZE_ID: LazyLock<iced::id::Id> =
++    LazyLock::new(|| iced::id::Id::new("power-wait-autosize-id"));
+ static AUTOSIZE_DIALOG_ID: LazyLock<iced::id::Id> =
+     LazyLock::new(|| iced::id::Id::new("autosize-id"));
+ 
+@@ -84,6 +87,8 @@ pub enum OsdTask {
+     Shutdown,
+     #[clap(about = "Display touchpad toggle indicator")]
+     Touchpad,
++    #[clap(about = "Show Demesne's power menu (lock, sleep, log out, restart, shut down)")]
++    PowerMenu,
+     #[clap(about = "Toggle the on screen display and start the restart to bios timer")]
+     EnterBios,
+     ConfirmHeadphones {
+@@ -118,6 +123,7 @@ impl OsdTask {
+                 Task::none()
+             }
+             OsdTask::Touchpad => Task::none(),
++            OsdTask::PowerMenu => Task::none(),
+             OsdTask::Display => Task::none(),
+             OsdTask::IdentifyDisplays => Task::none(),
+             OsdTask::DismissDisplayIdentifiers => Task::none(),
+@@ -224,6 +230,9 @@ pub enum Msg {
+     OutputRemoved(WlOutput),
+     CompConfig(Box<CosmicCompConfig>),
+     KeyboardLayout(keyboard_layout::Event),
++    Power(power_menu::Msg),
++    PowerKey(Named),
++    PowerTick,
+ }
+ 
+ enum Surface {
+@@ -259,9 +268,179 @@ pub(crate) struct App {
+     keyboard_layout_group: Option<usize>,
+     have_sink_volume: bool,
+     have_source_volume: bool,
++    // Demesne power menu: (surface, selected, chosen while agents work).
++    power_menu: Option<(SurfaceId, Choice, Option<Choice>)>,
++    // The pill that waits for agents to finish before acting.
++    power_wait: Option<(SurfaceId, Choice)>,
++    power_agents: Vec<power_menu::Agent>,
+ }
+ 
+ impl App {
++    /// Open the power menu with `choice` selected (or move the selection).
++    fn open_power_menu(&mut self, choice: Choice) -> Task<Msg> {
++        let load = power_load_agents();
++        if let Some(menu) = self.power_menu.as_mut() {
++            menu.1 = choice;
++            return load;
++        }
++        let id = SurfaceId::unique();
++        self.power_menu = Some((id, choice, None));
++        Task::batch(vec![
++            load,
++            cosmic::surface::surface_task(simple_layer_shell(
++                || LiveSettings {
++                    blur: Some(true),
++                    ..LiveSettings::default()
++                },
++                move || SctkLayerSurfaceSettings {
++                    id,
++                    layer: wlr_layer::Layer::Overlay,
++                    keyboard_interactivity: KeyboardInteractivity::Exclusive,
++                    anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
++                    namespace: "dialog".into(),
++                    size: Some((None, None)),
++                    exclusive_zone: -1,
++                    size_limits: Limits::NONE.min_width(1.0).min_height(1.0),
++                    ..Default::default()
++                },
++                None::<fn() -> Element<'static, cosmic::Action<Msg>>>,
++            )),
++        ])
++    }
++
++    fn close_power_menu(&mut self) -> Task<Msg> {
++        match self.power_menu.take() {
++            Some((id, _, _)) => destroy_layer_surface(id),
++            None => Task::none(),
++        }
++    }
++
++    fn power_go(&mut self, choice: Choice) -> Task<Msg> {
++        match choice {
++            Choice::Lock => power_spawn("loginctl", &["lock-session"]),
++            Choice::Sleep => power_spawn("systemctl", &["suspend"]),
++            Choice::LogOut => OsdTask::LogOut.perform(),
++            Choice::Restart => OsdTask::Restart.perform(),
++            Choice::Shutdown => OsdTask::Shutdown.perform(),
++        }
++    }
++
++    fn power_update(&mut self, msg: power_menu::Msg) -> Task<Msg> {
++        use power_menu::Msg as P;
++        match msg {
++            P::Hover(choice) => {
++                if let Some(menu) = self.power_menu.as_mut()
++                    && menu.2.is_none()
++                {
++                    menu.1 = choice;
++                }
++                Task::none()
++            }
++            P::Activate(choice) => {
++                if let Some(menu) = self.power_menu.as_mut() {
++                    menu.1 = choice;
++                }
++                if choice.stops_agents() && !self.power_agents.is_empty() {
++                    if let Some(menu) = self.power_menu.as_mut() {
++                        menu.2 = Some(choice);
++                    }
++                    return power_load_agents();
++                }
++                let close = self.close_power_menu();
++                Task::batch(vec![close, self.power_go(choice)])
++            }
++            P::PauseAndGo => {
++                let Some(choice) = self.power_menu.as_ref().and_then(|m| m.2) else {
++                    return Task::none();
++                };
++                let agents = self.power_agents.clone();
++                let close = self.close_power_menu();
++                Task::batch(vec![
++                    close,
++                    cosmic::task::future(async move {
++                        let _ = tokio::task::spawn_blocking(move || power_menu::pause_agents(&agents)).await;
++                        Msg::Power(P::Go(choice))
++                    }),
++                ])
++            }
++            P::WhenDone => {
++                let Some(choice) = self.power_menu.as_ref().and_then(|m| m.2) else {
++                    return Task::none();
++                };
++                let close = self.close_power_menu();
++                if let Some((old, _)) = self.power_wait.take() {
++                    return Task::batch(vec![close, destroy_layer_surface(old), self.open_power_wait(choice)]);
++                }
++                Task::batch(vec![close, self.open_power_wait(choice)])
++            }
++            P::Close => {
++                if let Some(menu) = self.power_menu.as_mut()
++                    && menu.2.is_some()
++                {
++                    menu.2 = None;
++                    return Task::none();
++                }
++                self.close_power_menu()
++            }
++            P::CancelWaiting => match self.power_wait.take() {
++                Some((id, _)) => destroy_layer_surface(id),
++                None => Task::none(),
++            },
++            P::Agents(agents) => {
++                self.power_agents = agents;
++                if self.power_agents.is_empty() {
++                    // Nothing left to wait for: go ahead.
++                    if let Some((id, choice)) = self.power_wait.take() {
++                        return Task::batch(vec![destroy_layer_surface(id), self.power_go(choice)]);
++                    }
++                    if let Some(menu) = self.power_menu.as_mut()
++                        && let Some(choice) = menu.2.take()
++                    {
++                        let close = self.close_power_menu();
++                        return Task::batch(vec![close, self.power_go(choice)]);
++                    }
++                }
++                Task::none()
++            }
++            P::Go(choice) => self.power_go(choice),
++            P::Done => Task::none(),
++        }
++    }
++
++    fn open_power_wait(&mut self, choice: Choice) -> Task<Msg> {
++        let id = SurfaceId::unique();
++        self.power_wait = Some((id, choice));
++        cosmic::surface::surface_task(simple_layer_shell(
++            || LiveSettings {
++                blur: Some(true),
++                corners: Some(CornerRadius {
++                    top_left: 18,
++                    top_right: 18,
++                    bottom_left: 18,
++                    bottom_right: 18,
++                }),
++                ..LiveSettings::default()
++            },
++            move || SctkLayerSurfaceSettings {
++                id,
++                layer: wlr_layer::Layer::Overlay,
++                keyboard_interactivity: KeyboardInteractivity::None,
++                anchor: Anchor::TOP,
++                namespace: "osd".into(),
++                size: None,
++                margin: IcedMargin {
++                    top: 52,
++                    right: 0,
++                    bottom: 0,
++                    left: 0,
++                },
++                size_limits: Limits::NONE.min_width(1.0).min_height(1.0),
++                ..Default::default()
++            },
++            None::<fn() -> Element<'static, cosmic::Action<Msg>>>,
++        ))
++    }
++
+     fn create_dummy_layer_surface(&mut self) -> Task<Msg> {
+         let id = window::Id::unique();
+         self.dummy_id = Some(id);
+@@ -615,9 +794,17 @@ impl cosmic::Application for App {
+             keyboard_layout_group: None,
+             have_sink_volume: false,
+             have_source_volume: false,
++            power_menu: None,
++            power_wait: None,
++            power_agents: Vec::new(),
+         };
+         let t = app.create_dummy_layer_surface();
+-        (app, t)
++        // Carry on agents that were paused for a restart.
++        let resume = cosmic::task::future(async {
++            let _ = tokio::task::spawn_blocking(power_menu::resume_agents).await;
++            Msg::Power(power_menu::Msg::Done)
++        });
++        (app, Task::batch(vec![t, resume]))
+     }
+ 
+     fn core(&self) -> &cosmic::app::Core {
+@@ -628,9 +815,23 @@ impl cosmic::Application for App {
+         &mut self.core
+     }
+ 
++    // Demesne: transparent surfaces, so the power menu's veil can cover the
++    // screen; every other surface draws its own background.
++    fn style(&self) -> Option<iced::theme::Style> {
++        let theme = self.core.system_theme().cosmic();
++        Some(iced::theme::Style {
++            background_color: iced::Color::TRANSPARENT,
++            text_color: theme.on_bg_color().into(),
++            icon_color: theme.on_bg_color().into(),
++        })
++    }
++
+     fn update(&mut self, message: Msg) -> Task<Msg> {
+         match message {
+             Msg::Action(action) => {
++                if let Some(choice) = power_choice(&action) {
++                    return self.open_power_menu(choice);
++                }
+                 // Some actions don't require confirmation and execute immediately
+                 if matches!(action, OsdTask::IdentifyDisplays) {
+                     // Clear dismissed flag to allow showing identifiers
+@@ -667,7 +868,30 @@ impl cosmic::Application for App {
+                     Task::none()
+                 }
+             }
++            Msg::Power(msg) => self.power_update(msg),
++            Msg::PowerTick => power_load_agents(),
++            Msg::PowerKey(key) => {
++                let Some((_, selected, pending)) = self.power_menu else {
++                    return Task::none();
++                };
++                match key {
++                    Named::ArrowLeft if pending.is_none() => {
++                        self.power_menu.as_mut().unwrap().1 = selected.step(-1);
++                        Task::none()
++                    }
++                    Named::ArrowRight | Named::Tab if pending.is_none() => {
++                        self.power_menu.as_mut().unwrap().1 = selected.step(1);
++                        Task::none()
++                    }
++                    Named::Enter if pending.is_some() => self.power_update(power_menu::Msg::WhenDone),
++                    Named::Enter => self.power_update(power_menu::Msg::Activate(selected)),
++                    _ => Task::none(),
++                }
++            }
+             Msg::Cancel => {
++                if self.power_menu.is_some() {
++                    return self.power_update(power_menu::Msg::Close);
++                }
+                 if let Some((id, _, _)) = self.action_to_confirm.take() {
+                     return destroy_layer_surface(id);
+                 }
+@@ -1369,6 +1593,22 @@ impl cosmic::Application for App {
+         if self.action_to_confirm.is_some() {
+             subscriptions.push(time::every(Duration::from_millis(1000)).map(|_| Msg::Countdown));
+         }
++        if self.power_menu.is_some() || self.power_wait.is_some() {
++            subscriptions.push(time::every(Duration::from_secs(3)).map(|_| Msg::PowerTick));
++        }
++        if self.power_menu.is_some() {
++            // Raw, because COSMIC's own keyboard navigation claims these keys.
++            subscriptions.push(event::listen_raw(|event, _, _| match event {
++                cosmic::iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
++                    key:
++                        Key::Named(
++                            named @ (Named::ArrowLeft | Named::ArrowRight | Named::Tab | Named::Enter),
++                        ),
++                    ..
++                }) => Some(Msg::PowerKey(named)),
++                _ => None,
++            }));
++        }
+ 
+         iced::Subscription::batch(subscriptions)
+     }
+@@ -1391,6 +1631,20 @@ impl cosmic::Application for App {
+             && *indicator_id == id
+         {
+             return state.view().map(Msg::OsdIndicator);
++        } else if let Some((menu_id, selected, pending)) = self.power_menu
++            && menu_id == id
++        {
++            return power_menu::view_menu(selected, pending, &self.power_agents).map(Msg::Power);
++        } else if let Some((wait_id, choice)) = self.power_wait
++            && wait_id == id
++        {
++            return Element::from(
++                autosize::autosize(
++                    power_menu::view_waiting(choice, &self.power_agents).map(Msg::Power),
++                    POWER_WAIT_AUTOSIZE_ID.clone(),
++                )
++                .limits(Limits::NONE.min_width(1.).min_height(1.).max_width(1200.).max_height(200.)),
++            );
+         } else if matches!(self.action_to_confirm, Some((c_id, _, _)) if c_id == id) {
+             let cosmic_theme = self.core.system_theme().cosmic();
+             let (_, cur_action, countdown) = self.action_to_confirm.as_ref().unwrap();
+@@ -1401,6 +1655,7 @@ impl cosmic::Application for App {
+                 OsdTask::Shutdown => "shutdown",
+                 OsdTask::ConfirmHeadphones { .. } => "confirm-device-type",
+                 OsdTask::Touchpad => "touchpad",
++                OsdTask::PowerMenu => "power-menu",
+                 OsdTask::Display => "external-display",
+                 OsdTask::IdentifyDisplays => "identify-displays",
+                 OsdTask::DismissDisplayIdentifiers => "dismiss-display-identifiers",
+@@ -1541,6 +1796,9 @@ impl cosmic::Application for App {
+                 let Ok(cmd) = OsdTask::from_str(&action) else {
+                     return Task::none();
+                 };
++                if let Some(choice) = power_choice(&cmd) {
++                    return self.open_power_menu(choice);
++                }
+                 if let OsdTask::Touchpad = cmd {
+                     return cosmic::task::future(async move {
+                         use cosmic_config::{ConfigGet, ConfigSet};
+@@ -1790,3 +2048,37 @@ fn min_width_and_height(
+ fn text_icon(name: &str, size: u16) -> widget::Icon {
+     icon::from_name(name).size(size).symbolic(true).icon()
+ }
++
++/// Log out, restart and shut down open Demesne's power menu with that choice
++/// selected (the power key and the panel's power applet call these).
++fn power_choice(task: &OsdTask) -> Option<Choice> {
++    match task {
++        OsdTask::PowerMenu | OsdTask::Shutdown => Some(Choice::Shutdown),
++        OsdTask::Restart => Some(Choice::Restart),
++        OsdTask::LogOut => Some(Choice::LogOut),
++        _ => None,
++    }
++}
++
++fn power_load_agents() -> Task<Msg> {
++    cosmic::task::future(async {
++        let agents = tokio::task::spawn_blocking(power_menu::load_agents)
++            .await
++            .unwrap_or_default();
++        Msg::Power(power_menu::Msg::Agents(agents))
++    })
++}
++
++fn power_spawn(program: &'static str, args: &'static [&'static str]) -> Task<Msg> {
++    cosmic::task::future(async move {
++        if let Err(err) = tokio::process::Command::new(program)
++            .args(args)
++            .stdin(Stdio::null())
++            .status()
++            .await
++        {
++            log::error!("failed to run {program}: {err}");
++        }
++        Msg::Power(power_menu::Msg::Done)
++    })
++}
+diff --git a/src/components/mod.rs b/src/components/mod.rs
+index 4e3827f..ef699ba 100644
+--- a/src/components/mod.rs
++++ b/src/components/mod.rs
+@@ -2,3 +2,4 @@ pub mod app;
+ pub mod audio;
+ pub mod osd_indicator;
+ pub mod polkit_dialog;
++pub mod power_menu;
+diff --git a/src/components/power_menu.rs b/src/components/power_menu.rs
+new file mode 100644
+index 0000000..cd58c52
+--- /dev/null
++++ b/src/components/power_menu.rs
+@@ -0,0 +1,725 @@
++// Demesne: the power menu as a row of five (design/power, direction B).
++//
++// Lock, Sleep, Log out, Restart and Shut down as round glass buttons on the
++// blurred desktop. When agents in the Demesne engine are still working, Log
++// out, Restart and Shut down ask first with the slim pill (design/ask): "Pause
++// and restart" stops their turns now and carries them on after you sign back
++// in; "Restart when done" closes the menu and a small pill under the top bar
++// waits for them, with Cancel. The agents shelf sits in the dock's spot.
++// Colours are Demesne's own (packages/brand/src/theme.ts in the Demesne app).
++
++use cosmic::{
++    Element,
++    iced::{self, Alignment, Background, Border, Color, Length, Shadow, Vector, gradient::Linear},
++    theme, widget,
++};
++use serde_json::Value as Json;
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
++
++const STRONG: Color = rgb(0xE8EBF4);
++const SECONDARY: Color = rgb(0xB3B7BD);
++const MUTED: Color = rgb(0x80858C);
++const AMBER: Color = rgb(0xE7B96A);
++const BLUE: Color = rgb(0x8FB0FB);
++const BRIGHT: Color = rgb(0xA9C4FF);
++const ON_BLUE: Color = rgb(0x0B1020);
++const AGENT_COLOURS: [u32; 4] = [0x8FB0FB, 0x71C994, 0xB9A6F2, 0xE7B96A];
++
++const fn rgb(hex: u32) -> Color {
++    Color {
++        r: ((hex >> 16) & 0xff) as f32 / 255.0,
++        g: ((hex >> 8) & 0xff) as f32 / 255.0,
++        b: (hex & 0xff) as f32 / 255.0,
++        a: 1.0,
++    }
++}
++
++fn rgba(hex: u32, a: f32) -> Color {
++    Color { a, ..rgb(hex) }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Choice {
++    Lock,
++    Sleep,
++    LogOut,
++    Restart,
++    Shutdown,
++}
++
++impl Choice {
++    pub const ALL: [Choice; 5] = [
++        Choice::Lock,
++        Choice::Sleep,
++        Choice::LogOut,
++        Choice::Restart,
++        Choice::Shutdown,
++    ];
++
++    fn label(self) -> &'static str {
++        match self {
++            Choice::Lock => "Lock",
++            Choice::Sleep => "Sleep",
++            Choice::LogOut => "Log out",
++            Choice::Restart => "Restart",
++            Choice::Shutdown => "Shut down",
++        }
++    }
++
++    /// Demesne's line icons (design/power), drawn here so the menu looks the
++    /// same whatever icon theme is installed.
++    fn icon(self) -> widget::icon::Handle {
++        let path = match self {
++            Choice::Lock => r#"<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>"#,
++            Choice::Sleep => r#"<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>"#,
++            Choice::LogOut => r#"<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 8l-4 4 4 4M5 12h10"/>"#,
++            Choice::Restart => r#"<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>"#,
++            Choice::Shutdown => r#"<path d="M12 3v8M6.5 6.5a8 8 0 1 0 11 0"/>"#,
++        };
++        let svg = format!(
++            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{path}</svg>"#
++        );
++        widget::icon::from_svg_bytes(svg.into_bytes()).symbolic(true)
++    }
++
++    /// Whether this choice ends the session, so running agents would stop.
++    pub fn stops_agents(self) -> bool {
++        matches!(self, Choice::LogOut | Choice::Restart | Choice::Shutdown)
++    }
++
++    fn verb(self) -> &'static str {
++        match self {
++            Choice::LogOut => "log out",
++            Choice::Shutdown => "shut down",
++            _ => "restart",
++        }
++    }
++
++    fn waiting(self) -> &'static str {
++        match self {
++            Choice::LogOut => "Logging out",
++            Choice::Shutdown => "Shutting down",
++            _ => "Restarting",
++        }
++    }
++
++    fn index(self) -> usize {
++        Choice::ALL.iter().position(|c| *c == self).unwrap_or(0)
++    }
++
++    pub fn step(self, by: isize) -> Choice {
++        let n = Choice::ALL.len() as isize;
++        Choice::ALL[((self.index() as isize + by).rem_euclid(n)) as usize]
++    }
++}
++
++#[derive(Clone, Debug)]
++pub enum Msg {
++    Hover(Choice),
++    Activate(Choice),
++    PauseAndGo,
++    WhenDone,
++    Close,
++    CancelWaiting,
++    Agents(Vec<Agent>),
++    Go(Choice),
++    Done,
++}
++
++/// An agent that is running now, as the engine reports it.
++#[derive(Clone, Debug, PartialEq)]
++pub struct Agent {
++    pub id: String,
++    pub name: String,
++    pub detail: String,
++    pub waiting: bool,
++    pub turn: Option<String>,
++}
++
++// ---- pieces ---------------------------------------------------------------
++
++fn glass(radius: f32) -> widget::container::Style {
++    widget::container::Style {
++        text_color: Some(STRONG),
++        icon_color: Some(STRONG),
++        background: Some(Background::Gradient(iced::Gradient::Linear(
++            Linear::new(iced::Radians(std::f32::consts::PI))
++                .add_stop(0.0, rgba(0x424754, 0.62))
++                .add_stop(1.0, rgba(0x181B24, 0.8)),
++        ))),
++        border: Border {
++            radius: radius.into(),
++            width: 1.0,
++            color: rgba(0xFFFFFF, 0.10),
++        },
++        shadow: Shadow {
++            color: rgba(0x000000, 0.45),
++            offset: Vector::new(0.0, 18.0),
++            blur_radius: 48.0,
++        },
++        ..Default::default()
++    }
++}
++
++fn lit(radius: f32) -> widget::container::Style {
++    widget::container::Style {
++        text_color: Some(STRONG),
++        icon_color: Some(STRONG),
++        background: Some(Background::Gradient(iced::Gradient::Linear(
++            Linear::new(iced::Radians(std::f32::consts::PI))
++                .add_stop(0.0, rgba(0x8FB0FB, 0.45))
++                .add_stop(1.0, rgba(0x3C5082, 0.7)),
++        ))),
++        border: Border {
++            radius: radius.into(),
++            width: 1.0,
++            color: rgba(0xA9C4FF, 0.6),
++        },
++        shadow: Shadow {
++            color: rgba(0x000000, 0.45),
++            offset: Vector::new(0.0, 18.0),
++            blur_radius: 48.0,
++        },
++        ..Default::default()
++    }
++}
++
++fn text<'a>(label: impl Into<String>, size: f32, color: Color) -> widget::Text<'a, cosmic::Theme> {
++    widget::text(label.into())
++        .size(size)
++        .class(theme::Text::Color(color))
++}
++
++fn planet<'a, M: 'static>(colour: Color) -> Element<'a, M> {
++    widget::container(widget::space::horizontal().width(Length::Fixed(11.0)))
++        .width(Length::Fixed(11.0))
++        .height(Length::Fixed(11.0))
++        .class(theme::Container::custom(move |_| widget::container::Style {
++            background: Some(Background::Color(colour)),
++            border: Border {
++                radius: 5.5.into(),
++                width: 3.0,
++                color: Color { a: 0.35, ..colour },
++            },
++            ..Default::default()
++        }))
++        .into()
++}
++
++fn agent_colour(index: usize) -> Color {
++    rgb(AGENT_COLOURS[index % AGENT_COLOURS.len()])
++}
++
++/// A pill-shaped button: blue for the default, quiet glass for the other.
++fn pill_button<'a>(label: &str, primary: bool, on: Msg) -> Element<'a, Msg> {
++    widget::button::custom(
++        widget::container(text(
++            label.to_string(),
++            13.0,
++            if primary { ON_BLUE } else { STRONG },
++        ).font(cosmic::font::semibold()))
++        .padding([6.0, 14.0])
++        .class(theme::Container::custom(move |_| widget::container::Style {
++            background: Some(Background::Color(if primary {
++                BLUE
++            } else {
++                rgba(0xFFFFFF, 0.08)
++            })),
++            border: Border {
++                radius: 16.0.into(),
++                ..Default::default()
++            },
++            ..Default::default()
++        })),
++    )
++    .padding(0)
++    .class(theme::Button::Transparent)
++    .on_press(on)
++    .into()
++}
++
++fn and_list(names: &[&str]) -> String {
++    match names {
++        [] => String::new(),
++        [one] => one.to_string(),
++        [a, b] => format!("{a} and {b}"),
++        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
++    }
++}
++
++/// The slim pill above the row: who is still working, and the two ways on.
++fn agents_pill<'a>(choice: Choice, agents: &'a [Agent]) -> Element<'a, Msg> {
++    let names: Vec<&str> = agents.iter().map(|a| a.name.as_str()).collect();
++    let shown = if names.len() > 2 {
++        format!("{} agents", names.len())
++    } else {
++        and_list(&names)
++    };
++    let mut row = widget::row::with_capacity(8)
++        .spacing(9.0)
++        .align_y(Alignment::Center);
++    let mut dots = widget::row::with_capacity(agents.len()).spacing(6.0);
++    for i in 0..agents.len().min(4) {
++        dots = dots.push(planet(agent_colour(i)));
++    }
++    row = row
++        .push(dots)
++        .push(text(shown, 13.0, STRONG).font(cosmic::font::semibold()))
++        .push(text(
++            if names.len() == 1 { "is still working" } else { "are still working" },
++            13.0,
++            SECONDARY,
++        ))
++        .push(widget::space::horizontal().width(Length::Fixed(14.0)))
++        .push(pill_button(&format!("Pause and {}", choice.verb()), false, Msg::PauseAndGo))
++        .push(pill_button(
++            &format!("{} when done", capitalise(choice.verb())),
++            true,
++            Msg::WhenDone,
++        ));
++    widget::container(row)
++        .height(Length::Fixed(44.0))
++        .padding([0.0, 6.0, 0.0, 16.0])
++        .center_y(Length::Fixed(44.0))
++        .class(theme::Container::custom(|_| widget::container::Style {
++            text_color: Some(STRONG),
++            background: Some(Background::Color(rgba(0x1E212A, 0.72))),
++            border: Border {
++                radius: 22.0.into(),
++                width: 1.0,
++                color: rgba(0xFFFFFF, 0.10),
++            },
++            shadow: Shadow {
++                color: rgba(0x000000, 0.35),
++                offset: Vector::new(0.0, 10.0),
++                blur_radius: 30.0,
++            },
++            ..Default::default()
++        }))
++        .into()
++}
++
++fn capitalise(s: &str) -> String {
++    let mut c = s.chars();
++    match c.next() {
++        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
++        None => String::new(),
++    }
++}
++
++/// One round button with its word under it.
++fn round<'a>(choice: Choice, selected: bool) -> Element<'a, Msg> {
++    let face = widget::container(widget::icon(choice.icon()).size(22))
++        .width(Length::Fixed(64.0))
++        .height(Length::Fixed(64.0))
++        .center(Length::Fixed(64.0))
++        .class(theme::Container::custom(move |_| {
++            if selected { lit(32.0) } else { glass(32.0) }
++        }));
++    let column = widget::column::with_capacity(2)
++        .spacing(10.0)
++        .align_x(Alignment::Center)
++        .width(Length::Fixed(84.0))
++        .push(face)
++        .push(
++            text(choice.label(), 13.0, if selected { STRONG } else { SECONDARY })
++                .font(cosmic::font::semibold()),
++        );
++    widget::mouse_area(
++        widget::button::custom(column)
++            .padding(0)
++            .class(theme::Button::Transparent)
++            .on_press(Msg::Activate(choice)),
++    )
++    .on_enter(Msg::Hover(choice))
++    .into()
++}
++
++fn shelf<'a>(agents: &'a [Agent]) -> Element<'a, Msg> {
++    let mut row = widget::row::with_capacity(agents.len() * 2)
++        .spacing(4.0)
++        .align_y(Alignment::Center);
++    for (i, agent) in agents.iter().take(4).enumerate() {
++        if i > 0 {
++            row = row.push(
++                widget::container(widget::space::horizontal().width(Length::Fixed(1.0)))
++                    .width(Length::Fixed(1.0))
++                    .height(Length::Fixed(28.0))
++                    .class(theme::Container::custom(|_| widget::container::Style {
++                        background: Some(Background::Color(rgba(0xFFFFFF, 0.08))),
++                        ..Default::default()
++                    })),
++            );
++        }
++        row = row.push(
++            widget::row::with_capacity(2)
++                .spacing(10.0)
++                .align_y(Alignment::Center)
++                .padding([0.0, 14.0])
++                .push(planet(agent_colour(i)))
++                .push(
++                    widget::column::with_capacity(2)
++                        .push(text(agent.name.clone(), 13.0, STRONG).font(cosmic::font::semibold()))
++                        .push(text(
++                            agent.detail.clone(),
++                            12.0,
++                            if agent.waiting { AMBER } else { MUTED },
++                        )),
++                ),
++        );
++    }
++    widget::container(row)
++        .height(Length::Fixed(62.0))
++        .padding([0.0, 10.0])
++        .center_y(Length::Fixed(62.0))
++        .class(theme::Container::custom(|_| glass(31.0)))
++        .into()
++}
++
++/// The whole menu: veil, the pill when agents are working, the row, the shelf.
++pub fn view_menu<'a>(selected: Choice, pending: Option<Choice>, agents: &'a [Agent]) -> Element<'a, Msg> {
++    let mut row = widget::row::with_capacity(5).spacing(10.0);
++    for c in Choice::ALL {
++        row = row.push(round(c, c == selected));
++    }
++    let mut middle = widget::column::with_capacity(4)
++        .spacing(28.0)
++        .align_x(Alignment::Center);
++    match pending {
++        Some(choice) if !agents.is_empty() => middle = middle.push(agents_pill(choice, agents)),
++        _ => middle = middle.push(widget::space::vertical().height(Length::Fixed(44.0))),
++    }
++    middle = middle.push(row);
++    if pending.is_none() {
++        middle = middle.push(
++            widget::container(text("Arrow keys to choose · Enter · Esc closes", 13.0, SECONDARY))
++                .height(Length::Fixed(30.0))
++                .padding([0.0, 14.0])
++                .center_y(Length::Fixed(30.0))
++                .class(theme::Container::custom(|_| glass(15.0))),
++        );
++    } else {
++        middle = middle.push(widget::space::vertical().height(Length::Fixed(30.0)));
++    }
++
++    let mut page = widget::column::with_capacity(4)
++        .align_x(Alignment::Center)
++        .width(Length::Fill)
++        .height(Length::Fill)
++        .push(widget::space::vertical().height(Length::Fill))
++        .push(middle)
++        .push(widget::space::vertical().height(Length::Fill));
++    if !agents.is_empty() && selected.stops_agents() {
++        page = page.push(shelf(agents));
++    } else {
++        page = page.push(widget::space::vertical().height(Length::Fixed(62.0)));
++    }
++    page = page.push(widget::space::vertical().height(Length::Fixed(12.0)));
++
++    widget::mouse_area(
++        widget::container(page)
++            .width(Length::Fill)
++            .height(Length::Fill)
++            .class(theme::Container::custom(|_| widget::container::Style {
++                background: Some(Background::Color(rgba(0x05060A, 0.5))),
++                ..Default::default()
++            })),
++    )
++    .on_press(Msg::Close)
++    .into()
++}
++
++/// The small pill under the top bar while the menu waits for agents to finish.
++pub fn view_waiting<'a>(choice: Choice, agents: &'a [Agent]) -> Element<'a, Msg> {
++    let n = agents.len();
++    let words = match n {
++        0 => format!("{} now", choice.waiting()),
++        1 => format!("{} after {} finishes", choice.waiting(), agents[0].name),
++        _ => format!("{} after {n} agents finish", choice.waiting()),
++    };
++    let mut dots = widget::row::with_capacity(n).spacing(6.0);
++    for i in 0..n.min(4) {
++        dots = dots.push(planet(agent_colour(i)));
++    }
++    let asking = agents.iter().find(|a| a.waiting).map(|a| format!("{} is asking you first", a.name));
++    let mut row = widget::row::with_capacity(6)
++        .spacing(10.0)
++        .align_y(Alignment::Center)
++        .push(
++            widget::container(widget::icon(choice.icon()).size(15))
++                .class(theme::Container::custom(|_| widget::container::Style {
++                    icon_color: Some(BRIGHT),
++                    ..Default::default()
++                })),
++        )
++        .push(text(words, 13.0, STRONG).font(cosmic::font::semibold()))
++        .push(dots);
++    if let Some(asking) = asking {
++        row = row.push(text(asking, 13.0, AMBER));
++    }
++    row = row.push(pill_button("Cancel", false, Msg::CancelWaiting));
++    widget::container(row)
++        .height(Length::Fixed(36.0))
++        .padding([0.0, 4.0, 0.0, 14.0])
++        .center_y(Length::Fixed(36.0))
++        .class(theme::Container::custom(|_| glass(18.0)))
++        .into()
++}
++
++// ---- the engine -----------------------------------------------------------
++
++fn data_dir() -> Option<String> {
++    let home = std::env::var("HOME").ok()?;
++    Some(std::env::var("DEMESNE_DATA_DIR").unwrap_or(format!("{home}/.demesne")))
++}
++
++fn request(method: &str, path: &str, body: Option<&str>) -> Option<Json> {
++    use std::io::{Read, Write};
++    let token = std::fs::read_to_string(format!("{}/daemon.token", data_dir()?)).ok()?;
++    let addr = "127.0.0.1:7337".parse().ok()?;
++    let mut stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(400)).ok()?;
++    stream.set_read_timeout(Some(Duration::from_secs(4))).ok()?;
++    let body = body.unwrap_or("");
++    let extra = if method == "GET" {
++        String::new()
++    } else {
++        format!(
++            "Content-Type: application/json\r\nContent-Length: {}\r\n",
++            body.len()
++        )
++    };
++    write!(
++        stream,
++        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nAccept: application/json\r\n{extra}Connection: close\r\n\r\n{body}",
++        token.trim()
++    )
++    .ok()?;
++    let mut raw = Vec::new();
++    stream.read_to_end(&mut raw).ok()?;
++    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
++    let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
++    if !(head.starts_with("http/1.1 2") || head.starts_with("http/1.0 2")) {
++        return None;
++    }
++    let mut body = raw[split + 4..].to_vec();
++    if head.contains("transfer-encoding: chunked") {
++        body = dechunk(&body)?;
++    }
++    if body.iter().all(|b| b.is_ascii_whitespace()) {
++        return Some(Json::Null);
++    }
++    serde_json::from_slice(&body).ok()
++}
++
++fn dechunk(mut data: &[u8]) -> Option<Vec<u8>> {
++    let mut out = Vec::new();
++    loop {
++        let line_end = data.windows(2).position(|w| w == b"\r\n")?;
++        let size_str = std::str::from_utf8(&data[..line_end]).ok()?;
++        let size = usize::from_str_radix(size_str.split(';').next()?.trim(), 16).ok()?;
++        data = &data[line_end + 2..];
++        if size == 0 {
++            return Some(out);
++        }
++        out.extend_from_slice(data.get(..size)?);
++        data = data.get(size + 2..)?;
++    }
++}
++
++fn short(text: &str, max: usize) -> String {
++    let text = text.trim();
++    if text.chars().count() <= max {
++        return text.to_string();
++    }
++    let mut out: String = text.chars().take(max - 1).collect();
++    out = out.trim_end().to_string();
++    out.push('…');
++    out
++}
++
++/// Seconds since the epoch of an RFC 3339 UTC time ("2026-11-30T07:26:23.020Z").
++fn epoch_seconds(stamp: &str) -> Option<i64> {
++    let num = |r: std::ops::Range<usize>| stamp.get(r)?.parse::<i64>().ok();
++    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
++    let (hh, mm, ss) = (num(11..13)?, num(14..16)?, num(17..19)?);
++    let y = if m <= 2 { y - 1 } else { y };
++    let era = if y >= 0 { y } else { y - 399 } / 400;
++    let yoe = y - era * 400;
++    let mp = (m + 9) % 12;
++    let doy = (153 * mp + 2) / 5 + d - 1;
++    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
++    Some((era * 146097 + doe - 719468) * 86400 + hh * 3600 + mm * 60 + ss)
++}
++
++fn str_at<'a>(v: &'a Json, path: &[&str]) -> Option<&'a str> {
++    let mut v = v;
++    for key in path {
++        v = v.get(key)?;
++    }
++    v.as_str()
++}
++
++/// The running turn of a session, wherever this engine version puts it.
++fn running_turn(active: &Json, detail: Option<&Json>) -> Option<(String, Option<String>)> {
++    for path in [&["turnId"][..], &["activeTurnId"], &["turn", "id"], &["currentTurnId"]] {
++        if let Some(id) = str_at(active, path) {
++            let started = str_at(active, &["startedAt"]).map(str::to_string);
++            return Some((id.to_string(), started));
++        }
++    }
++    let detail = detail?;
++    for path in [&["activeTurn"][..], &["currentTurn"], &["session", "activeTurn"]] {
++        let mut v = detail;
++        let mut ok = true;
++        for key in path {
++            match v.get(key) {
++                Some(x) => v = x,
++                None => ok = false,
++            }
++        }
++        if ok {
++            if let Some(id) = v.get("id").and_then(Json::as_str) {
++                let started = str_at(v, &["startedAt"]).or(str_at(v, &["createdAt"]));
++                return Some((id.to_string(), started.map(str::to_string)));
++            }
++        }
++    }
++    let turns = detail
++        .get("turns")
++        .or_else(|| detail.get("session").and_then(|s| s.get("turns")))
++        .and_then(Json::as_array)?;
++    let t = turns.iter().rev().find(|t| {
++        matches!(
++            t.get("status").and_then(Json::as_str),
++            Some("running" | "active" | "in_progress" | "pending" | "streaming")
++        )
++    })?;
++    let started = str_at(t, &["startedAt"]).or(str_at(t, &["createdAt"]));
++    Some((t.get("id")?.as_str()?.to_string(), started.map(str::to_string)))
++}
++
++/// The agents working in this session right now. Blocking; empty when the
++/// engine isn't running.
++pub fn load_agents() -> Vec<Agent> {
++    let Some(status) = request("GET", "/v1/status", None) else {
++        return Vec::new();
++    };
++    let Some(active) = status.get("active").and_then(Json::as_array) else {
++        return Vec::new();
++    };
++    let now = SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_secs() as i64)
++        .unwrap_or(0);
++    let mut agents = Vec::new();
++    for item in active.iter().take(6) {
++        let Some(id) = item.get("id").and_then(Json::as_str) else {
++            continue;
++        };
++        let detail = request("GET", &format!("/v1/sessions/{id}"), None);
++        let session = detail.as_ref().map(|d| match d.get("session") {
++            Some(s @ Json::Object(_)) => s,
++            _ => d,
++        });
++        let name = session
++            .and_then(|s| s.get("title"))
++            .and_then(Json::as_str)
++            .filter(|t| !t.is_empty() && *t != "New session")
++            .map(|t| short(t, 22))
++            .unwrap_or_else(|| String::from("Agent"));
++        let folder = session
++            .and_then(|s| str_at(s, &["workspace", "root"]))
++            .and_then(|r| r.rsplit('/').next())
++            .unwrap_or("")
++            .to_string();
++        let waiting = detail.as_ref().is_some_and(|d| {
++            d.get("pendingPermissions").and_then(Json::as_array).is_some_and(|p| !p.is_empty())
++                || d.get("pendingQuestions").and_then(Json::as_array).is_some_and(|p| !p.is_empty())
++        });
++        let turn = running_turn(item, detail.as_ref());
++        let minutes = turn
++            .as_ref()
++            .and_then(|(_, s)| s.as_deref())
++            .and_then(epoch_seconds)
++            .map(|s| (now - s).max(0) / 60);
++        let mut detail_words = if waiting {
++            String::from("Waiting for you")
++        } else {
++            match minutes {
++                Some(0) | None => String::from("Working"),
++                Some(1) => String::from("Working for 1 min"),
++                Some(m) => format!("Working for {m} min"),
++            }
++        };
++        if !folder.is_empty() {
++            detail_words.push_str(" · ");
++            detail_words.push_str(&folder);
++        }
++        agents.push(Agent {
++            id: id.to_string(),
++            name,
++            detail: detail_words,
++            waiting,
++            turn: turn.map(|(t, _)| t),
++        });
++    }
++    agents
++}
++
++fn resume_file() -> Option<std::path::PathBuf> {
++    let home = std::env::var("HOME").ok()?;
++    let state = std::env::var("XDG_STATE_HOME").unwrap_or(format!("{home}/.local/state"));
++    Some(std::path::PathBuf::from(state).join("demesne/resume-after-restart"))
++}
++
++/// Stop the agents' running turns now and note them, so they carry on after
++/// you sign back in. Blocking.
++pub fn pause_agents(agents: &[Agent]) {
++    let mut ids = Vec::new();
++    for agent in agents {
++        if let Some(turn) = &agent.turn {
++            if request("POST", &format!("/v1/turns/{turn}/cancel"), Some("{}")).is_some() {
++                ids.push(agent.id.clone());
++            }
++        }
++    }
++    if let Some(path) = resume_file() {
++        if ids.is_empty() {
++            return;
++        }
++        if let Some(dir) = path.parent() {
++            let _ = std::fs::create_dir_all(dir);
++        }
++        let _ = std::fs::write(&path, ids.join("\n") + "\n");
++    }
++}
++
++/// After signing in: carry on the turns that were paused for a restart.
++/// Waits up to two minutes for the engine to start. Blocking.
++pub fn resume_agents() {
++    let Some(path) = resume_file() else { return };
++    let Ok(list) = std::fs::read_to_string(&path) else {
++        return;
++    };
++    let _ = std::fs::remove_file(&path);
++    let ids: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
++    if ids.is_empty() {
++        return;
++    }
++    for _ in 0..24 {
++        if request("GET", "/v1/status", None).is_some() {
++            break;
++        }
++        std::thread::sleep(Duration::from_secs(5));
++    }
++    let body = serde_json::json!({
++        "content": "The computer restarted while you were working, so your last turn was stopped. Please carry on where you left off.",
++        "permissionMode": "ask",
++    })
++    .to_string();
++    for id in ids {
++        if request("POST", &format!("/v1/sessions/{id}/turns"), Some(&body)).is_none() {
++            log::warn!("could not resume Demesne session {id} after the restart");
++        }
++    }
++}

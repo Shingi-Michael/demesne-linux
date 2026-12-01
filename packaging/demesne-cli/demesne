@@ -6,6 +6,7 @@
 #                                  (takes effect after a restart); an agent session
 #                                  id restores the files it changed in /home
 #   demesne undo <session> FILE... restore only these files from that session
+#   demesne undo <session> --diff FILE  how FILE differs from before that session
 #   demesne agent run <agent> [dir] run an AI agent sandboxed in the Keep (agent list)
 #   demesne charter show|edit|revoke <agent>   what an agent may do
 #   demesne ledger [--agent A]     what agents did: sessions, files, sites
@@ -82,6 +83,11 @@ cmd_undo() {
     local id="$1"; shift
     if have_snapper home && [[ -n "$(session_pair "$id")" ]]; then
         read -r pre post <<<"$(session_pair "$id")"
+        if [[ "${1:-}" == --diff ]]; then   # for the Text Editor's agent lines
+            [[ $# -eq 2 ]] || die "usage: demesne undo <session> --diff FILE"
+            snapper -c home diff "$pre..0" "$2"
+            return
+        fi
         if [[ $# -gt 0 ]]; then
             echo "Restoring $# file(s) from agent session $id (snapshots $pre..$post)..."
             snapper -c home undochange "$pre..$post" "$@"
@@ -141,6 +147,6 @@ case "${1:-help}" in
     model)     shift; exec /usr/libexec/demesne-model "$@" ;;
     version)   cmd_version ;;
     help|-h|--help)
-        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: demesne help)" ;;
 esac
