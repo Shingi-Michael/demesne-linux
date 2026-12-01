@@ -1,4 +1,5 @@
-# greetd config for Demesne's first boot: run COSMIC Initial Setup to create
+# greetd config for Demesne's first boot: run demesne-first-boot (Demesne's hello,
+# falling back to COSMIC Initial Setup) to create
 # the first user. demesne-greeter-select switches back to the normal greeter
 # once a regular user exists.
 [terminal]
@@ -8,5 +9,5 @@ vt = "1"
 service = "cosmic-greeter"
 
 [default_session]
-command = "dbus-run-session -- cosmic-comp cosmic-initial-setup"
+command = "dbus-run-session -- cosmic-comp /usr/libexec/demesne-first-boot"
 user = "cosmic-initial-setup"

@@ -1,7 +1,7 @@
-# Demesne desktop integration: first-boot account creation with COSMIC Initial Setup.
+# Demesne desktop integration: first-boot account creation (Demesne's hello).
 Name:           demesne-desktop
 Version:        0.1
-Release:        4
+Release:        5
 Summary:        Demesne desktop defaults and first-boot setup
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -17,6 +17,8 @@ Source6:        demesne-shared-folder-check
 Source7:        demesne-shared-folder.service
 Source8:        80-demesne-desktop.preset
 Source9:        recovery-shell.conf
+Source10:       demesne-first-boot
+Source11:       50-demesne-first-boot.rules
 
 BuildRequires:  systemd-rpm-macros
 Requires:       cosmic-greeter
@@ -25,12 +27,16 @@ Requires:       greetd
 Requires:       accountsservice
 Requires:       dbus-daemon
 Requires:       bindfs
+Requires:       polkit
+# Demesne's hello makes the first account; COSMIC Initial Setup is the fallback.
+Recommends:     demesne-apps >= 0.3-6
 %{?sysusers_requires_compat}
 %{?systemd_requires}
 
 %description
-First boot on the Demesne desktop runs COSMIC Initial Setup to create your
-account (no default passwords), then the COSMIC greeter takes over.
+First boot on the Demesne desktop says hello in the composer's look and makes
+your account (no default passwords), then the sign-in screen takes over. If
+Demesne's hello is missing or fails, COSMIC Initial Setup makes the account.
 
 %prep
 
@@ -39,6 +45,11 @@ account (no default passwords), then the COSMIC greeter takes over.
 %install
 install -Dm0755 %{SOURCE0} %{buildroot}%{_libexecdir}/demesne-greeter-select
 install -Dm0644 %{SOURCE1} %{buildroot}%{_datadir}/demesne/greetd-initial-setup.toml
+install -Dm0755 %{SOURCE10} %{buildroot}%{_libexecdir}/demesne-first-boot
+install -Dm0644 %{SOURCE11} %{buildroot}%{_datadir}/polkit-1/rules.d/50-demesne-first-boot.rules
+# Demesne's tour replaces COSMIC's own in-session setup pages for new accounts.
+install -d %{buildroot}%{_sysconfdir}/skel/.config
+touch %{buildroot}%{_sysconfdir}/skel/.config/cosmic-initial-setup-done
 install -Dm0644 %{SOURCE2} %{buildroot}%{_unitdir}/cosmic-greeter.service.d/50-demesne.conf
 for u in emergency rescue; do
     install -Dm0644 %{SOURCE9} %{buildroot}%{_unitdir}/$u.service.d/50-demesne-recovery.conf
@@ -63,6 +74,10 @@ install -Dm0644 %{SOURCE8} %{buildroot}%{_presetdir}/80-demesne-desktop.preset
 %{_libexecdir}/demesne-greeter-select
 %dir %{_datadir}/demesne
 %{_datadir}/demesne/greetd-initial-setup.toml
+%{_libexecdir}/demesne-first-boot
+%{_datadir}/polkit-1/rules.d/50-demesne-first-boot.rules
+%dir %{_sysconfdir}/skel/.config
+%{_sysconfdir}/skel/.config/cosmic-initial-setup-done
 %dir %{_unitdir}/cosmic-greeter.service.d
 %{_unitdir}/cosmic-greeter.service.d/50-demesne.conf
 %dir %{_unitdir}/emergency.service.d
@@ -77,6 +92,15 @@ install -Dm0644 %{SOURCE8} %{buildroot}%{_presetdir}/80-demesne-desktop.preset
 %{_presetdir}/80-demesne-desktop.preset
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-5
+- First boot runs Demesne's hello (demesne-hello, from demesne-apps): the
+  composer asks your name, a password and checks the language, keyboard, time
+  zone and network, then makes the account. COSMIC Initial Setup takes over if
+  it is missing or fails. A polkit rule lets the setup user restart the
+  greeter, so the sign-in screen comes up as soon as the account exists.
+- New accounts skip COSMIC's in-session setup pages; Demesne's tour runs
+  instead.
+
 * Sun Nov 29 2026 Demesne Developers - 0.1-4
 - Emergency and rescue mode open a shell even though root is locked, so a
   machine that fails to boot (e.g. a full disk) can still be repaired.
