@@ -1,8 +1,8 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        7
-Summary:        Demesne desktop apps: Welcome, Ledger and Agents
+Release:        9
+Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
@@ -12,7 +12,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       demesne-cli
 Requires:       demesne-logos
-Requires:       demesne-shell >= 0.1-10
+Requires:       demesne-shell >= 0.1-12
 Requires:       gtk4-layer-shell
 Requires:       demesne-search
 
@@ -21,7 +21,9 @@ Demesne's first run: before the first login, demesne-hello makes your account
 in the composer's look; after it, the composer shows you round on the real
 desktop (providers, how agents ask, and the keys that summon Demesne). Ledger shows what agents
 did, with an Undo per session. Agents shows running Keep sessions with a stop
-button and what each agent's charter allows.
+button and what each agent's charter allows. System Monitor shows how busy
+the computer is and who is making it busy: agents (with their processes,
+Pause and Stop) above apps.
 
 %prep
 
@@ -33,7 +35,7 @@ install -Dm0644 $S/demesne_ui.py %{buildroot}%{_datadir}/demesne/py/demesne_ui.p
 for f in common hello system tour; do
     install -Dm0644 $S/welcome/$f.py %{buildroot}%{_datadir}/demesne/welcome/$f.py
 done
-for app in welcome hello ledger-app agents agent-launch; do
+for app in welcome hello ledger-app agents agent-launch monitor; do
     install -Dm0755 $S/demesne-$app %{buildroot}%{_bindir}/demesne-$app
 done
 for d in $S/org.demesne.*.desktop; do
@@ -59,6 +61,18 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.3-9
+- Print, Shift + Print and Super + Shift + S take screenshots with
+  demesne-capture (the Lens) instead of COSMIC's picker; Super + Shift + R
+  records the screen (press it again to stop).
+
+* Tue Dec 01 2026 Demesne Developers - 0.3-8
+- New System Monitor (demesne-monitor), "Quiet tools": processor, memory,
+  disk and network meters, then Agents above Apps. Each running Keep session
+  shows the processes it started, its share of the processor and memory, its
+  folder, and Pause/Resume and Stop (demesne agent ...). Apps are grouped the
+  way the desktop launched them. Search filters; a sentence asks Demesne.
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-7
 - Super + . points at anything (demesne-point): pick a window, a panel, a
   button or an area and the composer opens holding it.

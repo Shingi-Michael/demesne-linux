@@ -1,0 +1,223 @@
+#!/usr/bin/bash
+# demesne-term: what the terminal's quiet line runs (see /etc/profile.d/demesne-prompt.sh).
+#   demesne-term pre                          snapshot /home before a command; prints the number
+#   demesne-term post PRE EXIT SECS CWD CMD   snapshot after it; if your files changed, keeps a
+#                                             record and prints "ID TOKEN COUNT", else cleans up
+#   demesne-term fail EXIT SECS CWD CMD       remember the last failed command (for "why")
+#   demesne-term why                          ask Demesne why the last failed command failed
+#   demesne-term undo [ID]                    put back the files a command changed (default: last)
+#   demesne-term diff [ID]                    show what a command changed
+#   demesne-term list                         recent commands that changed files
+#   demesne-term open demesne-term:ACTION?id=ID&t=TOKEN   what a click on the line does
+# Snapshots use snapper's "home" config (people in wheel may use it without sudo).
+# Records live in ~/.local/state/demesne/term; the newest 10 are kept.
+set -uo pipefail
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/demesne/term"
+KEEP=10
+mkdir -p "$STATE"
+
+die() { echo "demesne-term: $*" >&2; exit 1; }
+
+ok_snapper() {
+    command -v snapper >/dev/null || return 1
+    [[ -f "$STATE/no-snapper" ]] && return 1
+    if [[ ! -f "$STATE/snapper-ok" ]]; then
+        if snapper -c home list --columns number >/dev/null 2>&1; then
+            : >"$STATE/snapper-ok"
+        else
+            : >"$STATE/no-snapper"; return 1
+        fi
+    fi
+}
+
+fmt_secs() {
+    local s=$1
+    if (( s < 60 )); then printf '%ss' "$s"
+    elif (( s < 3600 )); then printf '%dm %02ds' $((s / 60)) $((s % 60))
+    else printf '%dh %02dm' $((s / 3600)) $((s % 3600 / 60)); fi
+}
+
+# What the command changed: paths under $HOME, not inside .git, and not in
+# hidden folders at the top of your home (caches, history, app state) unless
+# the command ran inside one. Folders that only changed because something in
+# them did are left out; created or deleted folders stay (undo needs them).
+changed_files() {   # PRE POST CWD
+    local pre=$1 post=$2 cwd=$3
+    snapper -c home status "$pre..$post" 2>/dev/null |
+        awk -v home="$HOME/" -v cwd="$cwd/" '{
+            st = substr($1, 1, 1); p = substr($0, index($0, " ") + 1)
+            if (index(p, home) != 1) next
+            if (p ~ /\/\.git(\/|$)/) next
+            rel = substr(p, length(home) + 1)
+            if (rel ~ /^\./ && index(p "/", cwd) != 1) next
+            print st "\t" p }' |
+        sort -t $'\t' -k2,2 |
+        awk -F'\t' '{ st[NR] = $1; p[NR] = $2 }
+            END { for (i = 1; i <= NR; i++) {
+                parent = (i < NR && index(p[i+1], p[i] "/") == 1)
+                if (parent && st[i] != "+" && st[i] != "-") continue
+                print p[i] } }'
+}
+
+leaves() { awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (!(i < NR && index(l[i+1], l[i] "/") == 1)) n++; print n + 0 }'; }
+
+cmd_pre() {
+    ok_snapper || exit 0
+    snapper -c home create --type pre --print-number --description "terminal command" \
+        --userdata "demesne=term" 2>/dev/null
+}
+
+prune() {
+    local recs; mapfile -t recs < <(ls -1 "$STATE" | grep -E '^[0-9]+$' | sort -n)
+    local n=${#recs[@]} i
+    for (( i = 0; i < n - KEEP; i++ )); do
+        local f="$STATE/${recs[i]}" pre post
+        pre=$(sed -n 's/^pre=//p' "$f"); post=$(sed -n 's/^post=//p' "$f")
+        [[ -n "$pre" && -n "$post" ]] && snapper -c home delete "$pre" "$post" >/dev/null 2>&1
+        rm -f "$f" "$f.files"
+    done
+}
+
+cmd_post() {
+    local pre=$1 code=$2 secs=$3 cwd=$4 cmd=$5
+    [[ -n "$pre" ]] || exit 0
+    local post
+    post=$(snapper -c home create --type post --pre-number "$pre" --print-number \
+           --description "terminal command" --userdata "demesne=term" 2>/dev/null) || exit 0
+    local files; files=$(changed_files "$pre" "$post" "$cwd")
+    if [[ -z "$files" ]]; then
+        ( snapper -c home delete "$pre" "$post" >/dev/null 2>&1 & )
+        exit 0
+    fi
+    local last id token count
+    last=$(ls -1 "$STATE" | grep -E '^[0-9]+$' | sort -n | tail -1)
+    id=$(( ${last:-0} + 1 ))
+    token=$(head -c 9 /dev/urandom | base64 | tr '+/' '-_')
+    count=$(printf '%s\n' "$files" | leaves)
+    printf '%s\n' "$files" >"$STATE/$id.files"
+    printf 'pre=%s\npost=%s\ntoken=%s\ncode=%s\nsecs=%s\nwhen=%s\ncwd=%s\ncmd=%s\n' \
+        "$pre" "$post" "$token" "$code" "$secs" "$(date +%s)" "$cwd" "$cmd" >"$STATE/$id"
+    prune
+    echo "$id $token $count"
+}
+
+cmd_fail() {
+    local token; token=$(head -c 9 /dev/urandom | base64 | tr '+/' '-_')
+    printf 'token=%s\ncode=%s\nsecs=%s\ncwd=%s\ncmd=%s\n' "$token" "$1" "$2" "$3" "$4" >"$STATE/fail"
+    echo "$token"
+}
+
+field() { sed -n "s/^$2=//p" "$1" | head -1; }
+
+pick() {   # ID or empty -> record path of that one, or the newest not yet undone
+    local id=${1:-}
+    if [[ -z "$id" ]]; then
+        local r
+        for r in $(ls -1 "$STATE" | grep -E '^[0-9]+$' | sort -rn); do
+            [[ -f "$STATE/$r.undone" ]] || { id=$r; break; }
+        done
+    fi
+    [[ -n "$id" && -f "$STATE/$id" ]] || return 1
+    echo "$STATE/$id"
+}
+
+cmd_why() {
+    local f="$STATE/fail"
+    [[ -f "$f" ]] || die "no failed command to ask about yet"
+    local code secs cwd cmd
+    code=$(field "$f" code); secs=$(field "$f" secs); cwd=$(field "$f" cwd); cmd=$(field "$f" cmd)
+    local text
+    text="This command failed in my terminal: \`$cmd\`
+Folder: ${cwd/#$HOME/\~} · exit code $code · after $(fmt_secs "$secs")
+Run it to see the error, tell me why it fails, and fix it if you can."
+    if command -v demesne-composer >/dev/null; then
+        demesne-composer --ask "$text" >/dev/null 2>&1 &
+        disown
+    else
+        die "the composer isn't installed (demesne-shell)"
+    fi
+}
+
+cmd_undo() {
+    local f; f=$(pick "${1:-}") || die "nothing to undo"
+    local id=${f##*/}
+    [[ -f "$f.undone" ]] && die "already undone"
+    local pre post cmd n
+    pre=$(field "$f" pre); post=$(field "$f" post); cmd=$(field "$f" cmd)
+    mapfile -t files <"$f.files"
+    n=$(leaves <"$f.files")
+    if snapper -c home undochange "$pre..$post" "${files[@]}" >/dev/null 2>&1; then
+        : >"$f.undone"
+        local what="file"; (( n == 1 )) || what="files"
+        echo "Put back $n $what from before: $cmd"
+    else
+        die "couldn't put the files back (snapper undochange $pre..$post failed)"
+    fi
+}
+
+cmd_diff() {
+    local f; f=$(pick "${1:-}") || die "no changes to show"
+    local pre post cmd
+    pre=$(field "$f" pre); post=$(field "$f" post); cmd=$(field "$f" cmd)
+    mapfile -t files <"$f.files"
+    {
+        printf '\e[1m%s\e[0m\n\n' "$cmd"
+        snapper -c home status "$pre..$post" "${files[@]}" 2>/dev/null |
+            sed -e 's/^\(+[^ ]*\)/\x1b[32m\1\x1b[0m/' -e 's/^\(-[^ ]*\)/\x1b[31m\1\x1b[0m/'
+        echo
+        snapper -c home diff "$pre..$post" "${files[@]}" 2>/dev/null |
+            sed -e 's/^\(+.*\)/\x1b[32m\1\x1b[0m/' -e 's/^\(-.*\)/\x1b[31m\1\x1b[0m/' -e 's/^\(@@.*\)/\x1b[36m\1\x1b[0m/'
+    } | if [[ -t 1 ]]; then less -RFX; else cat; fi
+}
+
+cmd_list() {
+    local r any=
+    for r in $(ls -1 "$STATE" | grep -E '^[0-9]+$' | sort -rn); do
+        local f="$STATE/$r" n when state=""
+        n=$(leaves <"$f.files"); when=$(date -d "@$(field "$f" when)" +%H:%M)
+        [[ -f "$f.undone" ]] && state="  (undone)"
+        printf '  %-3s %s  %2s file(s)  %s%s\n' "$r" "$when" "$n" "$(field "$f" cmd)" "$state"
+        any=1
+    done
+    [[ -n "$any" ]] && echo "  (undo N puts one back; changes N shows it)" || echo "  No changes to undo yet."
+}
+
+notify() { command -v notify-send >/dev/null && notify-send -a Terminal -i utilities-terminal "$@"; }
+
+cmd_open() {
+    local url=${1:-}
+    [[ "$url" =~ ^demesne-term:([a-z]+)\?(.*)$ ]] || die "not a demesne-term link: $url"
+    local action=${BASH_REMATCH[1]} q=${BASH_REMATCH[2]} id="" t=""
+    local kv
+    IFS='&' read -ra kv <<<"$q"
+    for p in "${kv[@]}"; do
+        case "$p" in id=*) id=${p#id=} ;; t=*) t=${p#t=} ;; esac
+    done
+    local f
+    if [[ "$action" == why ]]; then f="$STATE/fail"; else [[ "$id" =~ ^[0-9]+$ ]] || exit 1; f="$STATE/$id"; fi
+    [[ -f "$f" ]] || { notify "That change is no longer kept" "Only the last $KEEP commands that changed files can be undone."; exit 1; }
+    # a link only works from the line this shell printed (a web page can't forge it)
+    [[ -n "$t" && "$t" == "$(field "$f" token)" ]] || exit 1
+    case "$action" in
+        why)  cmd_why ;;
+        undo) local out; if out=$(cmd_undo "$id" 2>&1); then notify "Undone" "$out"; else notify "Couldn't undo" "${out#demesne-term: }"; fi ;;
+        diff) local cwd; cwd=$(field "$f" cwd)
+              if command -v cosmic-term >/dev/null; then
+                  cosmic-term -w "$cwd" -e /usr/libexec/demesne-term diff "$id" >/dev/null 2>&1 & disown
+              fi ;;
+        *) exit 1 ;;
+    esac
+}
+
+case "${1:-}" in
+    pre)  cmd_pre ;;
+    post) shift; cmd_post "$@" ;;
+    fail) shift; cmd_fail "$@" ;;
+    why)  cmd_why ;;
+    undo) shift; cmd_undo "${1:-}" ;;
+    diff) shift; cmd_diff "${1:-}" ;;
+    list) cmd_list ;;
+    open) shift; cmd_open "${1:-}" ;;
+    *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
