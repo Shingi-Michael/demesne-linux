@@ -15,6 +15,13 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **First run, learn by doing**: first boot says hello in the composer's glass
+  panel (your name, a password, then the language, keyboard, time zone and
+  network it found, each one click to change) and makes the account, with
+  COSMIC Initial Setup as a fallback. After you sign in, the composer opens by
+  itself and shows you round: provider chips that sign in right there, how
+  agents should work, a real ask pill to allow, and the keys that summon
+  Demesne, each ticked when you press it.
 - **The composer**: press Super anywhere and a glass bar comes up over what's
   open. Say what to do; pick Ask, Auto or Plan, the folder, the model and how
   hard it thinks, with the context ring beside it. The turn runs in place and
