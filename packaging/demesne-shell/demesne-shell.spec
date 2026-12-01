@@ -62,7 +62,6 @@ install -Dm0644 $S/point.py %{buildroot}%{_datadir}/demesne/shell/point.py
 install -Dm0644 $S/capture.py %{buildroot}%{_datadir}/demesne/shell/capture.py
 install -Dm0755 $S/demesne-composer %{buildroot}%{_bindir}/demesne-composer
 install -Dm0755 $S/demesne-point %{buildroot}%{_bindir}/demesne-point
-%{_bindir}/demesne-capture
 install -Dm0755 $S/demesne-capture %{buildroot}%{_bindir}/demesne-capture
 install -Dm0644 $S/org.demesne.Composer.desktop %{buildroot}%{_datadir}/applications/org.demesne.Composer.desktop
 install -Dm0644 $S/org.demesne.ComposerButton.desktop %{buildroot}%{_datadir}/applications/org.demesne.ComposerButton.desktop
@@ -80,6 +79,7 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_datadir}/demesne/shell
 %{_bindir}/demesne-composer
 %{_bindir}/demesne-point
+%{_bindir}/demesne-capture
 %{_datadir}/applications/org.demesne.Composer.desktop
 %{_datadir}/applications/org.demesne.ComposerButton.desktop
 %{_datadir}/icons/hicolor/scalable/apps/org.demesne.Composer.svg
