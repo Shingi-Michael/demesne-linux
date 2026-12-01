@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        7
+Release:        8
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -65,6 +65,9 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-8
+- demesne undo <session> --diff FILE, for the Text Editor's agent lines
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-7
 - demesne ledger --tsv and agent ps --tsv for Files; demesne undo <session> FILE... restores single files
 
