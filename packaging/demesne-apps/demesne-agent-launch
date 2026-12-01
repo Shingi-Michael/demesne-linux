@@ -1,5 +1,5 @@
 #!/usr/bin/sh
-# Super+A: open your default agent in the Keep, in ~/Work (created if needed),
+# Super+Shift+D: open your default agent in the Keep, in ~/Work (created if needed),
 # or the Agents app if you haven't picked one.
 default="$(demesne agent default 2>/dev/null)"
 if [ -z "$default" ] || [ "$default" = none ]; then exec demesne-agents; fi
