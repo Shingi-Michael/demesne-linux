@@ -30,8 +30,13 @@ The OS now wears the Demesne app's Milky Way look.
   every app A to Z in one box. Typing turns it into rows; a sentence (or
   nothing that matches) makes "Ask Demesne" the first row, naming the folder
   and model, and Enter hands it to the composer. No folders to manage.
-- **Lock screen**: the login screen's layout: the wallpaper band, "Locked",
-  the greeting and the password box on the black of space.
+- **Lock and sign-in screens**: part of the desktop. The wallpaper softly
+  blurred, the Islands top bar, one glass sheet with your planet, name and a
+  pill password field, and a shelf where the dock sits. When locked the shelf
+  shows your running agents; if one asks, the slim ask pill sits in the sheet
+  and the middle island turns amber, but the command stays hidden and nothing
+  can be allowed until you unlock. Sign-in keeps session, keyboard,
+  accessibility and power on the shelf.
 - **Dock**: the d mark opens the composer, and your agents follow the apps as
   planets with a state dot (amber working, red asks you, green ready, grey
   asleep). Click one to open that chat in the composer.

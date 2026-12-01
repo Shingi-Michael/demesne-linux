@@ -1,28 +1,27 @@
 diff --git a/src/locker.rs b/src/locker.rs
-index 23f538c..b0619f3 100644
+index 23f538c..bcd3cdc 100644
 --- a/src/locker.rs
 +++ b/src/locker.rs
-@@ -262,6 +262,19 @@ pub struct Flags {
-     logind_available: bool,
+@@ -287,6 +287,8 @@ pub enum Message {
+     Error(String),
+     Lock,
+     Unlock,
++    AgentsTick,
++    Agents(Vec<crate::demesne::Agent>),
  }
  
-+// Demesne: share of the screen height for the wallpaper band (as on the login screen).
-+const BAND: u16 = 41;
-+
-+fn muted_text(theme: &cosmic::Theme) -> iced::widget::text::Style {
-+    let c = theme.cosmic();
-+    let mut color: iced::Color = c.background(theme.transparent).on.into();
-+    color.a = 0.6;
-+    iced::widget::text::Style {
-+        color: Some(color),
-+        ..Default::default()
-+    }
-+}
-+
- ///TODO: this is custom code that should be better handled by libcosmic
- #[derive(Clone, Copy, Debug, Eq, PartialEq)]
- pub enum Dropdown {
-@@ -339,26 +352,9 @@ impl App {
+ impl From<common::Message> for Message {
+@@ -324,6 +326,9 @@ pub struct App {
+     inhibit_opt: Option<Arc<OwnedFd>>,
+     value_tx_opt: Option<mpsc::Sender<String>>,
+     authenticating: bool,
++    // Demesne: when the screen locked ("7:31"), and the agents running meanwhile.
++    locked_at: String,
++    agents: Vec<crate::demesne::Agent>,
+ }
+ 
+ impl App {
+@@ -339,26 +344,9 @@ impl App {
          } else {
              window_width
          };
@@ -52,7 +51,7 @@ index 23f538c..b0619f3 100644
              //TODO: move code for custom dropdowns to libcosmic
              let menu_checklist = |label, value, message| {
                  Element::from(
-@@ -437,10 +433,11 @@ impl App {
+@@ -437,10 +425,11 @@ impl App {
                          .height(16)
                          .center(),
                      )
@@ -66,7 +65,7 @@ index 23f538c..b0619f3 100644
              )
              .position(widget::popover::Position::Bottom);
              if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
-@@ -455,94 +452,55 @@ impl App {
+@@ -455,94 +444,72 @@ impl App {
                  input_button = input_button.popup(dropdown_menu(items));
              }
  
@@ -80,7 +79,7 @@ index 23f538c..b0619f3 100644
 -                .on_press(Message::None),
 -                */
 -                widget::tooltip(
-+            // Demesne: the controls sit in the bottom-right corner of the screen.
++            // Demesne: the controls sit at the end of the shelf.
 +            let mut corner_row = widget::row::with_capacity(2)
 +                .spacing(8.0)
 +                .align_y(Alignment::Center)
@@ -88,6 +87,7 @@ index 23f538c..b0619f3 100644
                      widget::button::custom(widget::icon::from_name("input-keyboard-symbolic"))
 -                        .padding(12.0)
 +                        .padding(10.0)
++                        .class(theme::Button::Icon)
                          .on_press(Message::Common(common::Message::OnScreenKeyboard)),
                      widget::text(fl!("on-screen-keyboard")),
                      widget::tooltip::Position::Top,
@@ -105,6 +105,7 @@ index 23f538c..b0619f3 100644
                      widget::button::custom(widget::icon::from_name("system-suspend-symbolic"))
 -                        .padding(12.0)
 +                        .padding(10.0)
++                        .class(theme::Button::Icon)
                          .on_press(Message::Suspend),
                      widget::text(fl!("suspend")),
                      widget::tooltip::Position::Top,
@@ -164,44 +165,69 @@ index 23f538c..b0619f3 100644
 -                        .width(Length::Fill)
 -                        .height(Length::Fixed(78.0))
 -                        .align_x(Alignment::Center),
--                );
--            }
 +                &u.full_name
 +            };
 +            full.split_whitespace().next().unwrap_or(full).to_string()
 +        };
- 
++        use crate::demesne;
++        let asking = self
++            .agents
++            .iter()
++            .enumerate()
++            .find(|(_, a)| a.waiting);
++
++        // The sheet: planet, name, when it locked, the ask (if any) and the field.
 +        let content = {
-+            let mut column = widget::column::with_capacity(6).spacing(0.0);
-+            column = column.push(
-+                widget::text(format!(
-+                    "Locked · {} · {}",
-+                    self.common.time.format_date(),
-+                    self.common.time.format_time(military_time)
-+                ))
-+                .size(15.0)
-+                .class(theme::Text::Custom(muted_text)),
-+            );
-+            column = column.push(widget::space::vertical().height(Length::Fixed(12.0)));
-             column = column.push(
++            let initial = first_name
++                .chars()
++                .next()
++                .map(|c| c.to_uppercase().to_string())
++                .unwrap_or_default();
++            let mut column = widget::column::with_capacity(8)
++                .spacing(12.0)
++                .align_x(Alignment::Center)
++                .push(demesne::avatar(self.flags.user_icon.clone(), initial))
++                .push(
++                    demesne::text(first_name.clone(), 20.0, demesne::STRONG)
++                        .font(cosmic::font::semibold()),
+                 );
++            if !self.locked_at.is_empty() {
++                column = column.push(demesne::text(
++                    format!("Locked since {}", self.locked_at),
++                    13.0,
++                    demesne::MUTED,
++                ));
++            }
++            if let Some((index, agent)) = asking {
++                column = column.push(demesne::ask_pill(agent, index));
+             }
+-
+-            column = column.push(
 -                widget::container(widget::text::title4(&self.flags.user_data.full_name))
 -                    .width(Length::Fill)
 -                    .align_x(Alignment::Center),
-+                widget::text::title1(format!("Welcome back, {first_name}")).size(40.0),
-             );
-+            column = column.push(widget::space::vertical().height(Length::Fixed(32.0)));
+-            );
  
              if let Some((prompt, secret, value_opt)) = &self.common.prompt_opt {
                  match value_opt {
-@@ -554,7 +512,6 @@ impl App {
+@@ -554,9 +521,14 @@ impl App {
                              .and_then(|id| self.common.text_input_ids.get(id))
                              .cloned()
                              .unwrap_or_else(|| cosmic::widget::Id::new("text_input"));
 -
++                        // Demesne: with an agent waiting, the field says what the password does.
++                        let placeholder = if asking.is_some() && *secret {
++                            String::from("Password to answer")
++                        } else {
++                            prompt.clone()
++                        };
                          let mut text_input = widget::secure_input(
-                             prompt.clone(),
+-                            prompt.clone(),
++                            placeholder,
                              value.as_str(),
-@@ -569,7 +526,6 @@ impl App {
+                             Some(
+                                 common::Message::Prompt(
+@@ -569,7 +541,6 @@ impl App {
                              *secret,
                          )
                          .id(text_input_id);
@@ -209,7 +235,7 @@ index 23f538c..b0619f3 100644
                          // Don't allow input when authenticating
                          if !self.authenticating {
                              text_input = text_input
-@@ -579,90 +535,198 @@ impl App {
+@@ -579,90 +550,180 @@ impl App {
                                  })
                                  .on_submit(Message::Submit);
                          }
@@ -225,74 +251,17 @@ index 23f538c..b0619f3 100644
 -                        } else if self.common.error_opt.is_none() {
 -                            column = column.push(widget::text(""));
 -                        }
-+                        // The surrounding box draws the field; keep the input itself bare.
++                        // The pill draws the field; keep the input itself bare.
 +                        let text_input = text_input.style(theme::TextInput::Inline);
-+                        let initial = first_name
-+                            .chars()
-+                            .next()
-+                            .map(|c| c.to_uppercase().to_string())
-+                            .unwrap_or_default();
-+                        let avatar_inner: Element<_> = match &self.flags.user_icon {
-+                            Some(handle) => widget::image(handle)
-+                                .width(Length::Fixed(32.0))
-+                                .height(Length::Fixed(32.0))
-+                                .border_radius([16.0; 4])
-+                                .content_fit(iced::ContentFit::Cover)
-+                                .into(),
-+                            None => widget::text(initial).size(14.0).into(),
-+                        };
-+                        let avatar = widget::container(avatar_inner)
-+                            .width(Length::Fixed(32.0))
-+                            .height(Length::Fixed(32.0))
-+                            .center_x(Length::Fixed(32.0))
-+                            .center_y(Length::Fixed(32.0))
-+                            .class(theme::Container::custom(|theme| {
-+                                let c = theme.cosmic();
-+                                widget::container::Style {
-+                                    text_color: Some(c.background(theme.transparent).on.into()),
-+                                    background: Some(Background::Color(
-+                                        c.background(theme.transparent).component.base.into(),
-+                                    )),
-+                                    border: Border {
-+                                        radius: 16.0.into(),
-+                                        ..Default::default()
-+                                    },
-+                                    ..Default::default()
-+                                }
-+                            }));
-+                        let submit = widget::button::icon(
-+                            widget::icon::from_name("go-up-symbolic").size(16),
-+                        )
-+                        .on_press_maybe((!self.authenticating).then(|| Message::Submit(value.clone())));
-+                        column = column.push(
-+                            widget::container(
-+                                widget::row::with_capacity(3)
-+                                    .spacing(12.0)
-+                                    .align_y(Alignment::Center)
-+                                    .push(avatar)
-+                                    .push(text_input.width(Length::Fill))
-+                                    .push(submit),
-+                            )
-+                            .padding([12.0, 16.0])
-+                            .class(theme::Container::custom(|theme| {
-+                                let c = theme.cosmic();
-+                                widget::container::Style {
-+                                    background: Some(Background::Color(
-+                                        c.primary(theme.transparent).base.into(),
-+                                    )),
-+                                    border: Border {
-+                                        radius: 14.0.into(),
-+                                        width: 1.0,
-+                                        color: c.accent.base.into(),
-+                                    },
-+                                    ..Default::default()
-+                                }
-+                            })),
-+                        );
++                        column = column.push(demesne::field(
++                            text_input.width(Length::Fill),
++                            (!self.authenticating).then(|| Message::Submit(value.clone())),
++                        ));
                      }
                      None => {
+-                        column = column.push(widget::text(prompt));
 +                        // Non-interactive auth messages (e.g. fingerprint prompts).
-                         column = column.push(widget::text(prompt));
++                        column = column.push(demesne::text(prompt.clone(), 14.0, demesne::SECONDARY));
                      }
                  }
              }
@@ -315,8 +284,8 @@ index 23f538c..b0619f3 100644
 +                widget::row::with_capacity(2)
 +                    .spacing(8.0)
 +                    .align_y(Alignment::Center)
-+                    .push(widget::indeterminate_circular().size(16.0))
-+                    .push(widget::text(fl!("authenticating")))
++                    .push(widget::indeterminate_circular().size(14.0))
++                    .push(demesne::text(fl!("authenticating"), 13.0, demesne::SECONDARY))
 +                    .into()
              } else if let Some(error) = &self.common.error_opt {
 -                column = column.push(
@@ -327,43 +296,45 @@ index 23f538c..b0619f3 100644
 -                    column = column.push(widget::text(""));
 -                }
 +                widget::text(error)
++                    .size(13.0)
 +                    .class(theme::Text::Custom(|theme| iced::widget::text::Style {
 +                        color: Some(theme.cosmic().destructive_color().into()),
 +                        ..Default::default()
 +                    }))
 +                    .into()
 +            } else if self.common.caps_lock {
-+                widget::text(fl!("caps-lock"))
-+                    .class(theme::Text::Custom(muted_text))
-+                    .into()
++                demesne::text(fl!("caps-lock"), 13.0, demesne::MUTED).into()
              } else {
 -                column = column.push(widget::text(""));
--            }
--
++                widget::text("").size(13.0).into()
++            };
++            // Only when there is something to say, or more than one layout to pick.
++            let several_layouts = self.common.active_layouts.len() > 1;
++            if self.authenticating
++                || self.common.error_opt.is_some()
++                || self.common.caps_lock
++                || several_layouts
++            {
++                let mut row = widget::row::with_capacity(3)
++                    .spacing(12.0)
++                    .align_y(Alignment::Center)
++                    .push(status)
++                    .push(widget::space::horizontal().width(Length::Fill));
++                if several_layouts {
++                    row = row.push(input_button);
++                }
++                column = column.push(row);
+             }
++            demesne::sheet(column, 380.0)
++        };
+ 
 -            widget::container(column)
 -                .align_x(Alignment::Center)
 -                .width(Length::Fill)
-+                widget::text("").into()
-+            };
-+            column = column.push(widget::space::vertical().height(Length::Fixed(12.0)));
-+            column = column.push(
-+                widget::row::with_capacity(3)
-+                    .spacing(16.0)
-+                    .align_y(Alignment::Center)
-+                    .push(status)
-+                    .push(widget::space::horizontal().width(Length::Fill))
-+                    .push(input_button),
-+            );
-+            widget::container(column).width(Length::Fixed(620.0))
-         };
--        let menu = widget::layer_container(
--            iced::widget::row![left_element, right_element].align_y(Alignment::Start),
-+
-+        // Demesne Milky Way layout, as on the login screen: the wallpaper as a band
-+        // across the top; below it, the black of space holds the greeting and the
-+        // password field, with the mark bottom-left and the controls bottom-right.
-+        // The subsurface covers the whole output and shrinks to its content, so
-+        // everything is sized in pixels.
++        // Demesne "part of the desktop" layout: the blurred wallpaper under the
++        // overview's veil, the Islands top bar as on the desktop, the sheet in the
++        // middle and the agents shelf where the dock sits. The subsurface covers
++        // the whole output and shrinks to its content, so it is sized in pixels.
 +        let output = self.common.subsurface_outputs.get(&surface_id);
 +        let screen = output
 +            .and_then(|o| self.common.subsurface_rects.get(o))
@@ -374,29 +345,40 @@ index 23f538c..b0619f3 100644
 +            .and_then(|id| self.common.surface_images.get(id))
 +            .unwrap_or(&self.common.fallback_background)
 +            .clone();
-+        let band_height = (screen.height * BAND as f32 / 100.0).round();
-+        let panel_height = screen.height - band_height;
-+        let mark = widget::row::with_capacity(2)
-+            .spacing(12.0)
-+            .align_y(Alignment::Center)
-+            .push(widget::text("d.").size(18.0).font(cosmic::font::bold()))
-+            .push(widget::text("Demesne · Milky Way").size(14.0));
-+        let bottom_row = widget::row::with_capacity(3)
-+            .align_y(Alignment::Center)
-+            .push(mark)
-+            .push(widget::space::horizontal().width(Length::Fill))
-+            .push(corner_row);
-+        let panel = widget::container(
-+            widget::column::with_capacity(4)
-+                .push(widget::space::vertical().height(Length::Fixed(40.0)))
-+                .push(
-+                    widget::container(content)
-+                        .width(Length::Fill)
-+                        .align_x(Alignment::Center),
-+                )
-+                .push(widget::space::vertical().height(Length::Fill))
-+                .push(bottom_row),
-         )
++
++        let middle: Element<_> = match asking {
++            Some((_, agent)) => demesne::island(
++                widget::row::with_capacity(3)
++                    .spacing(10.0)
++                    .align_y(Alignment::Center)
++                    .push(demesne::planet(demesne::AMBER))
++                    .push(
++                        demesne::text(format!("{} asks", agent.name), 13.0, demesne::STRONG)
++                            .font(cosmic::font::semibold()),
++                    )
++                    .push(demesne::text("Unlock to answer", 13.0, iced::Color::from_rgb8(0xD9, 0xC4, 0x9A))),
++                true,
++            ),
++            None => demesne::island(
++                widget::row::with_capacity(3)
++                    .spacing(10.0)
++                    .align_y(Alignment::Center)
++                    .push(widget::icon::from_name("system-lock-screen-symbolic").size(14))
++                    .push(
++                        demesne::text(self.common.time.format_date(), 13.0, demesne::STRONG)
++                            .font(cosmic::font::semibold()),
++                    )
++                    .push(demesne::text(
++                        self.common.time.format_time(military_time),
++                        13.0,
++                        demesne::MUTED,
++                    )),
++                false,
++            ),
+         };
+-        let menu = widget::layer_container(
+-            iced::widget::row![left_element, right_element].align_y(Alignment::Start),
+-        )
 -        .layer(cosmic::cosmic_theme::Layer::Background)
 -        .padding(16)
 -        .class(cosmic::theme::Container::Custom(Box::new(
@@ -408,31 +390,62 @@ index 23f538c..b0619f3 100644
 -                appearance.background = Some(iced::Background::Color(c));
 -                appearance.border = iced::Border::default().rounded(16.0);
 -                appearance
--            },
++        let has_status =
++            self.common.network_icon_opt.is_some() || self.common.power_info_opt.is_some();
++        let mut status_row = widget::row::with_capacity(2)
++            .spacing(14.0)
++            .align_y(Alignment::Center);
++        if let Some(network_icon) = self.common.network_icon_opt.as_ref() {
++            status_row = status_row.push(network_icon.clone());
++        }
++        if let Some((power_icon, power_percent)) = &self.common.power_info_opt {
++            status_row = status_row.push(
++                widget::row::with_capacity(2)
++                    .spacing(5.0)
++                    .align_y(Alignment::Center)
++                    .push(power_icon.clone())
++                    .push(demesne::text(format!("{:.0}%", power_percent), 13.0, demesne::SECONDARY)),
++            );
++        }
++        let top_bar = demesne::top_bar(
++            demesne::island(demesne::mark(), false),
++            middle,
++            if has_status {
++                demesne::island(status_row, false)
++            } else {
++                widget::space::horizontal().width(Length::Shrink).into()
+             },
 -        )))
 -        .width(Length::Fill)
 -        .height(Length::Shrink);
 -        let menu = if let Some(t) = self.common.rectangle_tracker.as_ref() {
 -            Element::from(t.container((surface_id, false), menu))
-+        .padding([0.0, 28.0, 20.0, 36.0])
-+        .width(Length::Fixed(screen.width))
-+        .height(Length::Fixed(panel_height))
-+        .class(theme::Container::custom(|theme| {
-+            let c = theme.cosmic();
-+            widget::container::Style {
-+                text_color: Some(c.background(theme.transparent).on.into()),
-+                icon_color: Some(c.background(theme.transparent).on.into()),
-+                background: Some(Background::Color(
-+                    c.background(theme.transparent).base.into(),
-+                )),
-+                ..Default::default()
-+            }
-+        }));
-+        let panel = if let Some(t) = self.common.rectangle_tracker.as_ref() {
-+            Element::from(t.container((surface_id, false), panel))
++        );
++
++        let mut shelf_row = widget::row::with_capacity(8).align_y(Alignment::Center);
++        for (index, agent) in self.agents.iter().enumerate() {
++            shelf_row = shelf_row
++                .push(demesne::agent_pill(agent, index))
++                .push(demesne::divider());
++        }
++        shelf_row = shelf_row.push(corner_row.padding([0.0, 4.0]));
++        let shelf = demesne::shelf(shelf_row);
++
++        let front = widget::column::with_capacity(6)
++            .align_x(Alignment::Center)
++            .width(Length::Fixed(screen.width))
++            .height(Length::Fixed(screen.height))
++            .push(top_bar)
++            .push(widget::space::vertical().height(Length::FillPortion(2)))
++            .push(content)
++            .push(widget::space::vertical().height(Length::FillPortion(3)))
++            .push(shelf)
++            .push(widget::space::vertical().height(Length::Fixed(22.0)));
++        let front = if let Some(t) = self.common.rectangle_tracker.as_ref() {
++            Element::from(t.container((surface_id, false), front))
          } else {
 -            menu.into()
-+            panel.into()
++            front.into()
          };
 -        widget::container(widget::column::with_children(vec![
 -            widget::space::vertical()
@@ -447,36 +460,39 @@ index 23f538c..b0619f3 100644
 -        .height(Length::Fill)
 -        .align_x(Alignment::Center)
 -        .class(cosmic::theme::Container::Transparent)
-+        // Images draw after quads within a layer, so the band's Cover overflow would
-+        // paint over the panel: put the wallpaper underneath in a stack (one layer
-+        // per child) and let the panel cover the overflow, as on the login screen.
-+        let wallpaper = widget::column::with_capacity(2)
-+            .push(
-+                widget::container(
-+                    widget::image(wallpaper)
-+                        .content_fit(iced::ContentFit::Cover)
-+                        .width(Length::Fill)
-+                        .height(Length::Fill),
-+                )
-+                .width(Length::Fixed(screen.width))
-+                .height(Length::Fixed(band_height))
-+                .clip(true),
-+            )
-+            .push(widget::space::vertical().height(Length::Fixed(panel_height)));
-+        let front = widget::column::with_capacity(2)
-+            .push(widget::space::vertical().height(Length::Fixed(band_height)))
-+            .push(panel);
++        let wallpaper = widget::container(
++            widget::image(wallpaper)
++                .content_fit(iced::ContentFit::Cover)
++                .width(Length::Fill)
++                .height(Length::Fill),
++        )
++        .width(Length::Fixed(screen.width))
++        .height(Length::Fixed(screen.height))
++        .clip(true);
 +        widget::container(
-+            iced::widget::stack![wallpaper, front]
-+                .width(Length::Fixed(screen.width))
-+                .height(Length::Fixed(screen.height)),
++            iced::widget::stack![
++                wallpaper,
++                demesne::veil(screen.width, screen.height),
++                front
++            ]
++            .width(Length::Fixed(screen.width))
++            .height(Length::Fixed(screen.height)),
 +        )
 +        .width(Length::Fixed(screen.width))
 +        .height(Length::Fixed(screen.height))
          .into()
      }
  }
-@@ -811,17 +875,11 @@ impl cosmic::Application for App {
+@@ -713,6 +774,8 @@ impl cosmic::Application for App {
+             inhibit_opt: None,
+             value_tx_opt: None,
+             authenticating: false,
++            locked_at: String::new(),
++            agents: Vec::new(),
+         };
+ 
+         let task = if cfg!(feature = "logind") && app.flags.logind_available {
+@@ -811,17 +874,11 @@ impl cosmic::Application for App {
                          let unwrapped_size = size
                              .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
                              .unwrap_or((1920, 1080));
@@ -499,7 +515,7 @@ index 23f538c..b0619f3 100644
                          self.common.window_size.insert(
                              surface_id,
                              Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
-@@ -892,14 +950,11 @@ impl cosmic::Application for App {
+@@ -892,14 +949,11 @@ impl cosmic::Application for App {
                          let unwrapped_size = size
                              .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
                              .unwrap_or((1920, 1080));
@@ -519,3 +535,48 @@ index 23f538c..b0619f3 100644
                          self.common
                              .subsurface_rects
                              .insert(output.clone(), Rectangle::new(loc, sub_size));
+@@ -999,6 +1053,10 @@ impl cosmic::Application for App {
+                     self.state = State::Locked {
+                         task_handle: locked_handle,
+                     };
++                    self.locked_at = self
++                        .common
++                        .time
++                        .format_time(self.flags.user_data.time_applet_config.military_time);
+ 
+                     // Allow suspend
+                     self.inhibit_opt = None;
+@@ -1147,6 +1205,18 @@ impl cosmic::Application for App {
+                 self.common.error_opt = Some(error);
+                 self.authenticating = false;
+             }
++            Message::AgentsTick => {
++                return cosmic::task::future(async {
++                    let agents = tokio::task::spawn_blocking(crate::demesne::load_agents)
++                        .await
++                        .unwrap_or_default();
++                    Message::Agents(agents)
++                });
++            }
++            Message::Agents(agents) => {
++                tracing::debug!("demesne agents: {:?}", agents);
++                self.agents = agents;
++            }
+             Message::Lock => match self.state {
+                 State::Unlocked => {
+                     tracing::info!("session locking");
+@@ -1267,6 +1337,14 @@ impl cosmic::Application for App {
+             }),
+         );
+ 
++        // Demesne: while locked, ask the engine which agents run every few seconds.
++        if matches!(self.state, State::Locked { .. }) {
++            subscriptions.push(
++                cosmic::iced::time::every(std::time::Duration::from_secs(4))
++                    .map(|_| Message::AgentsTick),
++            );
++        }
++
+         #[cfg(feature = "logind")]
+         if self.flags.logind_available {
+             subscriptions.push(crate::logind::subscription());

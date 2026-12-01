@@ -22,7 +22,7 @@ import cairosvg
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 
 HERE = pathlib.Path(__file__).resolve().parent
 PNG = HERE / "png"
@@ -152,6 +152,10 @@ def wallpapers():
         im = Image.open(SRC / src).convert("RGB").resize((W, H), Image.LANCZOS)
         im.save(WALL / f"{name}.png", optimize=True)
         jxl(WALL / f"{name}.png", WALL / f"{name}.jxl")
+        # The lock and sign-in screens draw a blurred copy (the greeter can't blur),
+        # like the desktop's overview: small, because blur hides the detail anyway.
+        soft = im.resize((1280, 800), Image.LANCZOS).filter(ImageFilter.GaussianBlur(16))
+        ImageEnhance.Color(soft).enhance(1.1).save(WALL / f"{name}-blur.png", optimize=True)
     for old in WALL.glob("*.svg"):
         old.unlink()
 

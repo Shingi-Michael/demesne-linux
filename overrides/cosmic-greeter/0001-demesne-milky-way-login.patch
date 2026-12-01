@@ -1,37 +1,741 @@
-diff --git a/src/greeter.rs b/src/greeter.rs
-index 2ca3ff2..79cf2e7 100644
---- a/src/greeter.rs
-+++ b/src/greeter.rs
-@@ -56,6 +56,28 @@ use zbus::{Connection, proxy};
- use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT, MAX_WIDTH};
- use crate::fl;
+diff --git a/daemon/src/lib.rs b/daemon/src/lib.rs
+index c414474..44b7149 100644
+--- a/daemon/src/lib.rs
++++ b/daemon/src/lib.rs
+@@ -99,6 +99,16 @@ pub struct UserData {
+     pub kdl_output_lists: Vec<String>,
+ }
  
-+// Demesne: share of the screen height for the wallpaper band and the panel below.
-+const BAND: u16 = 41;
-+const BAND_BELOW: u16 = 59;
++/// Demesne: the softly blurred copy of a wallpaper that the lock and sign-in
++/// screens draw under their glass ("wallpaper.png" -> "wallpaper-blur.png" in the
++/// same folder, links followed), when the theme ships one.
++pub fn blur_sibling(path: &std::path::Path) -> Option<PathBuf> {
++    let real = fs::canonicalize(path).ok()?;
++    let stem = real.file_stem()?.to_str()?;
++    let blur = real.with_file_name(format!("{stem}-blur.png"));
++    blur.is_file().then_some(blur)
++}
 +
-+fn muted_text(theme: &cosmic::Theme) -> iced::widget::text::Style {
-+    let c = theme.cosmic();
-+    let mut color: iced::Color = c.background(theme.transparent).on.into();
-+    color.a = 0.6;
-+    iced::widget::text::Style {
-+        color: Some(color),
+ impl UserData {
+     pub fn load_wallpapers_as_user(&mut self) {
+         //TODO: reload changed background files?
+@@ -107,10 +117,22 @@ impl UserData {
+                 .wallpapers
+                 .iter()
+                 .any(|(_, source)| match source {
+-                    BgSource::Path(source_path) => source_path == path,
++                    BgSource::Path(source_path) => {
++                        source_path == path || blur_sibling(source_path).as_ref() == Some(path)
++                    }
+                     _ => false,
+                 })
+         });
++        // Demesne: also read each wallpaper's blurred copy, when there is one.
++        for (_, source) in self.bg_state.wallpapers.iter() {
++            if let BgSource::Path(path) = source
++                && let Some(blur) = blur_sibling(path)
++                && !self.bg_path_data.contains_key(&blur)
++                && let Ok(bytes) = fs::read(&blur)
++            {
++                self.bg_path_data.insert(blur, bytes);
++            }
++        }
+         for (_, source) in self.bg_state.wallpapers.iter() {
+             //TODO: do not reread duplicate paths, cache data by path?
+             if let BgSource::Path(path) = source
+diff --git a/src/common.rs b/src/common.rs
+index 0a768cf..82f400e 100644
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -170,7 +170,10 @@ impl<M: From<Message> + Send + 'static> Common<M> {
+                 if wallpaper_output_name == output_name {
+                     match wallpaper_source {
+                         BgSource::Path(path) => {
+-                            match user_data.bg_path_data.get(path) {
++                            // Demesne: prefer the wallpaper's blurred copy.
++                            let blurred = cosmic_greeter_daemon::blur_sibling(path)
++                                .and_then(|blur| user_data.bg_path_data.get(&blur));
++                            match blurred.or_else(|| user_data.bg_path_data.get(path)) {
+                                 Some(bytes) => {
+                                     let image = widget::image::Handle::from_bytes(bytes.clone());
+                                     self.surface_images.insert(*surface_id, image);
+diff --git a/src/demesne.rs b/src/demesne.rs
+new file mode 100644
+index 0000000..6096973
+--- /dev/null
++++ b/src/demesne.rs
+@@ -0,0 +1,666 @@
++// Demesne: the pieces the Milky Way lock and sign-in screens share with the
++// desktop: the Islands top bar, glass sheets, the pill password field, the agents
++// shelf in the dock's spot and the slim ask pill. Colours are Demesne's own
++// (packages/brand/src/theme.ts in the Demesne app), the accent comes from the theme.
++
++use cosmic::{
++    Element,
++    iced::{self, Alignment, Background, Border, Color, Length, Shadow, Vector, gradient::Linear},
++    theme, widget,
++};
++
++pub const STRONG: Color = rgb(0xE8EBF4);
++pub const SECONDARY: Color = rgb(0xB3B7BD);
++pub const MUTED: Color = rgb(0x80858C);
++pub const AMBER: Color = rgb(0xE7B96A);
++pub const BLUE: Color = rgb(0x8FB0FB);
++const AGENT_COLOURS: [u32; 4] = [0x8FB0FB, 0x71C994, 0xB9A6F2, 0xE7B96A];
++
++const fn rgb(hex: u32) -> Color {
++    Color {
++        r: ((hex >> 16) & 0xff) as f32 / 255.0,
++        g: ((hex >> 8) & 0xff) as f32 / 255.0,
++        b: (hex & 0xff) as f32 / 255.0,
++        a: 1.0,
++    }
++}
++
++fn rgba(hex: u32, a: f32) -> Color {
++    Color { a, ..rgb(hex) }
++}
++
++fn glass_style(radius: f32, amber: bool) -> widget::container::Style {
++    let (top, bottom, edge) = if amber {
++        (
++            rgba(0xE7B96A, 0.32),
++            rgba(0x3C2D14, 0.8),
++            rgba(0xE7B96A, 0.5),
++        )
++    } else {
++        (
++            rgba(0x424754, 0.62),
++            rgba(0x181B24, 0.8),
++            rgba(0xFFFFFF, 0.10),
++        )
++    };
++    widget::container::Style {
++        text_color: Some(STRONG),
++        icon_color: Some(SECONDARY),
++        background: Some(Background::Gradient(iced::Gradient::Linear(
++            Linear::new(iced::Radians(std::f32::consts::PI))
++                .add_stop(0.0, top)
++                .add_stop(1.0, bottom),
++        ))),
++        border: Border {
++            radius: radius.into(),
++            width: 1.0,
++            color: edge,
++        },
++        shadow: Shadow {
++            color: rgba(0x000000, 0.45),
++            offset: Vector::new(0.0, 18.0),
++            blur_radius: 48.0,
++        },
 +        ..Default::default()
 +    }
 +}
 +
-+fn date_time_line(app: &App, military_time: bool) -> String {
-+    format!(
-+        "{} · {}",
-+        app.common.time.format_date(),
-+        app.common.time.format_time(military_time)
-+    )
++/// Text in one of Demesne's colours.
++pub fn text<'a>(
++    label: impl Into<String>,
++    size: f32,
++    color: Color,
++) -> widget::Text<'a, cosmic::Theme> {
++    widget::text(label.into())
++        .size(size)
++        .class(theme::Text::Color(color))
 +}
 +
- static USERNAME_ID: LazyLock<iced::id::Id> = LazyLock::new(|| iced::id::Id::new("username-id"));
- 
- #[proxy(
-@@ -366,6 +388,7 @@ pub enum Dropdown {
++/// The "d." mark, the full stop in the bright accent.
++pub fn mark<'a, M: 'static>() -> Element<'a, M> {
++    widget::row::with_capacity(2)
++        .push(text("d", 17.0, STRONG).font(cosmic::font::bold()))
++        .push(text(".", 17.0, rgb(0xA9C4FF)).font(cosmic::font::bold()))
++        .into()
++}
++
++/// A glass island, 36 px tall like the top bar's.
++pub fn island<'a, M: 'static>(content: impl Into<Element<'a, M>>, amber: bool) -> Element<'a, M> {
++    widget::container(content)
++        .height(Length::Fixed(36.0))
++        .padding([0.0, 14.0])
++        .center_y(Length::Fixed(36.0))
++        .class(theme::Container::custom(move |_| glass_style(18.0, amber)))
++        .into()
++}
++
++/// The Islands top bar: left, middle and right islands, the middle one centred.
++pub fn top_bar<'a, M: 'static>(
++    left: Element<'a, M>,
++    middle: Element<'a, M>,
++    right: Element<'a, M>,
++) -> Element<'a, M> {
++    widget::row::with_capacity(3)
++        .align_y(Alignment::Center)
++        .push(
++            widget::container(left)
++                .width(Length::Fill)
++                .align_x(Alignment::Start),
++        )
++        .push(widget::container(middle).width(Length::Shrink))
++        .push(
++            widget::container(right)
++                .width(Length::Fill)
++                .align_x(Alignment::End),
++        )
++        .padding([8.0, 10.0, 0.0, 10.0])
++        .into()
++}
++
++/// A glass sheet like the app library's and quick settings'.
++pub fn sheet<'a, M: 'static>(content: impl Into<Element<'a, M>>, width: f32) -> Element<'a, M> {
++    widget::container(content)
++        .width(Length::Fixed(width))
++        .padding([22.0, 20.0, 18.0, 20.0])
++        .class(theme::Container::custom(|_| glass_style(24.0, false)))
++        .into()
++}
++
++/// The shelf in the dock's spot: agents on the lock screen, system controls at sign-in.
++pub fn shelf<'a, M: 'static>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
++    widget::container(content)
++        .height(Length::Fixed(62.0))
++        .padding([0.0, 12.0])
++        .center_y(Length::Fixed(62.0))
++        .class(theme::Container::custom(|_| glass_style(31.0, false)))
++        .into()
++}
++
++/// A hairline between shelf items.
++pub fn divider<'a, M: 'static>() -> Element<'a, M> {
++    widget::container(widget::space::horizontal().width(Length::Fixed(1.0)))
++        .width(Length::Fixed(1.0))
++        .height(Length::Fixed(28.0))
++        .class(theme::Container::custom(|_| widget::container::Style {
++            background: Some(Background::Color(rgba(0xFFFFFF, 0.08))),
++            ..Default::default()
++        }))
++        .into()
++}
++
++/// The pill-shaped field around the password input and the round blue go button.
++pub fn field<'a, M: Clone + 'static>(
++    input: impl Into<Element<'a, M>>,
++    on_go: Option<M>,
++) -> Element<'a, M> {
++    let go = widget::button::custom(
++        widget::container(widget::icon::from_name("go-next-symbolic").size(16))
++            .width(Length::Fixed(34.0))
++            .height(Length::Fixed(34.0))
++            .center(Length::Fixed(34.0))
++            .class(theme::Container::custom(|_| widget::container::Style {
++                icon_color: Some(rgb(0x0B1020)),
++                background: Some(Background::Color(BLUE)),
++                border: Border {
++                    radius: 17.0.into(),
++                    ..Default::default()
++                },
++                ..Default::default()
++            })),
++    )
++    .padding(0)
++    .class(theme::Button::Transparent)
++    .on_press_maybe(on_go);
++    widget::container(
++        widget::row::with_capacity(2)
++            .spacing(8.0)
++            .align_y(Alignment::Center)
++            .push(widget::container(input).width(Length::Fill))
++            .push(go),
++    )
++    .height(Length::Fixed(44.0))
++    .padding([0.0, 4.0, 0.0, 12.0])
++    .center_y(Length::Fixed(44.0))
++    .class(theme::Container::custom(|theme| {
++        let mut edge: Color = theme.cosmic().accent.base.into();
++        edge.a = 0.6;
++        widget::container::Style {
++            text_color: Some(STRONG),
++            background: Some(Background::Color(rgba(0x000000, 0.38))),
++            border: Border {
++                radius: 22.0.into(),
++                width: 1.0,
++                color: edge,
++            },
++            shadow: Shadow {
++                color: Color { a: 0.12, ..BLUE },
++                offset: Vector::new(0.0, 0.0),
++                blur_radius: 6.0,
++            },
++            ..Default::default()
++        }
++    }))
++    .into()
++}
++
++/// The person's planet: their picture, or their initial, in a round frame.
++pub fn avatar<'a, M: 'static>(
++    icon: Option<widget::image::Handle>,
++    initial: String,
++) -> Element<'a, M> {
++    let size = 52.0;
++    let inner: Element<'a, M> = match icon {
++        Some(handle) => widget::image(handle)
++            .width(Length::Fixed(size))
++            .height(Length::Fixed(size))
++            .border_radius([size / 2.0; 4])
++            .content_fit(iced::ContentFit::Cover)
++            .into(),
++        None => text(initial, 20.0, STRONG)
++            .font(cosmic::font::semibold())
++            .into(),
++    };
++    widget::container(inner)
++        .width(Length::Fixed(size))
++        .height(Length::Fixed(size))
++        .center(Length::Fixed(size))
++        .class(theme::Container::custom(move |_| {
++            widget::container::Style {
++                background: Some(Background::Gradient(iced::Gradient::Linear(
++                    Linear::new(iced::Radians(2.4))
++                        .add_stop(0.0, rgb(0x3A4A72))
++                        .add_stop(1.0, rgb(0x141A2A)),
++                ))),
++                border: Border {
++                    radius: (size / 2.0).into(),
++                    width: 1.5,
++                    color: rgba(0xA9C4FF, 0.45),
++                },
++                ..Default::default()
++            }
++        }))
++        .into()
++}
++
++/// An agent's planet: a small dot in its colour.
++pub fn planet<'a, M: 'static>(colour: Color) -> Element<'a, M> {
++    widget::container(widget::space::horizontal().width(Length::Fixed(11.0)))
++        .width(Length::Fixed(11.0))
++        .height(Length::Fixed(11.0))
++        .class(theme::Container::custom(move |_| {
++            widget::container::Style {
++                background: Some(Background::Color(colour)),
++                border: Border {
++                    radius: 5.5.into(),
++                    width: 3.0,
++                    color: Color { a: 0.35, ..colour },
++                },
++                ..Default::default()
++            }
++        }))
++        .into()
++}
++
++pub fn agent_colour(index: usize) -> Color {
++    rgb(AGENT_COLOURS[index % AGENT_COLOURS.len()])
++}
++
++/// One agent on the shelf: planet, name, and what it is doing.
++pub fn agent_pill<'a, M: 'static>(agent: &Agent, index: usize) -> Element<'a, M> {
++    let state = if agent.waiting {
++        "Waiting for you"
++    } else {
++        "Working"
++    };
++    widget::row::with_capacity(2)
++        .spacing(10.0)
++        .align_y(Alignment::Center)
++        .padding([0.0, 14.0])
++        .push(planet(agent_colour(index)))
++        .push(
++            widget::column::with_capacity(2)
++                .push(text(agent.name.clone(), 13.0, STRONG).font(cosmic::font::semibold()))
++                .push(text(state, 12.0, if agent.waiting { AMBER } else { MUTED })),
++        )
++        .into()
++}
++
++/// The slim ask pill (design/ask/README.md), as the lock screen shows it: who is
++/// asking and what kind of thing, never the command, and no Allow until unlocked.
++pub fn ask_pill<'a, M: 'static>(agent: &Agent, index: usize) -> Element<'a, M> {
++    widget::container(
++        widget::row::with_capacity(4)
++            .spacing(9.0)
++            .align_y(Alignment::Center)
++            .push(planet(agent_colour(index)))
++            .push(text(agent.name.clone(), 13.0, STRONG).font(cosmic::font::semibold()))
++            .push(text(agent.verb, 13.0, SECONDARY))
++            .push(widget::space::horizontal().width(Length::Fill))
++            .push(widget::icon::from_name("system-lock-screen-symbolic").size(14)),
++    )
++    .width(Length::Fill)
++    .height(Length::Fixed(44.0))
++    .padding([0.0, 16.0])
++    .center_y(Length::Fixed(44.0))
++    .class(theme::Container::custom(|_| widget::container::Style {
++        text_color: Some(STRONG),
++        icon_color: Some(MUTED),
++        background: Some(Background::Color(rgba(0x1E212A, 0.72))),
++        border: Border {
++            radius: 22.0.into(),
++            width: 1.0,
++            color: rgba(0xFFFFFF, 0.10),
++        },
++        shadow: Shadow {
++            color: rgba(0x000000, 0.35),
++            offset: Vector::new(0.0, 10.0),
++            blur_radius: 30.0,
++        },
++        ..Default::default()
++    }))
++    .into()
++}
++
++/// The darkening veil over the blurred wallpaper, as in the workspaces overview.
++pub fn veil<'a, M: 'static>(width: f32, height: f32) -> Element<'a, M> {
++    widget::container(widget::space::vertical())
++        .width(Length::Fixed(width))
++        .height(Length::Fixed(height))
++        .class(theme::Container::custom(|_| widget::container::Style {
++            background: Some(Background::Color(rgba(0x05060A, 0.45))),
++            ..Default::default()
++        }))
++        .into()
++}
++
++/// An agent that is running now, as the engine reports it.
++#[derive(Clone, Debug, PartialEq)]
++pub struct Agent {
++    pub name: String,
++    pub waiting: bool,
++    pub verb: &'static str,
++}
++
++/// The agents running in this session, from the Demesne engine on this
++/// computer (127.0.0.1:7337, the same calls as the top bar's middle island).
++/// Blocking; returns nothing when the engine isn't running.
++pub fn load_agents() -> Vec<Agent> {
++    let Some(status) = engine_get("/v1/status") else {
++        return Vec::new();
++    };
++    let ids: Vec<String> = status
++        .get("active")
++        .and_then(Json::as_array)
++        .map(|a| {
++            a.iter()
++                .filter_map(|s| s.get("id").and_then(Json::as_str).map(str::to_string))
++                .collect()
++        })
++        .unwrap_or_default();
++    let mut agents = Vec::new();
++    for id in ids.iter().take(4) {
++        let detail = engine_get(&format!("/v1/sessions/{id}"));
++        let session = detail.as_ref().map(|d| match d.get("session") {
++            Some(s @ Json::Object(_)) => s,
++            _ => d,
++        });
++        let name = session
++            .and_then(|s| s.get("title"))
++            .and_then(Json::as_str)
++            .filter(|t| !t.is_empty() && *t != "New session")
++            .map(|t| short(t, 22))
++            .unwrap_or_else(|| String::from("Agent"));
++        let ask = detail
++            .as_ref()
++            .and_then(|d| d.get("pendingPermissions"))
++            .and_then(Json::as_array)
++            .and_then(|a| a.first());
++        let verb = match ask
++            .and_then(|p| p.get("name").or_else(|| p.get("tool")))
++            .and_then(Json::as_str)
++            .map(str::to_ascii_lowercase)
++        {
++            Some(t) if t.contains("bash") || t.contains("shell") || t.contains("command") => {
++                "wants to run a command"
++            }
++            Some(t) if t.contains("delete") || t.contains("remove") => "wants to delete a file",
++            Some(t) if t.contains("edit") || t.contains("write") || t.contains("patch") => {
++                "wants to edit a file"
++            }
++            _ => "wants your OK",
++        };
++        agents.push(Agent {
++            name,
++            waiting: ask.is_some(),
++            verb,
++        });
++    }
++    agents
++}
++
++fn short(text: &str, max: usize) -> String {
++    let text = text.trim();
++    if text.chars().count() <= max {
++        return text.to_string();
++    }
++    let mut out: String = text.chars().take(max - 1).collect();
++    out = out.trim_end().to_string();
++    out.push('…');
++    out
++}
++
++fn engine_get(path: &str) -> Option<Json> {
++    use std::io::{Read, Write};
++    let home = std::env::var("HOME").ok()?;
++    let dir = std::env::var("DEMESNE_DATA_DIR").unwrap_or(format!("{home}/.demesne"));
++    let token = std::fs::read_to_string(format!("{dir}/daemon.token")).ok()?;
++    let addr = "127.0.0.1:7337".parse().ok()?;
++    let mut stream =
++        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400)).ok()?;
++    stream
++        .set_read_timeout(Some(std::time::Duration::from_secs(3)))
++        .ok()?;
++    write!(
++        stream,
++        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
++        token.trim()
++    )
++    .ok()?;
++    let mut raw = Vec::new();
++    stream.read_to_end(&mut raw).ok()?;
++    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
++    let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
++    if !(head.starts_with("http/1.") && head.split_whitespace().nth(1) == Some("200")) {
++        return None;
++    }
++    let mut body = raw[split + 4..].to_vec();
++    if head.contains("transfer-encoding: chunked") {
++        body = dechunk(&body)?;
++    }
++    Json::parse(std::str::from_utf8(&body).ok()?)
++}
++
++fn dechunk(mut data: &[u8]) -> Option<Vec<u8>> {
++    let mut out = Vec::new();
++    loop {
++        let line_end = data.windows(2).position(|w| w == b"\r\n")?;
++        let size_str = std::str::from_utf8(&data[..line_end]).ok()?;
++        let size = usize::from_str_radix(size_str.split(';').next()?.trim(), 16).ok()?;
++        data = &data[line_end + 2..];
++        if size == 0 {
++            return Some(out);
++        }
++        out.extend_from_slice(data.get(..size)?);
++        data = data.get(size + 2..)?;
++    }
++}
++
++/// Just enough JSON to read the engine's answers (the greeter has no JSON crate).
++#[derive(Clone, Debug, PartialEq)]
++pub enum Json {
++    Null,
++    Bool(bool),
++    Number(f64),
++    String(String),
++    Array(Vec<Json>),
++    Object(Vec<(String, Json)>),
++}
++
++impl Json {
++    pub fn parse(text: &str) -> Option<Json> {
++        let mut p = Parser {
++            s: text.as_bytes(),
++            i: 0,
++        };
++        let v = p.value()?;
++        p.ws();
++        (p.i == p.s.len()).then_some(v)
++    }
++
++    pub fn get(&self, key: &str) -> Option<&Json> {
++        match self {
++            Json::Object(items) => items.iter().find(|(k, _)| k == key).map(|(_, v)| v),
++            _ => None,
++        }
++    }
++
++    pub fn as_str(&self) -> Option<&str> {
++        match self {
++            Json::String(s) => Some(s),
++            _ => None,
++        }
++    }
++
++    pub fn as_array(&self) -> Option<&Vec<Json>> {
++        match self {
++            Json::Array(a) => Some(a),
++            _ => None,
++        }
++    }
++}
++
++struct Parser<'a> {
++    s: &'a [u8],
++    i: usize,
++}
++
++impl Parser<'_> {
++    fn ws(&mut self) {
++        while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {
++            self.i += 1;
++        }
++    }
++
++    fn eat(&mut self, lit: &str) -> bool {
++        if self.s[self.i..].starts_with(lit.as_bytes()) {
++            self.i += lit.len();
++            true
++        } else {
++            false
++        }
++    }
++
++    fn value(&mut self) -> Option<Json> {
++        self.ws();
++        match *self.s.get(self.i)? {
++            b'{' => {
++                self.i += 1;
++                let mut items = Vec::new();
++                self.ws();
++                if self.eat("}") {
++                    return Some(Json::Object(items));
++                }
++                loop {
++                    self.ws();
++                    let key = self.string()?;
++                    self.ws();
++                    if !self.eat(":") {
++                        return None;
++                    }
++                    items.push((key, self.value()?));
++                    self.ws();
++                    if self.eat(",") {
++                        continue;
++                    }
++                    return self.eat("}").then_some(Json::Object(items));
++                }
++            }
++            b'[' => {
++                self.i += 1;
++                let mut items = Vec::new();
++                self.ws();
++                if self.eat("]") {
++                    return Some(Json::Array(items));
++                }
++                loop {
++                    items.push(self.value()?);
++                    self.ws();
++                    if self.eat(",") {
++                        continue;
++                    }
++                    return self.eat("]").then_some(Json::Array(items));
++                }
++            }
++            b'"' => self.string().map(Json::String),
++            b't' => self.eat("true").then_some(Json::Bool(true)),
++            b'f' => self.eat("false").then_some(Json::Bool(false)),
++            b'n' => self.eat("null").then_some(Json::Null),
++            _ => {
++                let start = self.i;
++                while self.i < self.s.len()
++                    && matches!(
++                        self.s[self.i],
++                        b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'
++                    )
++                {
++                    self.i += 1;
++                }
++                std::str::from_utf8(&self.s[start..self.i])
++                    .ok()?
++                    .parse()
++                    .ok()
++                    .map(Json::Number)
++            }
++        }
++    }
++
++    fn string(&mut self) -> Option<String> {
++        if !self.eat("\"") {
++            return None;
++        }
++        let mut out = String::new();
++        loop {
++            let c = *self.s.get(self.i)?;
++            self.i += 1;
++            match c {
++                b'"' => return Some(out),
++                b'\\' => {
++                    let e = *self.s.get(self.i)?;
++                    self.i += 1;
++                    match e {
++                        b'n' => out.push('\n'),
++                        b't' => out.push('\t'),
++                        b'r' => out.push('\r'),
++                        b'b' | b'f' => {}
++                        b'u' => {
++                            let hex = std::str::from_utf8(self.s.get(self.i..self.i + 4)?).ok()?;
++                            self.i += 4;
++                            let mut code = u32::from_str_radix(hex, 16).ok()?;
++                            // A surrogate pair: read the low half too.
++                            if (0xD800..0xDC00).contains(&code) && self.eat("\\u") {
++                                let lo =
++                                    std::str::from_utf8(self.s.get(self.i..self.i + 4)?).ok()?;
++                                self.i += 4;
++                                let lo = u32::from_str_radix(lo, 16).ok()?;
++                                code = 0x10000
++                                    + ((code - 0xD800) << 10)
++                                    + (lo.wrapping_sub(0xDC00) & 0x3FF);
++                            }
++                            out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
++                        }
++                        other => out.push(other as char),
++                    }
++                }
++                _ => {
++                    // Copy the whole UTF-8 sequence.
++                    let start = self.i - 1;
++                    let len = match c {
++                        0x00..=0x7F => 1,
++                        0xC0..=0xDF => 2,
++                        0xE0..=0xEF => 3,
++                        _ => 4,
++                    };
++                    self.i = start + len;
++                    out.push_str(std::str::from_utf8(self.s.get(start..self.i)?).ok()?);
++                }
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::Json;
++
++    #[test]
++    fn reads_engine_answers() {
++        let v = Json::parse(
++            r#"{"active":[{"id":"s1","n":2.5e1}],"session":{"title":"auth \"refactor\" é ✓","pendingPermissions":[{"name":"Bash","x":null,"y":true}]}}"#,
++        )
++        .unwrap();
++        assert_eq!(
++            v.get("active").unwrap().as_array().unwrap()[0]
++                .get("id")
++                .unwrap()
++                .as_str(),
++            Some("s1")
++        );
++        let s = v.get("session").unwrap();
++        assert_eq!(
++            s.get("title").unwrap().as_str(),
++            Some("auth \"refactor\" é ✓")
++        );
++        assert!(Json::parse("{\"a\":}").is_none());
++        assert!(Json::parse("[1,2] x").is_none());
++    }
++}
+diff --git a/src/greeter.rs b/src/greeter.rs
+index 2ca3ff2..f86d166 100644
+--- a/src/greeter.rs
++++ b/src/greeter.rs
+@@ -366,6 +366,7 @@ pub enum Dropdown {
      Keyboard,
      User,
      Session,
@@ -39,7 +743,7 @@ index 2ca3ff2..79cf2e7 100644
  }
  
  struct NameIndexPair {
-@@ -500,7 +523,7 @@ impl App {
+@@ -500,7 +501,7 @@ impl App {
              .get(&id)
              .map(|s| s.width)
              .unwrap_or(MAX_WIDTH);
@@ -48,7 +752,7 @@ index 2ca3ff2..79cf2e7 100644
              MAX_WIDTH
          } else {
              window_width
-@@ -512,26 +535,6 @@ impl App {
+@@ -512,26 +513,6 @@ impl App {
                  .and_then(|i| self.flags.user_datas.get(i))
                  .map(|user_data| user_data.time_applet_config.military_time)
                  .unwrap_or_default();
@@ -75,7 +779,7 @@ index 2ca3ff2..79cf2e7 100644
  
              //TODO: move code for custom dropdowns to libcosmic
              fn menu_checklist<'a>(
-@@ -614,10 +617,11 @@ impl App {
+@@ -614,10 +595,11 @@ impl App {
                          .height(16)
                          .center(),
                      )
@@ -89,17 +793,33 @@ index 2ca3ff2..79cf2e7 100644
              )
              .position(widget::popover::Position::Bottom);
              if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
-@@ -633,8 +637,7 @@ impl App {
+@@ -633,8 +615,7 @@ impl App {
              }
  
              let mut user_button = widget::popover(
 -                widget::button::custom(widget::icon::from_name("system-users-symbolic"))
 -                    .padding(12.0)
-+                widget::button::link("Switch user")
++                widget::button::link("Other user")
                      .on_press(Message::DropdownToggle(Dropdown::User)),
              )
              .position(widget::popover::Position::Bottom);
-@@ -727,137 +730,90 @@ impl App {
+@@ -675,6 +656,7 @@ impl App {
+             let mut session_button = widget::popover(
+                 widget::button::custom(widget::icon::from_name("application-menu-symbolic"))
+                     .padding(12.0)
++                    .class(theme::Button::Icon)
+                     .on_press(Message::DropdownToggle(Dropdown::Session)),
+             )
+             .position(widget::popover::Position::Bottom);
+@@ -696,6 +678,7 @@ impl App {
+                     "applications-accessibility-symbolic",
+                 ))
+                 .padding(12.0)
++                .class(theme::Button::Icon)
+                 .on_press(Message::DropdownToggle(Dropdown::Accessibility)),
+             )
+             .position(widget::popover::Position::Bottom);
+@@ -727,213 +710,166 @@ impl App {
  
              let accessibility_button = accessibility_dropdown;
  
@@ -110,7 +830,7 @@ index 2ca3ff2..79cf2e7 100644
 -                    widget::tooltip::Position::Top
 -                ),
 -                widget::tooltip(
-+            // Demesne: the controls sit in the bottom-right corner of the screen.
++            // Demesne: the controls sit on the shelf where the dock would be.
 +            let mut corner_row = widget::row::with_capacity(4)
 +                .spacing(8.0)
 +                .align_y(Alignment::Center)
@@ -123,6 +843,7 @@ index 2ca3ff2..79cf2e7 100644
                      widget::button::custom(widget::icon::from_name("input-keyboard-symbolic"))
 -                        .padding(12.0)
 +                        .padding(10.0)
++                        .class(theme::Button::Icon)
                          .on_press(Message::Common(common::Message::OnScreenKeyboard)),
                      text(fl!("on-screen-keyboard")),
                      widget::tooltip::Position::Top,
@@ -175,6 +896,7 @@ index 2ca3ff2..79cf2e7 100644
 +                let mut power_button = widget::popover(
 +                    widget::button::custom(widget::icon::from_name("system-shutdown-symbolic"))
 +                        .padding(10.0)
++                        .class(theme::Button::Icon)
 +                        .on_press(Message::DropdownToggle(Dropdown::Power)),
 +                )
 +                .position(widget::popover::Position::Bottom);
@@ -197,54 +919,65 @@ index 2ca3ff2..79cf2e7 100644
 -                button_row,
 -            ])
 -            .align_x(Alignment::Start)
--        };
++
++            (
++                input_button,
++                user_button,
++                corner_row,
++                military_time,
++            )
+         };
++        let (input_button, user_button, corner_row, military_time) = left_element;
++        let date_line = self.common.time.format_date();
  
 -        let right_element = {
 -            let mut column = widget::column::with_capacity(5)
 -                .spacing(12.0)
 -                .max_width(280.0);
--
++        use crate::demesne;
++        let first_name = self
++            .flags
++            .user_datas
++            .iter()
++            .find(|u| u.name == self.selected_username.username)
++            .map(|u| {
++                let full = if u.full_name.trim().is_empty() {
++                    &u.name
++                } else {
++                    &u.full_name
++                };
++                full.split_whitespace().next().unwrap_or(full).to_string()
++            })
++            .unwrap_or_default();
+ 
 -            let military_time = self
 -                .selected_username
 -                .data_idx
 -                .and_then(|i| self.flags.user_datas.get(i))
 -                .map(|user_data| user_data.time_applet_config.military_time)
-+            (
-+                input_button,
-+                user_button,
-+                corner_row,
-+                date_time_line(self, military_time),
-+            )
-+        };
-+        let (input_button, user_button, corner_row, date_line) = left_element;
-+
++        // The sheet: planet, "Welcome back, <name>", the date and the field.
 +        let content = {
-+            let mut column = widget::column::with_capacity(6).spacing(0.0);
-+
-+            column = column.push(
-+                text(date_line)
-+                    .size(15.0)
-+                    .class(theme::Text::Custom(muted_text)),
-+            );
-+            column = column.push(widget::space::vertical().height(Length::Fixed(12.0)));
-+
-+            let first_name = self
-+                .flags
-+                .user_datas
-+                .iter()
-+                .find(|u| u.name == self.selected_username.username)
-+                .map(|u| {
-+                    let full = if u.full_name.trim().is_empty() {
-+                        &u.name
-+                    } else {
-+                        &u.full_name
-+                    };
-+                    full.split_whitespace().next().unwrap_or(full).to_string()
-+                })
++            let mut column = widget::column::with_capacity(8)
++                .spacing(12.0)
++                .align_x(Alignment::Center);
++            let initial = first_name
++                .chars()
++                .next()
++                .map(|c| c.to_uppercase().to_string())
                  .unwrap_or_default();
 -            let space_height = match military_time {
 -                true => 63.0,
 -                false => 10.0,
++            let user_icon = self
++                .flags
++                .user_datas
++                .iter()
++                .zip(self.flags.user_icons.iter())
++                .find(|(u, _)| u.name == self.selected_username.username)
++                .and_then(|(_, icon)| icon.clone());
++            if !self.entering_name {
++                column = column.push(demesne::avatar(user_icon, initial));
++            }
 +            let title = if self.entering_name || first_name.is_empty() {
 +                String::from("Who's signing in?")
 +            } else {
@@ -254,8 +987,9 @@ index 2ca3ff2..79cf2e7 100644
 -            // Add top spacing for better visual appearance
 -            // Bottom of the password text input field should align with bottom of time widget
 -            column = column.push(widget::space::vertical().height(Length::Fixed(space_height)));
-+            column = column.push(widget::text::title1(title).size(40.0));
-+            column = column.push(widget::space::vertical().height(Length::Fixed(32.0)));
++            column = column
++                .push(demesne::text(title, 20.0, demesne::STRONG).font(cosmic::font::semibold()))
++                .push(demesne::text(date_line, 13.0, demesne::MUTED));
  
              match &self.socket_state {
                  SocketState::Pending => {
@@ -304,9 +1038,23 @@ index 2ca3ff2..79cf2e7 100644
 -                        }
 -                    }
                      if self.entering_name {
-                         column = column.push(
+-                        column = column.push(
++                        column = column.push(demesne::field(
                              widget::text_input(
-@@ -873,66 +829,118 @@ impl App {
+                                 fl!("type-username"),
+                                 self.selected_username.username.as_str(),
+                             )
+                             .id(USERNAME_ID.clone())
++                            .style(theme::TextInput::Inline)
+                             .on_input(|input| Message::EnterUser(false, input))
+-                            .on_submit(Message::Username),
+-                        )
++                            .on_submit(Message::Username)
++                            .width(Length::Fill),
++                            Some(Message::Username(self.selected_username.username.clone())),
++                        ));
+                     }
+                     if let Some((prompt, secret, value_opt)) = &self.common.prompt_opt
                          && !self.entering_name
                      {
                          match value_opt {
@@ -390,95 +1138,26 @@ index 2ca3ff2..79cf2e7 100644
 +                                if *secret {
 +                                    text_input = text_input.password()
                                  }
-+                                // The surrounding box draws the field; keep the input itself bare.
++                                // The pill draws the field; keep the input itself bare.
 +                                let text_input = text_input.style(theme::TextInput::Inline);
-+                                let initial = first_name
-+                                    .chars()
-+                                    .next()
-+                                    .map(|c| c.to_uppercase().to_string())
-+                                    .unwrap_or_default();
-+                                let user_icon = self
-+                                    .flags
-+                                    .user_datas
-+                                    .iter()
-+                                    .zip(self.flags.user_icons.iter())
-+                                    .find(|(u, _)| u.name == self.selected_username.username)
-+                                    .and_then(|(_, icon)| icon.clone());
-+                                let avatar_inner: Element<_> = match user_icon {
-+                                    Some(handle) => widget::image(handle)
-+                                        .width(Length::Fixed(32.0))
-+                                        .height(Length::Fixed(32.0))
-+                                        .border_radius([16.0; 4])
-+                                        .content_fit(iced::ContentFit::Cover)
-+                                        .into(),
-+                                    None => text(initial).size(14.0).into(),
-+                                };
-+                                let avatar = widget::container(avatar_inner)
-+                                    .width(Length::Fixed(32.0))
-+                                    .height(Length::Fixed(32.0))
-+                                    .center_x(Length::Fixed(32.0))
-+                                    .center_y(Length::Fixed(32.0))
-+                                    .class(theme::Container::custom(|theme| {
-+                                        let c = theme.cosmic();
-+                                        widget::container::Style {
-+                                            text_color: Some(
-+                                                c.background(theme.transparent).on.into(),
-+                                            ),
-+                                            background: Some(Background::Color(
-+                                                c.background(theme.transparent)
-+                                                    .component
-+                                                    .base
-+                                                    .into(),
-+                                            )),
-+                                            border: Border {
-+                                                radius: 16.0.into(),
-+                                                ..Default::default()
-+                                            },
-+                                            ..Default::default()
-+                                        }
-+                                    }));
-+                                let submit = widget::button::icon(
-+                                    widget::icon::from_name("go-up-symbolic").size(16),
-+                                )
-+                                .on_press(Message::Auth(Some(value.clone())));
-+                                column = column.push(
-+                                    widget::container(
-+                                        widget::row::with_capacity(3)
-+                                            .spacing(12.0)
-+                                            .align_y(Alignment::Center)
-+                                            .push(avatar)
-+                                            .push(text_input.width(Length::Fill))
-+                                            .push(submit),
-+                                    )
-+                                    .padding([12.0, 16.0])
-+                                    .class(
-+                                        theme::Container::custom(|theme| {
-+                                            let c = theme.cosmic();
-+                                            widget::container::Style {
-+                                                background: Some(Background::Color(
-+                                                    c.primary(theme.transparent).base.into(),
-+                                                )),
-+                                                border: Border {
-+                                                    radius: 14.0.into(),
-+                                                    width: 1.0,
-+                                                    color: c.accent.base.into(),
-+                                                },
-+                                                ..Default::default()
-+                                            }
-+                                        }),
-+                                    ),
-+                                );
++                                column = column.push(demesne::field(
++                                    text_input.width(Length::Fill),
++                                    Some(Message::Auth(Some(value.clone()))),
++                                ));
                              }
 +                            Some(_) => {}
                              None => {
 -                                // `value_opt == None` is used for non-interactive auth messages
 -                                // (e.g. PAM_TEXT_INFO via greetd). This is where fingerprint
 -                                // prompts typically come through, so show the message to the user.
+-                                column = column.push(widget::text(prompt));
 +                                // Non-interactive auth messages (e.g. fingerprint prompts).
-                                 column = column.push(widget::text(prompt));
++                                column = column
++                                    .push(demesne::text(prompt.clone(), 14.0, demesne::SECONDARY));
                              }
                          }
-@@ -949,35 +957,41 @@ impl App {
+                     }
+@@ -949,35 +885,39 @@ impl App {
                  }
              }
  
@@ -500,8 +1179,8 @@ index 2ca3ff2..79cf2e7 100644
 +                widget::row::with_capacity(2)
 +                    .spacing(8.0)
 +                    .align_y(Alignment::Center)
-+                    .push(widget::indeterminate_circular().size(16.0))
-+                    .push(widget::text(fl!("authenticating")))
++                    .push(widget::indeterminate_circular().size(14.0))
++                    .push(demesne::text(fl!("authenticating"), 13.0, demesne::SECONDARY))
 +                    .into()
              } else if let Some(error) = &self.common.error_opt {
 -                column = column.push(
@@ -512,80 +1191,44 @@ index 2ca3ff2..79cf2e7 100644
 -                    column = column.push(widget::text(""));
 -                }
 +                widget::text(error)
++                    .size(13.0)
 +                    .class(theme::Text::Custom(|theme| iced::widget::text::Style {
 +                        color: Some(theme.cosmic().destructive_color().into()),
 +                        ..Default::default()
 +                    }))
 +                    .into()
 +            } else if self.common.caps_lock {
-+                widget::text(fl!("caps-lock"))
-+                    .class(theme::Text::Custom(muted_text))
-+                    .into()
++                demesne::text(fl!("caps-lock"), 13.0, demesne::MUTED).into()
              } else {
 -                column = column.push(widget::text(""));
 -            }
-+                widget::text("").into()
++                widget::text("").size(13.0).into()
 +            };
-+            column = column.push(widget::space::vertical().height(Length::Fixed(12.0)));
 +            column = column.push(
 +                widget::row::with_capacity(4)
-+                    .spacing(16.0)
++                    .spacing(12.0)
 +                    .align_y(Alignment::Center)
 +                    .push(user_button)
 +                    .push(status)
 +                    .push(widget::space::horizontal().width(Length::Fill))
-+                    .push(input_button),
++                    .push_maybe((self.common.active_layouts.len() > 1).then_some(input_button)),
 +            );
  
              id_container(
 -                widget::container(column)
 -                    .align_x(Alignment::Center)
 -                    .width(Length::Fill),
-+                widget::container(column).width(Length::Fixed(620.0)),
++                demesne::sheet(column, 380.0),
                  if self.entering_name {
                      iced::id::Id::new("entering_name")
                  } else {
-@@ -986,43 +1000,68 @@ impl App {
+@@ -986,43 +926,80 @@ impl App {
              )
          };
  
 -        let menu = widget::layer_container(
 -            iced::widget::row![left_element, right_element].align_y(Alignment::Start),
-+        // Demesne Milky Way layout: the wallpaper shows as a band across the top
-+        // (drawn by the background surface); below it, the black of space holds the
-+        // greeting and the password field, with the mark bottom-left and the system
-+        // controls bottom-right.
-+        // The subsurface shrinks to its content, so size the band and panel in pixels.
-+        let screen = self
-+            .common
-+            .subsurface_outputs
-+            .get(&id)
-+            .and_then(|o| self.common.subsurface_rects.get(o))
-+            .map(|r| r.size())
-+            .unwrap_or(Size::new(1920.0, 1080.0));
-+        let band_height = (screen.height * BAND as f32 / 100.0).round();
-+        let panel_height = screen.height - band_height;
-+        let mark = widget::row::with_capacity(2)
-+            .spacing(12.0)
-+            .align_y(Alignment::Center)
-+            .push(widget::text("d.").size(18.0).font(cosmic::font::bold()))
-+            .push(widget::text("Demesne · Milky Way").size(14.0));
-+        let bottom_row = widget::row::with_capacity(3)
-+            .align_y(Alignment::Center)
-+            .push(mark)
-+            .push(widget::space::horizontal().width(Length::Fill))
-+            .push(corner_row);
-+        let panel = widget::container(
-+            widget::column::with_capacity(4)
-+                .push(widget::space::vertical().height(Length::Fixed(40.0)))
-+                .push(
-+                    widget::container(content)
-+                        .width(Length::Fill)
-+                        .align_x(Alignment::Center),
-+                )
-+                .push(widget::space::vertical().height(Length::Fill))
-+                .push(bottom_row),
-         )
+-        )
 -        .layer(cosmic::cosmic_theme::Layer::Background)
 -        .padding(16)
 -        .class(cosmic::theme::Container::Custom(Box::new(
@@ -600,51 +1243,101 @@ index 2ca3ff2..79cf2e7 100644
 -                ));
 -                appearance.border = iced::Border::default().rounded(16);
 -                appearance
--            },
++        // Demesne "part of the desktop" layout: the blurred wallpaper and veil are
++        // drawn by the background surface; this one holds the Islands top bar, the
++        // sheet in the middle and, where the dock sits, a shelf with the session,
++        // on-screen keyboard, accessibility and power controls.
++        // The subsurface shrinks to its content, so it is sized in pixels.
++        let screen = self
++            .common
++            .subsurface_outputs
++            .get(&id)
++            .and_then(|o| self.common.subsurface_rects.get(o))
++            .map(|r| r.size())
++            .unwrap_or(Size::new(1920.0, 1080.0));
++        let has_status =
++            self.common.network_icon_opt.is_some() || self.common.power_info_opt.is_some();
++        let mut status_row = widget::row::with_capacity(2)
++            .spacing(14.0)
++            .align_y(Alignment::Center);
++        if let Some(network_icon) = self.common.network_icon_opt.as_ref() {
++            status_row = status_row.push(network_icon.clone());
++        }
++        if let Some((power_icon, power_percent)) = &self.common.power_info_opt {
++            status_row = status_row.push(
++                widget::row::with_capacity(2)
++                    .spacing(5.0)
++                    .align_y(Alignment::Center)
++                    .push(power_icon.clone())
++                    .push(demesne::text(format!("{:.0}%", power_percent), 13.0, demesne::SECONDARY)),
++            );
++        }
++        let top_bar = demesne::top_bar(
++            demesne::island(
++                widget::row::with_capacity(2)
++                    .spacing(10.0)
++                    .align_y(Alignment::Center)
++                    .push(demesne::mark())
++                    .push(demesne::text("Demesne", 13.0, demesne::SECONDARY)),
++                false,
++            ),
++            demesne::island(
++                widget::row::with_capacity(2)
++                    .spacing(10.0)
++                    .align_y(Alignment::Center)
++                    .push(
++                        demesne::text(self.common.time.format_date(), 13.0, demesne::STRONG)
++                            .font(cosmic::font::semibold()),
++                    )
++                    .push(demesne::text(
++                        self.common.time.format_time(military_time),
++                        13.0,
++                        demesne::MUTED,
++                    )),
++                false,
++            ),
++            if has_status {
++                demesne::island(status_row, false)
++            } else {
++                widget::space::horizontal().width(Length::Shrink).into()
+             },
 -        )))
 -        .width(Length::Fixed(MAX_WIDTH));
 -        let menu = if let Some(t) = self.common.rectangle_tracker.as_ref() {
 -            Element::from(t.container((id, false), menu))
-+        .padding([0.0, 28.0, 20.0, 36.0])
-+        .width(Length::Fixed(screen.width))
-+        .height(Length::Fixed(panel_height))
-+        .class(theme::Container::custom(|theme| {
-+            let c = theme.cosmic();
-+            widget::container::Style {
-+                text_color: Some(c.background(theme.transparent).on.into()),
-+                icon_color: Some(c.background(theme.transparent).on.into()),
-+                background: Some(Background::Color(
-+                    c.background(theme.transparent).base.into(),
-+                )),
-+                ..Default::default()
-+            }
-+        }));
-+        let panel = if let Some(t) = self.common.rectangle_tracker.as_ref() {
-+            Element::from(t.container((id, false), panel))
++        );
++        let front = widget::column::with_capacity(6)
++            .align_x(Alignment::Center)
++            .width(Length::Fixed(screen.width))
++            .height(Length::Fixed(screen.height))
++            .push(top_bar)
++            .push(widget::space::vertical().height(Length::FillPortion(2)))
++            .push(content)
++            .push(widget::space::vertical().height(Length::FillPortion(3)))
++            .push(demesne::shelf(corner_row.padding([0.0, 6.0])))
++            .push(widget::space::vertical().height(Length::Fixed(22.0)));
++        let menu: Element<_> = if let Some(t) = self.common.rectangle_tracker.as_ref() {
++            Element::from(t.container((id, false), front))
          } else {
 -            menu.into()
-+            panel.into()
++            front.into()
          };
-         let menu = widget::container(widget::column::with_children(vec![
-             widget::space::vertical()
+-        let menu = widget::container(widget::column::with_children(vec![
+-            widget::space::vertical()
 -                .height(Length::FillPortion(1))
 -                .into(),
 -            menu,
 -            widget::space::vertical()
 -                .height(Length::FillPortion(4))
-+                .height(Length::Fixed(band_height))
-                 .into(),
-+            panel,
-         ]))
+-                .into(),
+-        ]))
 -        .width(Length::Fill)
 -        .height(Length::Fill)
 -        .align_x(Alignment::Center);
-+        .width(Length::Fixed(screen.width))
-+        .height(Length::Fixed(screen.height));
  
          // TODO make these opaque?
          let popover = widget::popover(menu).modal(true);
-@@ -1293,17 +1332,11 @@ impl cosmic::Application for App {
+@@ -1293,17 +1270,11 @@ impl cosmic::Application for App {
                          let unwrapped_size = size
                              .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
                              .unwrap_or((1920, 1080));
@@ -667,7 +1360,7 @@ index 2ca3ff2..79cf2e7 100644
                          self.common.window_size.insert(
                              surface_id,
                              Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
-@@ -1908,7 +1941,7 @@ impl cosmic::Application for App {
+@@ -1908,7 +1879,7 @@ impl cosmic::Application for App {
                      tracing::error!("Randr error: {err}");
                  }
              },
@@ -676,7 +1369,7 @@ index 2ca3ff2..79cf2e7 100644
                  let Some(subsurface_id) = self
                      .surface_id_pairs
                      .iter()
-@@ -1917,11 +1950,9 @@ impl cosmic::Application for App {
+@@ -1917,11 +1888,9 @@ impl cosmic::Application for App {
                      tracing::error!("Failed to find subsurface menu id");
                      return Task::none();
                  };
@@ -691,7 +1384,7 @@ index 2ca3ff2..79cf2e7 100644
                  return reposition_subsurface(*subsurface_id, loc.x as i32, loc.y as i32);
              }
          }
-@@ -1940,10 +1971,24 @@ impl cosmic::Application for App {
+@@ -1940,11 +1909,23 @@ impl cosmic::Application for App {
              .surface_images
              .get(&surface_id)
              .unwrap_or(&self.common.fallback_background);
@@ -699,24 +1392,34 @@ index 2ca3ff2..79cf2e7 100644
 -            .content_fit(iced::ContentFit::Cover)
 -            .width(Length::Fill)
 -            .height(Length::Fill)
-+        widget::column::with_capacity(2)
-+            .push(
-+                widget::image(img)
-+                    .content_fit(iced::ContentFit::Cover)
-+                    .width(Length::Fill)
-+                    .height(Length::FillPortion(BAND)),
-+            )
-+            .push(
-+                widget::container(widget::space::vertical())
-+                    .width(Length::Fill)
-+                    .height(Length::FillPortion(BAND_BELOW))
-+                    .class(theme::Container::custom(|theme| widget::container::Style {
-+                        background: Some(Background::Color(
-+                            theme.cosmic().background(theme.transparent).base.into(),
-+                        )),
-+                        ..Default::default()
-+                    })),
-+            )
-             .into()
+-            .into()
++        // Demesne: the blurred wallpaper under the overview's veil, all over.
++        iced::widget::stack![
++            widget::image(img)
++                .content_fit(iced::ContentFit::Cover)
++                .width(Length::Fill)
++                .height(Length::Fill),
++            widget::container(widget::space::vertical())
++                .width(Length::Fill)
++                .height(Length::Fill)
++                .class(theme::Container::custom(|_| widget::container::Style {
++                    background: Some(Background::Color(iced::Color::from_rgba8(5, 6, 10, 0.45))),
++                    ..Default::default()
++                })),
++        ]
++        .width(Length::Fill)
++        .height(Length::Fill)
++        .into()
      }
  
+     fn subscription(&self) -> Subscription<Self::Message> {
+diff --git a/src/lib.rs b/src/lib.rs
+index 91736b9..a1c294f 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -22,3 +22,5 @@ mod networkmanager;
+ mod upower;
+ 
+ mod time;
++
++mod demesne;
