@@ -1143,7 +1143,7 @@ class Composer(Gtk.Application):
         self.input.get_buffer().set_text("")
         self.picker.set_reveal_child(False)
         if self.targets:
-            text = text + target_context(self.targets)
+            text = text + target_context(self.targets, self.workspace)
             self.glow_targets = self.targets
             self.targets = []
             self._fill_chips()
@@ -1334,7 +1334,7 @@ class Composer(Gtk.Application):
         sub, rest = cc
         if sub == "open" and rest:
             self.apps_app = app_title(" ".join(rest))
-        self.apps_step = APP_STEPS.get(sub, self.apps_step or "Working")
+        self.apps_step = APP_STEPS.get(sub, getattr(self, "apps_step", None) or "Working")
         if not getattr(self, "using_apps", False) and sub not in ("stop", "status", "--help", "-h"):
             self.using_apps = True
             if pulse_running():
@@ -2115,10 +2115,27 @@ def animate(widget):
     return GLib.timeout_add(1000 // ANIMATION_FPS, tick)
 
 
-def target_context(targets):
-    """What the agent is told about the things Mike pointed at."""
+def target_context(targets, workspace=None):
+    """What the agent is told about the things Mike pointed at.
+
+    The pictures are saved under ~/.local/state, which the agent can't open
+    (it works inside the chat's folder), so each one is copied into that
+    folder as .demesne-pointed-N.png for view_image."""
+    import shutil
+    copied = []
+    for t in targets:
+        pic = t.get("picture")
+        if pic and workspace:
+            dest = pathlib.Path(workspace) / f".demesne-pointed-{t.get('n', 1)}.png"
+            try:
+                shutil.copyfile(pic, dest)
+                t = dict(t, picture=dest.name)
+            except OSError:
+                pass
+        copied.append(t)
+    targets = copied
     lines = ["The user pointed at these on their Demesne desktop (Fedora, COSMIC) while asking. "
-             "Positions are logical screen pixels from the top left. Look at each picture before "
+             "Positions are logical screen pixels from the top left. Look at each picture with view_image before "
              "acting; change things through the app's or COSMIC's own settings and config "
              "(~/.config/cosmic) where you can, and say plainly if something can't be changed."]
     for t in targets:

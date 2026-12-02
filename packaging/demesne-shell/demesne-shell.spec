@@ -92,6 +92,10 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 * Wed Dec 02 2026 Demesne Developers - 0.1-21
 - Stepping aside now notices app use: the engine sends a tool's arguments as
   JSON text, which 0.1-20 skipped, so the composer and cards stayed up.
+- Fix a crash on the first app step (apps_step read before it was set).
+- Point at anything: the pictures are copied into the chat's folder as
+  .demesne-pointed-N.png, because the agent can't open ~/.local/state and
+  answered "I couldn't view the selected window".
 
 * Wed Dec 02 2026 Demesne Developers - 0.1-20
 - The composer steps aside while the agent uses apps: once it opens its own
