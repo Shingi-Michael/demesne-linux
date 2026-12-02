@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        20
+Release:        22
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -15,7 +15,7 @@ Requires:       python3dist(markdown-it-py)
 Requires:       gtk4
 Requires:       gtk4-layer-shell
 Requires:       demesne-engine >= 0.1-2
-Requires:       demesne-dock >= 0.1-4
+Requires:       demesne-dock >= 0.1-9
 Requires:       at-spi2-core
 # Screenshots: the clipboard; recordings: GStreamer (rawvideoparse,
 # videoconvert, vp8enc, webmmux) and gst-launch-1.0.
@@ -89,10 +89,24 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
-* Wed Dec 02 2026 Demesne Developers - 0.1-20
+* Wed Dec 02 2026 Demesne Developers - 0.1-22
 - Providers: while a browser sign-in waits, the composer shows "Open the
   sign-in page" and "Copy the link", so a browser that didn't open (or opened
   out of sight) no longer leaves you stuck on "Waiting for browser".
+
+* Wed Dec 02 2026 Demesne Developers - 0.1-21
+- Stepping aside now notices app use: the engine sends a tool's arguments as
+  JSON text, which 0.1-20 skipped, so the composer and cards stayed up.
+- Fix a crash on the first app step (apps_step read before it was set).
+- Point at anything: the pictures are copied into the chat's folder as
+  .demesne-pointed-N.png, because the agent can't open ~/.local/state and
+  answered "I couldn't view the selected window".
+
+* Wed Dec 02 2026 Demesne Developers - 0.1-20
+- The composer steps aside while the agent uses apps: once it opens its own
+  screen, the composer and cards hide so you can watch; the top bar's island
+  shows the app and step, a click on it (or Super) peeks at the chat, and
+  the composer comes back with the result when the turn ends.
 
 * Tue Dec 01 2026 Demesne Developers - 0.1-19
 - The composer's light (and the pointed-at glow) redraws 20 times a second

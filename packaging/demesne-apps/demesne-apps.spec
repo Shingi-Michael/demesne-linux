@@ -12,7 +12,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       demesne-cli
 Requires:       demesne-logos
-Requires:       demesne-shell >= 0.1-20
+Requires:       demesne-shell >= 0.1-22
 Requires:       gtk4-layer-shell
 Requires:       demesne-search
 
