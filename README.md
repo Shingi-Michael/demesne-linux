@@ -27,29 +27,77 @@ More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design
 
 ## Using it
 
-- **Super+A** opens the app library. **Super+Shift+D** starts your default agent in `~/Work`. **Agents** (in the dock) shows what's
-  running, with a stop button and a *Stop all* kill switch. **Ledger** shows what agents did,
-  with an Undo for each session.
-- First login runs **Welcome** ("Claim your demesne"): pick an agent (or none), privacy
-  defaults and light or dark.
-- `demesne` is the one command: `agent`, `charter`, `ledger`, `undo`, `update`, `model`,
+| Keys | What happens |
+| --- | --- |
+| **Super** | The composer: a glass bar over whatever is open. Say what to do, pick the model and folder. |
+| **Super Space** | Quick search: apps, files, Settings, Ledger, sums, or Ask Demesne. |
+| **Super+.** | Point at anything on screen and ask about it. |
+| **Super+A** | The app library. |
+| **Super+Shift+D** | Start your default agent in `~/Work`. |
+| **Super+Shift+A** / **Super+Shift+L** | Agents (what's running, with *Stop all*) and Ledger (what agents did, with Undo). |
+| **Print**, **Super+Shift+S** / **Super+Shift+R** | Screenshot / record the screen (press again to stop). |
+
+- First boot says hello, makes your account, then the composer shows you round: sign in
+  to a provider (or pick a local model, or none), allow your first ask, learn the keys.
+- `demesne` is the one command: `update`, `undo`, `agent`, `charter`, `ledger`, `model`,
   `theme`, `version`. Run `demesne help`.
 
-## Build and run on an Apple Silicon Mac
+## Install
+
+There is no installer or downloadable image yet: Demesne is built from this repository
+and runs in a virtual machine. The supported setup is an Apple Silicon Mac, with the
+image built in a Lima VM and run in UTM (GPU accelerated). An x86_64 image builds in CI
+but isn't tested on real hardware.
+
+### 1. Get the tools and the code
 
 ```sh
 brew install lima qemu
 brew install --cask utm
-limactl start --name=demesne-builder lima/demesne-builder.yaml
-limactl shell demesne-builder bash /Users/$USER/Projects/demesne/scripts/build-packages.sh
-limactl shell demesne-builder bash /Users/$USER/Projects/demesne/scripts/build-overrides.sh
-limactl shell demesne-builder bash /Users/$USER/Projects/demesne/scripts/build.sh --profile desktop
-scripts/run-desktop-mac.sh        # makes a GPU-accelerated UTM VM and starts it
+git clone https://github.com/Shingi-Michael/demesne-linux ~/Projects/demesne
+cd ~/Projects/demesne
 ```
 
-The builder VM mounts this folder at the same path as on macOS; adjust the paths if your
-checkout lives elsewhere. `build-packages.sh` builds Demesne's own RPMs (`packaging/`),
-`build-overrides.sh` rebuilds the few patched Fedora packages (`overrides/`).
+Clone into `~/Projects/demesne` exactly: the builder VM mounts that folder
+(`lima/demesne-builder.yaml`), and the scripts expect it at the same path inside.
+
+### 2. Build the image
+
+```sh
+limactl start --name=demesne-builder lima/demesne-builder.yaml   # once; Fedora 45 + mkosi
+B="limactl shell demesne-builder bash $HOME/Projects/demesne/scripts"
+$B/build-engine.sh                 # the composer's engine (needs bun on PATH, see below)
+$B/build-packages.sh               # Demesne's own RPMs (packaging/)
+$B/build-overrides.sh              # patched COSMIC packages (overrides/), slow the first time
+$B/build.sh --profile desktop      # the image, into mkosi.output/
+```
+
+- `build-engine.sh` needs [bun](https://bun.sh) in the builder (CI uses 1.4.4):
+  `limactl shell demesne-builder bash -c 'curl -fsSL https://bun.sh/install | bash -s bun-v1.4.4 && sudo ln -sf ~/.bun/bin/bun /usr/local/bin/bun'`.
+  Without the engine, `build-packages.sh` skips `demesne-engine` and the composer has
+  nothing to talk to.
+- The first full build takes a while (the dock and the COSMIC overrides are Rust); later
+  builds reuse those parts. `limactl stop demesne-builder` gives its memory back.
+
+### 3. Run it
+
+```sh
+scripts/run-desktop-mac.sh           # makes the "Demesne 0.2 preview" UTM VM on first use and starts it
+scripts/run-desktop-mac.sh --fresh   # rebuild the VM from the latest image (first boot again)
+```
+
+First boot asks for your name and a password and makes your account.
+
+### Keeping it up to date
+
+Inside Demesne, `demesne update` snapshots the system, then upgrades everything: Fedora's
+packages, and Demesne's own from the repository GitHub publishes on every merge to `main`
+(`https://shingi-michael.github.io/demesne-linux/rpm/fedora/45/<arch>/`, set up by
+`demesne-release`). `demesne undo --list` shows the snapshots if an update goes wrong.
+Packages are not signed yet. A new image (`--fresh`) is only needed for changes to the
+image itself, such as partitions or first-boot setup.
+
+## Build options
 
 | Profile | Image (`mkosi.output/`) | Use |
 | --- | --- | --- |
@@ -59,10 +107,12 @@ checkout lives elsewhere. `build-packages.sh` builds Demesne's own RPMs (`packag
 
 ### Developing in the VM
 
+- **Testing a change without waiting for GitHub:** build the packages in the builder
+  (`build-packages.sh`, or `build-overrides.sh <package>`), copy `mkosi.packages/*.rpm`
+  into the shared folder on the Mac, and inside the VM `sudo dnf reinstall ~/Shared/*.rpm`.
 - **Snapshots:** `scripts/vm-snapshot.sh save|list|restore <name>`.
-- **Shared folder:** `~/DemesneShared` on the Mac is `~/Shared` inside Demesne.
-- **Updates:** `demesne update` inside the VM pulls Demesne's packages from the repository
-  GitHub publishes (`.github/workflows/publish-rpms.yml`), snapshotting first.
+- **Shared folder:** `~/<VM name>Shared` on the Mac (`~/Demesne-0.2-previewShared` for the
+  default VM) is `~/Shared` inside Demesne.
 - **Tests:** `tests/keep-ci.sh` (sandbox, Steward, local ports; also runs in CI) and
   `tests/run-vm-tests.sh` (Keep + Undo inside a headless dev image, never in UTM).
 
@@ -73,7 +123,11 @@ checkout lives elsewhere. `build-packages.sh` builds Demesne's own RPMs (`packag
 | `mkosi.conf`, `mkosi.conf.d/`, `mkosi.profiles/` | Image definitions |
 | `packaging/demesne-release` | os-release, issue, motd, package repo; replaces fedora-release |
 | `packaging/demesne-cli` | `demesne` command, Keep, Steward, Ledger, theme and model tools, default charters |
-| `packaging/demesne-apps` | Welcome, Agents, Ledger and System Monitor apps (GTK 4), shortcuts |
+| `packaging/demesne-apps` | Welcome, Agents, Ledger and System Monitor apps (GTK 4), keyboard shortcuts |
+| `packaging/demesne-shell` | The composer (Super), Point (Super+.), the screenshot Lens, Settings' Demesne pages |
+| `packaging/demesne-engine` | The composer's engine (`demesned` from the Demesne app), built by `scripts/build-engine.sh` |
+| `packaging/demesne-dock` | The slim dock, top bar islands and agent planets (Rust) |
+| `packaging/demesne-automation` | Errands, computer use and "While you were away" |
 | `packaging/demesne-search` | Quick search on Super Space: apps, files, Settings, Ledger, sums, Ask Demesne |
 | `packaging/demesne-themes` | Milky Way Night / Dawn themes, wallpapers, boot splashes |
 | `packaging/demesne-logos` | The mark as system logos and icons |
