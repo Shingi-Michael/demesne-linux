@@ -415,6 +415,19 @@ fn main() {
     }
 
     if cmd == "windows" {
+        // cosmic-comp sends a window's cosmic details (state, geometry) on its
+        // next refresh, after the roundtrip that asked for them; without this
+        // wait every window comes back without a position and the list is
+        // empty, so Point at anything only ever offers the whole screen.
+        let started = std::time::Instant::now();
+        while let Some(tl) = app.toplevels.as_ref() {
+            let waiting = tl.toplevels().any(|t| t.geometry.is_empty() && t.state.is_empty());
+            if !waiting || started.elapsed() > std::time::Duration::from_millis(600) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            queue.roundtrip(&mut app).expect("roundtrip");
+        }
         if app.toplevels.is_none() {
             eprintln!("demesne-look: this compositor doesn't share window positions");
         }

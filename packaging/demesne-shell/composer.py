@@ -1148,6 +1148,9 @@ class Composer(Gtk.Application):
             self.targets = []
             self._fill_chips()
 
+        if not self.session_id:
+            text = text + apps_context()
+
         def go():
             sid = self.session_id
             if not sid:
@@ -2027,8 +2030,44 @@ def target_context(targets):
     return TARGET_OPEN + "\n".join(lines) + TARGET_CLOSE
 
 
+APPS_OPEN, APPS_CLOSE = "\n\n<using-apps>\n", "\n</using-apps>"
+
+
+def apps_context():
+    """How the agent can use apps, told once at the start of each chat.
+
+    Without this the agent only has files and commands, and asked to "open the
+    Text Editor and type ..." it says it can't use apps. demesne-computer (from
+    demesne-automation, the same screen errands use) gives it its own small
+    desktop: a window on this one that the user can watch and take over."""
+    import shutil
+    if not shutil.which("demesne-computer"):
+        return ""
+    s = "composer"
+    return APPS_OPEN + "\n".join([
+        "You can use apps on this Demesne computer (Fedora, COSMIC), not only files and commands. "
+        "When the user asks you to do something in an app, or it needs one, use your own screen: "
+        "a window on their desktop they can watch (a click in it takes over).",
+        f"  demesne-computer start --session {s}             once, before the first app",
+        f"  demesne-computer open APP --session {s}          Firefox, Files, Text Editor, Terminal, or a .desktop id",
+        f"  demesne-computer look --session {s}              windows and numbered things to click or type in",
+        f"  demesne-computer click N --session {s}           thing N from the last look, or X,Y from a screenshot",
+        f'  demesne-computer type "TEXT" --session {s}       into whatever has focus (click a field first)',
+        f"  demesne-computer keys ctrl+s --session {s}       key presses: Return, Tab, ctrl+l, ctrl+a ...",
+        f"  demesne-computer screenshot FILE --session {s}   then look at the picture; COSMIC apps don't list their"
+        " buttons, so click those by X,Y",
+        f"  demesne-computer stop --session {s}              when you are done",
+        "Run one command at a time and look again after anything changes the screen. Apps you open there "
+        "use the user's real files. If a command says \"taken over\", the user is using that screen: stop "
+        "and say what is left. Say plainly if something can't be done this way.",
+    ]) + APPS_CLOSE
+
+
 def split_target_context(content):
     """The sentence as typed, and the names of what was pointed at."""
+    if APPS_OPEN.strip() in content:
+        before, _, after = content.partition(APPS_OPEN.strip())
+        content = before.rstrip() + after.partition(APPS_CLOSE.strip())[2]
     if TARGET_OPEN.strip() not in content:
         return content, []
     text, _, rest = content.partition(TARGET_OPEN.strip())
