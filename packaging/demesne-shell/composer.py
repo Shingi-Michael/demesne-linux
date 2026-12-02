@@ -2052,7 +2052,14 @@ APP_NAMES = {"CosmicEdit": "Text Editor", "CosmicFiles": "Files", "CosmicTerm": 
 
 def computer_call(name, args):
     """('open', ['Text Editor']) for a demesne-computer command the agent runs, else None."""
-    if name != "run_command" or not isinstance(args, dict):
+    if name != "run_command":
+        return None
+    if isinstance(args, str):  # the engine sends tool arguments as JSON text
+        try:
+            args = json.loads(args or "{}")
+        except ValueError:
+            return None
+    if not isinstance(args, dict):
         return None
     words = args.get("argv")
     if not isinstance(words, list):
