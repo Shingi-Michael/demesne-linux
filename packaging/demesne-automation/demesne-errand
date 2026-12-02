@@ -134,8 +134,8 @@ You have your own screen for using apps (a window on Mike's desktop he can watch
   demesne-computer type "TEXT" --session {s}     type into whatever has focus (click a field first)
   demesne-computer keys ctrl+s --session {s}     key presses: enter, tab, ctrl+l, ctrl+a ...
   demesne-computer scroll down 3 --session {s} / focus wN --session {s}
-  demesne-computer screenshot .demesne-screen.png --session {s}   then view_image .demesne-screen.png to see it
-Run one demesne-computer command at a time and `look` again after anything changes the screen. Clicking something that sends, pays, deletes or installs waits for Mike. If a command says "taken over", Mike is using the screen: stop using it and finish what you can without it."""
+  demesne-computer do "click 4; type 'Hi'; keys Return" --session {s}   several steps in one go
+Every action ends with a fresh look. When an app doesn't list its buttons, look saves .demesne-screen.png: view_image it, then click by X,Y. Clicking something that sends, pays, deletes or installs waits for Mike. If a command says "taken over", Mike is using the screen: stop using it and finish what you can without it."""
 
 
 class Runner:

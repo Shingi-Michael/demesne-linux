@@ -241,6 +241,34 @@ def computer_command(arguments):
     return words[1], words[2:]
 
 
+def do_clicks(rest):
+    """The click targets in `demesne-computer do "click 4; type hi; click 9"`
+    (each as click_label's argument list), or None if the steps can't be read."""
+    import shlex
+    session = []
+    if "--session" in rest:
+        i = rest.index("--session")
+        session = ["--session", rest[i + 1]] if i + 1 < len(rest) else []
+    steps = [w for w in rest if not w.startswith("--") and w not in session]
+    if not steps:
+        return None
+    try:
+        lex = shlex.shlex(steps[0], posix=True, punctuation_chars=";")
+        lex.whitespace_split = True
+        toks = list(lex)
+    except ValueError:
+        return None
+    out, cur = [], []
+    for tok in toks + [";"]:
+        if tok == ";":
+            if cur and cur[0] == "click":
+                out.append([w for w in cur[1:] if not w.startswith("--")][:1] + session)
+            cur = []
+        else:
+            cur.append(tok)
+    return out
+
+
 def click_label(rest):
     """What `demesne-computer click N` would hit, from that session's last look."""
     session = None
@@ -273,11 +301,21 @@ def group_of(tool_name, arguments=None):
             sub, rest = cc
             if sub in COMPUTER_READ:
                 return "read"
-            if sub == "click":
-                label = click_label(rest)
+            clicks = [rest] if sub == "click" else do_clicks(rest) if sub == "do" else []
+            if clicks is None:
+                return "other"  # a `do` we can't read: wait
+            for c in clicks:
+                label = click_label(c)
                 if label == "unknown target":
                     return "other"  # can't tell what it would hit: wait
-                return risky_action({"target": label}) or "apps"
+                risky = risky_action({"target": label})
+                if risky:
+                    return risky
+            if sub == "do":
+                # Typed text and keys count too: `do "type Send; keys Return"`.
+                risky = risky_action({"text": " ".join(rest)})
+                if risky:
+                    return risky
             return "apps"
     for g, names in GROUPS.items():
         if tool_name in names:
