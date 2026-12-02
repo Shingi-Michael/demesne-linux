@@ -667,7 +667,7 @@ class Composer(Gtk.Application):
         if not self.window.is_active() and self.window.get_visible():
             self.picker.set_reveal_child(False)
             self.window.set_visible(False)
-            if not (self.working or self.ask):
+            if not (self.working or self.ask) or getattr(self, "using_apps", False):
                 self.cards_window.set_visible(False)
             self._reload_if_idle()
         return False
@@ -1143,7 +1143,7 @@ class Composer(Gtk.Application):
         self.input.get_buffer().set_text("")
         self.picker.set_reveal_child(False)
         if self.targets:
-            text = text + target_context(self.targets)
+            text = text + target_context(self.targets, self.workspace)
             self.glow_targets = self.targets
             self.targets = []
             self._fill_chips()
@@ -1213,7 +1213,9 @@ class Composer(Gtk.Application):
                     self.response.add_css_class("failed")
             elif self.turn_id:
                 self._turn_foot(kind)
-            if self.window.get_visible():
+            if self._apps_done():
+                self.show()  # back with the result after using apps
+            elif self.window.get_visible():
                 self.refresh_engine()
             else:  # put away mid-turn: the cards go once it is done
                 self.cards_window.set_visible(False)
@@ -1237,6 +1239,8 @@ class Composer(Gtk.Application):
             "capacity": getattr(self, "capacity", 0),
             "model": self.model,
             "ask": ask,
+            "app": (getattr(self, "apps_app", None) or "apps") if getattr(self, "using_apps", False) else None,
+            "step": getattr(self, "apps_step", None) if getattr(self, "using_apps", False) else None,
             "updated": time.time(),
         }
         if data == getattr(self, "_pulse_last", None):
@@ -1315,6 +1319,36 @@ class Composer(Gtk.Application):
         self._ensure_steps().append(row)
         self.steps[p.get("toolCallId")] = (name, result, tool_target(name, p.get("arguments")), self._now())
         self._scroll_down()
+        self._track_apps(name, p.get("arguments"))
+
+    # ---- stepping aside while the agent uses apps ---------------------
+    # Once the agent opens its own screen (demesne-computer), the composer
+    # and its cards get out of the way so you can watch it work. The top
+    # bar's middle island shows the app and the step; a click on it (or
+    # Super) peeks at the chat, and clicking elsewhere puts it away again.
+    # When the turn ends the composer comes back with the result.
+    def _track_apps(self, name, args):
+        cc = computer_call(name, args)
+        if not cc:
+            return
+        sub, rest = cc
+        if sub == "open" and rest:
+            self.apps_app = app_title(" ".join(rest))
+        self.apps_step = APP_STEPS.get(sub, getattr(self, "apps_step", None) or "Working")
+        if not getattr(self, "using_apps", False) and sub not in ("stop", "status", "--help", "-h"):
+            self.using_apps = True
+            if pulse_running():
+                self.picker.set_reveal_child(False)
+                self.window.set_visible(False)
+                self.cards_window.set_visible(False)
+        self._write_pulse()
+
+    def _apps_done(self):
+        if not getattr(self, "using_apps", False):
+            return False
+        self.using_apps = False
+        self.apps_app = self.apps_step = None
+        return True
 
     def _now(self):
         return getattr(self, "_ev_time", None) or time.time()
@@ -2008,6 +2042,61 @@ class TargetGlow(Gtk.DrawingArea):
 TARGET_OPEN, TARGET_CLOSE = "\n\n<pointed-at>\n", "\n</pointed-at>"
 
 
+APP_STEPS = {"start": "Starting", "open": "Opening", "look": "Looking", "screenshot": "Looking",
+             "click": "Clicking", "type": "Typing", "keys": "Pressing keys", "scroll": "Scrolling",
+             "focus": "Switching windows", "do": "Working", "stop": "Finishing"}
+APP_NAMES = {"CosmicEdit": "Text Editor", "CosmicFiles": "Files", "CosmicTerm": "Terminal",
+             "CosmicSettings": "Settings", "CosmicStore": "Store", "firefox": "Firefox", "notes": "Notes",
+             "browser": "Firefox", "web": "Firefox", "editor": "Text Editor"}
+
+
+def computer_call(name, args):
+    """('open', ['Text Editor']) for a demesne-computer command the agent runs, else None."""
+    if name != "run_command":
+        return None
+    if isinstance(args, str):  # the engine sends tool arguments as JSON text
+        try:
+            args = json.loads(args or "{}")
+        except ValueError:
+            return None
+    if not isinstance(args, dict):
+        return None
+    words = args.get("argv")
+    if not isinstance(words, list):
+        import shlex
+        try:
+            words = shlex.split(str(args.get("command") or args.get("cmd") or ""))
+        except ValueError:
+            return None
+    words = [str(w) for w in words]
+    if words[:2] in (["bash", "-c"], ["sh", "-c"]) and len(words) > 2:
+        import shlex
+        try:
+            words = shlex.split(words[2])
+        except ValueError:
+            return None
+    if not words or pathlib.Path(words[0]).name != "demesne-computer" or len(words) < 2:
+        return None
+    rest, skip = [], False
+    for w in words[2:]:
+        if skip:
+            skip = False
+        elif w == "--session":
+            skip = True
+        elif not w.startswith("--"):
+            rest.append(w)
+    return words[1], rest
+
+
+def app_title(app):
+    """'text editor' -> 'Text Editor', 'com.system76.CosmicEdit' -> 'Text Editor'."""
+    app = app.strip().removesuffix(".desktop")
+    last = app.split(".")[-1] if "." in app else app
+    if last in APP_NAMES or last.lower() in APP_NAMES:
+        return APP_NAMES.get(last) or APP_NAMES[last.lower()]
+    return " ".join(w[:1].upper() + w[1:] for w in last.replace("-", " ").split()) or "apps"
+
+
 ANIMATION_FPS = 20
 
 
@@ -2026,10 +2115,27 @@ def animate(widget):
     return GLib.timeout_add(1000 // ANIMATION_FPS, tick)
 
 
-def target_context(targets):
-    """What the agent is told about the things Mike pointed at."""
+def target_context(targets, workspace=None):
+    """What the agent is told about the things Mike pointed at.
+
+    The pictures are saved under ~/.local/state, which the agent can't open
+    (it works inside the chat's folder), so each one is copied into that
+    folder as .demesne-pointed-N.png for view_image."""
+    import shutil
+    copied = []
+    for t in targets:
+        pic = t.get("picture")
+        if pic and workspace:
+            dest = pathlib.Path(workspace) / f".demesne-pointed-{t.get('n', 1)}.png"
+            try:
+                shutil.copyfile(pic, dest)
+                t = dict(t, picture=dest.name)
+            except OSError:
+                pass
+        copied.append(t)
+    targets = copied
     lines = ["The user pointed at these on their Demesne desktop (Fedora, COSMIC) while asking. "
-             "Positions are logical screen pixels from the top left. Look at each picture before "
+             "Positions are logical screen pixels from the top left. Look at each picture with view_image before "
              "acting; change things through the app's or COSMIC's own settings and config "
              "(~/.config/cosmic) where you can, and say plainly if something can't be changed."]
     for t in targets:

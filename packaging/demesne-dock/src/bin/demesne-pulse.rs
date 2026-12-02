@@ -70,6 +70,10 @@ struct Turn {
     used: u64,
     capacity: u64,
     ask: Option<Ask>,
+    /// While the agent uses apps on its own screen (the composer steps aside):
+    /// which app, and what it is doing there.
+    app: Option<String>,
+    step: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -196,6 +200,8 @@ fn load() -> Snapshot {
         turn.started = f["started"].as_f64();
         turn.used = f["used"].as_u64().unwrap_or(0);
         turn.capacity = f["capacity"].as_u64().unwrap_or(0);
+        turn.app = f["app"].as_str().map(str::to_string);
+        turn.step = f["step"].as_str().map(str::to_string);
         if turn.ask.is_none() {
             if let Some(a) = f["ask"].as_object() {
                 if let (Some(id), Some(summary)) = (a.get("id").and_then(|v| v.as_str()), a.get("summary").and_then(|v| v.as_str())) {
@@ -484,6 +490,19 @@ impl Pulse {
 
     fn work_view(&self, t: &Turn) -> Element<'_, Message> {
         let started = t.started.or(self.seen.as_ref().map(|s| s.1)).unwrap_or_else(now);
+        if let Some(app) = &t.app {
+            // Using apps: the composer has stepped aside, so the island says
+            // where the agent is and what it is doing. A click peeks at the chat.
+            let mut items: Vec<Element<'_, Message>> = vec![
+                mark(14.0),
+                widget::text::body(format!("Using {}", short(app, 28))).font(cosmic::font::semibold()).into(),
+            ];
+            if let Some(step) = &t.step {
+                items.push(widget::text::body(short(step, 24)).class(muted()).into());
+            }
+            items.push(widget::text::body(elapsed_text(now() - started)).class(muted()).into());
+            return widget::row::with_children(items).spacing(10).align_y(Alignment::Center).into();
+        }
         let mut items: Vec<Element<'_, Message>> = vec![
             mark(14.0),
             widget::text::body(short(&t.title, 42)).font(cosmic::font::semibold()).into(),
