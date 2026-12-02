@@ -382,9 +382,9 @@ class Rim(Gtk.DrawingArea):
         self.state = state
         agent_state(state)
         if state == "work" and self._tick is None:
-            self._tick = self.add_tick_callback(lambda *_: (self.queue_draw(), True)[1])
+            self._tick = animate(self)
         elif state != "work" and self._tick is not None:
-            self.remove_tick_callback(self._tick)
+            GLib.source_remove(self._tick)
             self._tick = None
         self.queue_draw()
 
@@ -1968,9 +1968,9 @@ class TargetGlow(Gtk.DrawingArea):
         self.targets = [t for t in targets if t.get("kind") != "screen"] or \
             [dict(t, x=3, y=3, width=t["width"] - 6, height=t["height"] - 6) for t in targets]
         if self.targets and self._tick is None:
-            self._tick = self.add_tick_callback(lambda *_: (self.queue_draw(), True)[1])
+            self._tick = animate(self)
         elif not self.targets and self._tick is not None:
-            self.remove_tick_callback(self._tick)
+            GLib.source_remove(self._tick)
             self._tick = None
         self.queue_draw()
 
@@ -2006,6 +2006,24 @@ class TargetGlow(Gtk.DrawingArea):
 
 
 TARGET_OPEN, TARGET_CLOSE = "\n\n<pointed-at>\n", "\n</pointed-at>"
+
+
+ANIMATION_FPS = 20
+
+
+def animate(widget):
+    """Redraw a moving light ~20 times a second while it's on screen.
+
+    These lights used GTK's frame clock (60+ redraws a second) for the whole
+    turn. Each redraw is a large Cairo path in Python and makes the compositor
+    blur and recomposite the glass behind it, which made the desktop stutter
+    while the agent worked, worst without a GPU. The light moves slowly, so 20
+    frames look the same. Returns a GLib source id."""
+    def tick():
+        if widget.get_mapped():
+            widget.queue_draw()
+        return True
+    return GLib.timeout_add(1000 // ANIMATION_FPS, tick)
 
 
 def target_context(targets):
@@ -2055,11 +2073,13 @@ def apps_context():
         f"  demesne-computer click N --session {s}           thing N from the last look, or X,Y from a screenshot",
         f'  demesne-computer type "TEXT" --session {s}       into whatever has focus (click a field first)',
         f"  demesne-computer keys ctrl+s --session {s}       key presses: Return, Tab, ctrl+l, ctrl+a ...",
-        f"  demesne-computer screenshot .demesne-screen.png --session {s}   then view_image .demesne-screen.png"
-        " to see it (read_file can't show pictures). COSMIC apps don't list their buttons in look, so find them"
-        " in the picture and click by X,Y",
+        f"  demesne-computer do \"click 4; type 'Hi'; keys Return\" --session {s}   several steps in one go",
         f"  demesne-computer stop --session {s}              when you are done; delete .demesne-screen.png",
-        "Run one command at a time and look again after anything changes the screen. Apps you open there "
+        "Every action already ends with a fresh look, so don't run look after it. When an app doesn't list its "
+        "buttons (COSMIC apps don't), look saves a picture as .demesne-screen.png: view_image it (read_file "
+        "can't show pictures), then click by X,Y. Batch the steps you're sure of with do; it's much faster than "
+        "one command per step.",
+        "Apps you open there "
         f"use the user's real files: their home is {home}. Your own commands get a scratch HOME, so in an "
         f"app's file dialog type full paths like {home}/Documents/name.txt, never ~, and check the result "
         f"with ls {home}/... . If a command says \"taken over\", the user is using that screen: stop "

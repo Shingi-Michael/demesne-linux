@@ -10,6 +10,11 @@
     demesne-computer scroll up|down [N] [--session S]
     demesne-computer focus N [--session S]        bring window N (from look) to the front
     demesne-computer screenshot [FILE] [--session S]
+    demesne-computer do "click 4; type 'Hi'; keys Return" [--session S]   several steps, one look
+
+Every action (open, click, type, keys, scroll, focus, do) ends with a look at
+the screen (--no-look to skip). When the window in front doesn't describe its
+contents, look saves its picture as .demesne-screen.png in the current folder.
     demesne-computer takeover|handback [--session S]
     demesne-computer stop [--session S]
     demesne-computer status [--session S] [--json]
@@ -367,14 +372,29 @@ def cmd_look(a):
     for i, w in enumerate(ws, 1):
         print(f"  w{i}  {w['app']}: {w['title']}{'   (in front)' if w is focused else ''}")
     if not things:
-        print("\nThis window doesn't describe its contents. Use `screenshot` and click by point (X,Y), "
-              "or keys like ctrl+l.")
+        pic = picture(st)
+        print("\nThis window doesn't describe its contents" +
+              (f"; its picture is {pic} (view_image it) and" if pic else ". Use `screenshot` and") +
+              " click by point (X,Y), or keys like ctrl+l.")
         return
     print(f"\nIn \"{focused['title']}\" (click N, or click a text field then type):")
     for t in things:
         val = f" = \"{t['value']}\"" if t["value"] else ""
         foc = " (focused)" if t["focused"] else ""
         print(f"  {t['n']:>3}  {t['role']}: {t['name'] or '(no name)'}{val}{foc}")
+
+
+PICTURE = ".demesne-screen.png"
+
+
+def picture(st):
+    """A screenshot next to the agent's work (its current folder), so one look
+    is enough to see an app that has no accessibility tree. None if it can't."""
+    try:
+        r = subprocess.run(["grim", PICTURE], env=env_for(st), capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return PICTURE if r.returncode == 0 else None
 
 
 def point(st, target):
@@ -492,6 +512,56 @@ def cmd_screenshot(a):
     if r.returncode:
         raise Fail(f"screenshot failed: {r.stderr.strip()}")
     print(path)
+
+
+DO_STEPS = {"open", "click", "type", "keys", "scroll", "focus", "wait"}
+
+
+def do_steps(text):
+    """'click 4; type "Hi there"; keys Return' -> [['click', '4'], ['type', 'Hi there'], ['keys', 'Return']]"""
+    import shlex
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";")
+    lex.whitespace_split = True
+    steps, cur = [], []
+    for tok in lex:
+        if tok == ";":
+            if cur:
+                steps.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    if cur:
+        steps.append(cur)
+    for st in steps:
+        if st[0] not in DO_STEPS:
+            raise Fail(f"`do` can't run {st[0]!r}; steps are: {', '.join(sorted(DO_STEPS))}")
+    return steps
+
+
+def cmd_do(a):
+    """Run several steps without a model round trip between them, then look once."""
+    for words in do_steps(a.steps):
+        name, rest = words[0], words[1:]
+        sub = argparse.Namespace(session=a.session, json=False, no_look=True)
+        if name == "wait":
+            time.sleep(min(10.0, float(rest[0]) if rest else 1.0))
+            continue
+        if name == "open":
+            sub.app = " ".join(rest)
+        elif name == "click":
+            sub.double, sub.right = "--double" in rest, "--right" in rest
+            sub.target = next(w for w in rest if not w.startswith("--"))
+        elif name == "type":
+            sub.text = " ".join(rest)
+        elif name == "keys":
+            sub.combo = " ".join(rest)
+        elif name == "scroll":
+            sub.direction = rest[0] if rest else "down"
+            sub.amount = int(rest[1]) if len(rest) > 1 else 3
+        elif name == "focus":
+            sub.window = rest[0]
+        globals()[f"cmd_{name}"](sub)
+        time.sleep(0.25)
 
 
 def cmd_takeover(a):
@@ -671,6 +741,7 @@ def main():
         p.add_argument("--json", action="store_true")
         for spec in args:
             p.add_argument(*spec[0], **spec[1])
+        p.add_argument("--no-look", action="store_true", help="don't look at the screen afterwards")
         p.set_defaults(fn=fn)
         return p
     add("start", cmd_start, (["--size"], {"default": "1440x900"}))
@@ -685,6 +756,7 @@ def main():
     add("scroll", cmd_scroll, (["direction"], {"choices": ["up", "down"]}), (["amount"], {"nargs": "?", "type": int, "default": 3}))
     add("focus", cmd_focus, (["window"], {}))
     add("screenshot", cmd_screenshot, (["file"], {"nargs": "?"}))
+    add("do", cmd_do, (["steps"], {}))
     add("takeover", cmd_takeover)
     add("handback", cmd_handback)
     add("_pointer", cmd_pointer_daemon)
@@ -692,6 +764,15 @@ def main():
     if a.cmd != "start" and not a.session:
         a.session = latest_session()
     a.fn(a)
+    # Each action ends with what the screen looks like now, so the agent
+    # doesn't need a second round trip just to look.
+    if a.cmd in LOOK_AFTER and not a.json and not getattr(a, "no_look", False):
+        time.sleep(0.5)
+        print()
+        cmd_look(a)
+
+
+LOOK_AFTER = {"open", "click", "type", "keys", "scroll", "focus", "do"}
 
 
 if __name__ == "__main__":

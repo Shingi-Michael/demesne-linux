@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        5
+Release:        6
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -69,6 +69,13 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
 %{_datadir}/dnf5/libdnf.conf.d/80-demesne-automation.conf
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-6
+- Computer use is faster: every action (open, click, type, keys, scroll,
+  focus) ends with a fresh look, and look saves the window's picture when it
+  has no accessibility tree. New `do "click 4; type 'Hi'; keys Return"` runs
+  several steps in one command; errand rules check every click and typed
+  word in it. The Text Editor test went from ~90 s to ~40 s to the saved file.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-5
 - demesne-computer works when the engine runs it: the engine gives an agent's
   commands a scratch HOME and no XDG_RUNTIME_DIR, so the screen never started
