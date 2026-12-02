@@ -45,9 +45,12 @@ More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design
 ## Install
 
 There is no installer or downloadable image yet: Demesne is built from this repository
-and runs in a virtual machine. The supported setup is an Apple Silicon Mac, with the
-image built in a Lima VM and run in UTM (GPU accelerated). An x86_64 image builds in CI
-but isn't tested on real hardware.
+and runs in a virtual machine. Pick your machine:
+
+- **Apple Silicon Mac**: the main setup, below. The image is built in a Lima VM and runs
+  in UTM with GPU acceleration.
+- **Linux** (any distro, aarch64 or x86_64): see [Build and run on Linux](#build-and-run-on-linux).
+  No Homebrew needed. x86_64 builds in CI but has had less testing than the Mac.
 
 ### 1. Get the tools and the code
 
@@ -96,6 +99,47 @@ packages, and Demesne's own from the repository GitHub publishes on every merge 
 `demesne-release`). `demesne undo --list` shows the snapshots if an update goes wrong.
 Packages are not signed yet. A new image (`--fresh`) is only needed for changes to the
 image itself, such as partitions or first-boot setup.
+
+## Build and run on Linux
+
+On Linux there is no builder VM: the scripts run on your machine, inside a Fedora 45
+environment. Fedora 45 itself works directly; on any other distro use a Fedora 45
+[distrobox](https://distrobox.it) (or toolbox) for the build steps.
+
+```sh
+git clone https://github.com/Shingi-Michael/demesne-linux ~/Projects/demesne
+cd ~/Projects/demesne
+
+# Other distros only: a Fedora 45 box with root, and work inside it.
+distrobox create --root --name demesne-builder --image registry.fedoraproject.org/fedora:45
+distrobox enter --root demesne-builder
+
+# Fedora 45 (or inside the box): the same tools the Mac's builder VM installs.
+sudo dnf install -y mkosi qemu-img systemd-ukify systemd-repart dosfstools mtools \
+  erofs-utils git rsync rpm-build systemd-rpm-macros python3-fonttools \
+  python3-cairosvg python3-pillow libjxl-utils rsms-inter-fonts
+curl -fsSL https://bun.sh/install | bash -s bun-v1.4.4 && export PATH="$HOME/.bun/bin:$PATH"
+
+scripts/build-engine.sh
+scripts/build-packages.sh
+scripts/build-overrides.sh
+scripts/build.sh --profile desktop    # image in mkosi.output/demesne-desktop
+```
+
+Then run it outside the box in virt-manager / libvirt, with 3D acceleration (needs
+`virt-install` and KVM, which most Linux PCs have):
+
+```sh
+qemu-img convert -O qcow2 mkosi.output/demesne-desktop mkosi.output/demesne-desktop.qcow2
+virt-install --name demesne --memory 4096 --vcpus 4 --boot uefi --import \
+  --disk mkosi.output/demesne-desktop.qcow2 --osinfo fedora-unknown \
+  --video virtio --graphics spice,gl.enable=yes,listen=none
+```
+
+GNOME Boxes also works: create a VM from `demesne-desktop.qcow2` and turn on 3D
+acceleration. The Mac-only scripts (`run-desktop-mac.sh`, `make-utm-vm.sh`,
+`vm-snapshot.sh`) don't apply; use virt-manager's snapshots instead. `demesne update`
+inside the VM works the same way.
 
 ## Build options
 
