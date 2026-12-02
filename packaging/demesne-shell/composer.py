@@ -2044,6 +2044,7 @@ def apps_context():
     if not shutil.which("demesne-computer"):
         return ""
     s = "composer"
+    home = pathlib.Path.home()
     return APPS_OPEN + "\n".join([
         "You can use apps on this Demesne computer (Fedora, COSMIC), not only files and commands. "
         "When the user asks you to do something in an app, or it needs one, use your own screen: "
@@ -2054,11 +2055,14 @@ def apps_context():
         f"  demesne-computer click N --session {s}           thing N from the last look, or X,Y from a screenshot",
         f'  demesne-computer type "TEXT" --session {s}       into whatever has focus (click a field first)',
         f"  demesne-computer keys ctrl+s --session {s}       key presses: Return, Tab, ctrl+l, ctrl+a ...",
-        f"  demesne-computer screenshot FILE --session {s}   then look at the picture; COSMIC apps don't list their"
-        " buttons, so click those by X,Y",
-        f"  demesne-computer stop --session {s}              when you are done",
+        f"  demesne-computer screenshot .demesne-screen.png --session {s}   then view_image .demesne-screen.png"
+        " to see it (read_file can't show pictures). COSMIC apps don't list their buttons in look, so find them"
+        " in the picture and click by X,Y",
+        f"  demesne-computer stop --session {s}              when you are done; delete .demesne-screen.png",
         "Run one command at a time and look again after anything changes the screen. Apps you open there "
-        "use the user's real files. If a command says \"taken over\", the user is using that screen: stop "
+        f"use the user's real files: their home is {home}. Your own commands get a scratch HOME, so in an "
+        f"app's file dialog type full paths like {home}/Documents/name.txt, never ~, and check the result "
+        f"with ls {home}/... . If a command says \"taken over\", the user is using that screen: stop "
         "and say what is left. Say plainly if something can't be done this way.",
     ]) + APPS_CLOSE
 

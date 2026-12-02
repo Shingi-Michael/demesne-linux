@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        4
+Release:        5
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -69,7 +69,7 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
 %{_datadir}/dnf5/libdnf.conf.d/80-demesne-automation.conf
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.1-4
+* Tue Dec 01 2026 Demesne Developers - 0.1-5
 - demesne-computer works when the engine runs it: the engine gives an agent's
   commands a scratch HOME and no XDG_RUNTIME_DIR, so the screen never started
   ("its screen didn't start") and the runner and the agent kept the session
@@ -77,6 +77,7 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
   session bus.
 - Don't let sway's recommendations (foot, wmenu, swaylock, the wlroots
   portal...) in on update: libdnf5 exclude_from_weak drop-in.
+- Errand runs are told to look at their screen with view_image.
 
 * Tue Dec 01 2026 Demesne Developers - 0.1-3
 - While you were away: demesne-away watches logind's LockedHint and, on

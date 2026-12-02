@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        7
+Release:        8
 Summary:        Demesne's agents in the COSMIC dock and top bar, quick settings and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,7 +71,7 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
-* Tue Dec 01 2026 Demesne Developers - 0.1-7
+* Tue Dec 01 2026 Demesne Developers - 0.1-8
 - demesne-look windows waits for cosmic-comp's window details, which come on
   its next refresh. It returned no windows at all, so Point at anything
   (Super + .) only ever offered the whole screen.
