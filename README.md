@@ -39,6 +39,13 @@ More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design
 
 - First boot says hello, makes your account, then the composer shows you round: sign in
   to a provider (or pick a local model, or none), allow your first ask, learn the keys.
+- **Signing in to ChatGPT, Codex or OpenRouter** opens the provider's page in Firefox
+  *inside Demesne*; finish there, and the page hands the sign-in back to Demesne on this
+  computer. A browser on another machine (or on the host, when Demesne runs in a VM)
+  can't do that, so the sign-in never finishes. If no browser comes up, use
+  *Open the sign-in page* or *Copy the link* under the provider. Skipped the tour? Press
+  **Super**, click the model name, then **Providers**, or run `demesne-providers list`
+  and `demesne-providers signin <key>` in a terminal. Anthropic takes an API key instead.
 - `demesne` is the one command: `update`, `undo`, `agent`, `charter`, `ledger`, `model`,
   `theme`, `version`. Run `demesne help`.
 

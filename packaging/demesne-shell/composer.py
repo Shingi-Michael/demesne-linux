@@ -304,6 +304,92 @@ def flat_button(child, on_click, tooltip=None):
     return b
 
 
+def run_streaming(argv, done, on_err_line):
+    """Run a command off the main loop like a communicate, but hand each line it
+    writes to stderr to on_err_line as it arrives (demesne-providers signin
+    prints the sign-in address there before it waits for the browser).
+    done(ok, stdout, stderr) once it has exited."""
+    try:
+        proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
+    except GLib.Error as e:
+        done(False, "", e.message)
+        return None
+    out, err, left = [], [], [3]
+
+    def finish():
+        left[0] -= 1
+        if not left[0]:
+            done(proc.get_successful(), "".join(out), "\n".join(err).strip())
+
+    def read(stream, sink):
+        def got(s, res):
+            try:
+                line, _n = s.read_line_finish_utf8(res)
+            except GLib.Error:
+                line = None
+            if line is None:
+                finish()
+                return
+            sink(line)
+            s.read_line_async(GLib.PRIORITY_DEFAULT, None, got)
+        Gio.DataInputStream.new(stream).read_line_async(GLib.PRIORITY_DEFAULT, None, got)
+
+    def err_line(line):
+        err.append(line)
+        try:
+            on_err_line(line)
+        except Exception:  # noqa: BLE001  a UI hiccup must not lose the sign-in
+            pass
+
+    def exited(p, res):
+        try:
+            p.wait_finish(res)
+        except GLib.Error:
+            pass
+        finish()
+    read(proc.get_stdout_pipe(), lambda line: out.append(line + "\n"))
+    read(proc.get_stderr_pipe(), err_line)
+    proc.wait_async(None, exited)
+    return proc
+
+
+def signin_url(line):
+    """The address in demesne-providers' "Opening <url>" line, else None."""
+    if line.startswith("Opening ") and "://" in line:
+        return line[len("Opening "):].strip()
+    return None
+
+
+def open_uri(url):
+    """Hand an address to the default browser (xdg-open when GIO can't)."""
+    try:
+        Gio.AppInfo.launch_default_for_uri(url, None)
+        return True
+    except GLib.Error:
+        pass
+    try:
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def copy_text(text):
+    """Put text on the clipboard (wl-copy too, so it outlives this surface)."""
+    try:
+        Gdk.Display.get_default().get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        p = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        p.stdin.write(text.encode())
+        p.stdin.close()
+    except OSError:
+        pass
+
+
 def short_path(path):
     path = str(path)
     home = str(HOME)
@@ -881,6 +967,15 @@ class Composer(Gtk.Application):
         self.provider_note = label("", "small", "sec", wrap=True, xalign=0)
         self.provider_note.set_visible(False)
         self.setup.append(self.provider_note)
+        # While a browser sign-in waits: the page's address, in case no
+        # browser opened (or it opened somewhere you can't see).
+        self.signin_link = Gtk.Box(spacing=4)
+        self.signin_link.append(flat_button(label("Open the sign-in page", "small", "blue"),
+                                            lambda: open_uri(self.signin_address)))
+        self.signin_link.append(flat_button(label("Copy the link", "small", "blue"), self._copy_signin))
+        self.signin_link.set_visible(False)
+        self.signin_address = ""
+        self.setup.append(self.signin_link)
         local = flat_button(label("Start the local model", "small", "blue"), self._start_local)
         local.set_halign(Gtk.Align.START)
         self.setup.append(local)
@@ -1735,9 +1830,19 @@ class Composer(Gtk.Application):
         self._provider_note("Finish signing in in your browser. This waits until you do.")
         self._fill_providers()
 
+        def line(text):
+            url = signin_url(text)
+            if url:
+                self.signin_address = url
+                self.signin_link.set_visible(True)
+                self._provider_note("Finish signing in in the browser here. No browser came up? "
+                                    "Open the page, or copy the link into Firefox.")
+
         def done(ok, out, err):
             self.signing_in = None
             self.signin_proc = None
+            self.signin_link.set_visible(False)
+            err = "\n".join(e for e in err.splitlines() if not signin_url(e) and "open a browser" not in e)
             if ok:
                 try:
                     name = json.loads(out).get("label", "Provider")
@@ -1748,7 +1853,12 @@ class Composer(Gtk.Application):
                 self._provider_note(err.splitlines()[-1] if err else "Sign-in didn't finish.", RED)
             self._load_providers()
             GLib.timeout_add(800, lambda: self.refresh_engine() and False)
-        self.signin_proc = self._providers_run(["signin", key], done)
+        self.signin_proc = run_streaming(["demesne-providers", "signin", key], done, line)
+
+    def _copy_signin(self):
+        copy_text(self.signin_address)
+        self._provider_note("Link copied. Paste it into the browser here, on this computer: "
+                            "the page comes back to Demesne when you finish.")
 
     def _cancel_signin(self):
         proc = getattr(self, "signin_proc", None)
