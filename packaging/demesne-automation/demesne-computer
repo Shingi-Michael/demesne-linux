@@ -35,8 +35,19 @@ import subprocess
 import sys
 import time
 
-HOME = pathlib.Path.home()
-RUNTIME = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+# The Demesne engine runs an agent's commands with a scratch HOME (under /tmp)
+# and without XDG_RUNTIME_DIR or the session bus. The screen, its state and the
+# apps opened in it belong to the signed-in person, so put those back: without
+# this sway can't start ("XDG_RUNTIME_DIR is not set"), an errand's runner and
+# its agent look for the session in different places, and apps save into /tmp.
+import pwd  # noqa: E402
+HOME = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
+os.environ["HOME"] = str(HOME)
+if not os.environ.get("XDG_STATE_HOME", str(HOME)).startswith(str(HOME)):
+    del os.environ["XDG_STATE_HOME"]
+os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={os.environ['XDG_RUNTIME_DIR']}/bus")
+RUNTIME = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne" / "computer"
 APPS = {"firefox": "firefox", "browser": "firefox", "web": "firefox", "notes": "cosmic-edit",
         "text editor": "cosmic-edit", "editor": "cosmic-edit", "files": "cosmic-files",

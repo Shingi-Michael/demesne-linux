@@ -1,0 +1,20 @@
+diff --git a/src/backend/render/wayland/blur_effect.rs b/src/backend/render/wayland/blur_effect.rs
+index b8a7935..361c0cd 100644
+--- a/src/backend/render/wayland/blur_effect.rs
++++ b/src/backend/render/wayland/blur_effect.rs
+@@ -222,6 +222,15 @@ impl BlurElement {
+             return Ok(None);
+         }
+ 
++        // Demesne: a renderer made for a screen capture (the workspaces
++        // overview, screenshots) may not have compiled the custom shaders yet,
++        // e.g. with software rendering. Compile them now instead of panicking
++        // the whole compositor ("Custom Shaders not initialized").
++        crate::backend::render::init_shaders(BorrowMut::<GlesRenderer>::borrow_mut(
++            renderer.glow_renderer_mut(),
++        ))
++        .map_err(R::from_gles_error)?;
++
+         let geo = geometry.to_physical_precise_round(output_scale);
+         let mut extended_geo = geo;
+         let radius = BLUR_PARAMS[(strength + 2).min(MAX_STEPS - 1)].extended_radius as f64;

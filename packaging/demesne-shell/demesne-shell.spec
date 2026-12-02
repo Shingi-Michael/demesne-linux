@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        16
+Release:        18
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -24,7 +24,7 @@ Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       xdg-utils
-Recommends:     demesne-automation
+Recommends:     demesne-automation >= 0.1-5
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
 
@@ -89,6 +89,14 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Tue Dec 01 2026 Demesne Developers - 0.1-18
+- The composer's agent can use apps: each new chat tells it about its own
+  screen (demesne-computer, the one errands use). Before, asked to open the
+  Text Editor and type, it said it couldn't use apps and wrote the file
+  directly instead.
+  The agent sees its screen with view_image and is told the user's real
+  home for file dialogs (its own commands get a scratch HOME).
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-16
 - The composer tells the compositor what the agent is doing
   ($XDG_RUNTIME_DIR/demesne/agent: working, asking or idle), so the window
