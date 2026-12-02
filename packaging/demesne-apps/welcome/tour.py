@@ -27,6 +27,7 @@ from common import C, Gdk, Gio, GLib, Gtk, Layer  # noqa: E402
 
 DONE = ui.CONFIG / "welcome-done"
 SHORTCUTS = "com.system76.CosmicSettings.Shortcuts/v1/custom"
+MAX_TALL = 380  # the conversation scrolls past this
 
 # What each Demesne key opens, what to call it, and how to spot it starting
 # (a word in the new process's command line).
@@ -128,7 +129,7 @@ class Tour(Gtk.Application):
 
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.set_propagate_natural_height(True)
-        scroll.set_max_content_height(380)
+        scroll.set_max_content_height(MAX_TALL)
         self.scroll = scroll
         self.convo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
                              margin_top=18, margin_bottom=14, margin_start=20, margin_end=20)
@@ -162,8 +163,18 @@ class Tour(Gtk.Application):
         self._scroll_down()
         return row
 
+    def _fit(self):
+        """Grow the sheet to fit what it says, up to MAX_TALL. Things added
+        after it opened (the provider chips come a moment later) don't
+        resize the surface by themselves, so without this they were left
+        clipped under the footer."""
+        width = self.scroll.get_width() or 756
+        _min, nat, _b, _b2 = self.convo.measure(Gtk.Orientation.VERTICAL, width)
+        self.scroll.set_min_content_height(min(nat, MAX_TALL))
+
     def _scroll_down(self):
         def go():
+            self._fit()
             adj = self.scroll.get_vadjustment()
             adj.set_value(adj.get_upper())
             return False
@@ -199,8 +210,15 @@ class Tour(Gtk.Application):
         self.key_row.append(ui.button("Save", self.save_key))
         self.model_line = ui.label("", "small", "sec", xalign=0, wrap=True)
         self.model_line.set_visible(False)
+        # While a browser sign-in waits: its address, in case no browser came up.
+        self.link_row = Gtk.Box(spacing=12, visible=False)
+        self.link_row.append(ui.link("Open the sign-in page", lambda: C.open_uri(self.signin_address)))
+        self.link_row.append(ui.link("Copy the link", self._copy_signin))
+        self.signin_address = ""
+        for w in (self.key_row, self.model_line, self.link_row):
+            w.connect("notify::visible", lambda *_: self._scroll_down())
         self.say("To think with you I need a model. Which of these do you use?",
-                 self.chips, self.key_row, self.model_line)
+                 self.chips, self.key_row, self.model_line, self.link_row)
         self.footer("Sign-ins stay on this computer, in ~/.demesne.", "Next", self.trust_stage)
         self.load_providers()
 
@@ -233,6 +251,7 @@ class Tour(Gtk.Application):
         self.chips.append(ui.chip("More in the composer", lambda: ui.run_async(
             ["demesne-composer", "--providers"], lambda *_: None)))
         self.update_model_line()
+        self._scroll_down()
 
     def provider_click(self, key, kind):
         if kind == "anthropic":
@@ -241,15 +260,32 @@ class Tour(Gtk.Application):
         elif kind in ("codex", "chatgpt", "openrouter"):
             self.signing = key
             self.fill_chips()
+            self.model_line.set_label("Finish signing in in the browser. I'll wait here.")
+            self.model_line.set_visible(True)
+            # Under the windows while the browser has the sign-in page, so the
+            # sheet can't cover its buttons; back on top when it's done.
+            Layer.set_layer(self.window, Layer.Layer.BOTTOM)
+
+            def line(text):
+                url = C.signin_url(text)
+                if url:
+                    self.signin_address = url
+                    self.model_line.set_label("Finish signing in in the browser here. No browser came up? "
+                                              "Open the page, or copy the link into Firefox.")
+                    self.link_row.set_visible(True)
 
             def done(ok, out, err):
                 self.signing = None
                 self.signin_proc = None
+                self.link_row.set_visible(False)
+                Layer.set_layer(self.window, Layer.Layer.TOP)
+                err = [e for e in err.splitlines() if not C.signin_url(e) and "open a browser" not in e]
                 if not ok:
-                    self.model_line.set_label(err.splitlines()[-1] if err else "Sign-in didn't finish.")
-                    self.model_line.set_visible(True)
+                    self.model_line.set_label(err[-1] if err else "Sign-in didn't finish.")
+                else:
+                    self.model_line.set_visible(False)
                 self.load_providers()
-            self.signin_proc = ui.run_async(["demesne-providers", "signin", key], done)
+            self.signin_proc = C.run_streaming(["demesne-providers", "signin", key], done, line)
         elif kind in ("local", "openai-compatible"):
             ui.run_async(["systemctl", "--user", "start", "demesne-model.service"], lambda *_: self.load_providers())
         else:
@@ -258,6 +294,11 @@ class Tour(Gtk.Application):
     def _cancel_signin(self):
         if self.signin_proc:
             self.signin_proc.send_signal(15)
+
+    def _copy_signin(self):
+        C.copy_text(self.signin_address)
+        self.model_line.set_label("Link copied. Paste it into the browser here, on this computer: "
+                                  "the page comes back to me when you finish.")
 
     def save_key(self):
         key = self.key_entry.get_text().strip()
@@ -288,6 +329,8 @@ class Tour(Gtk.Application):
             GLib.idle_add(show, model)
 
         def show(model):
+            if self.signing:  # the sign-in's own line stays until it ends
+                return False
             names = ", ".join(signed)
             text = f"Signed in to {names}."
             if model:
@@ -295,6 +338,7 @@ class Tour(Gtk.Application):
             self.model_line.set_markup(ui.markup(text.replace(C.pretty_model(model), f"**{C.pretty_model(model)}**")
                                                  if model else text))
             self.model_line.set_visible(True)
+            self._scroll_down()
             return False
         threading.Thread(target=work, daemon=True).start()
 

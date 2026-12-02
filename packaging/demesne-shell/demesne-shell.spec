@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        19
+Release:        20
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -89,6 +89,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.1-20
+- Providers: while a browser sign-in waits, the composer shows "Open the
+  sign-in page" and "Copy the link", so a browser that didn't open (or opened
+  out of sight) no longer leaves you stuck on "Waiting for browser".
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-19
 - The composer's light (and the pointed-at glow) redraws 20 times a second
   instead of every frame; the whole desktop stuttered while an agent worked.

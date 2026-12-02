@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        10
+Release:        11
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -12,7 +12,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       demesne-cli
 Requires:       demesne-logos
-Requires:       demesne-shell >= 0.1-12
+Requires:       demesne-shell >= 0.1-20
 Requires:       gtk4-layer-shell
 Requires:       demesne-search
 
@@ -61,6 +61,15 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.3-11
+- Welcome: the provider buttons (ChatGPT, Codex, OpenRouter, Anthropic) were
+  clipped to a sliver under the footer, because they arrive after the sheet
+  opens and the sheet never grew. It now grows to fit them, so a fresh
+  install can sign in to a model.
+- Welcome: while a browser sign-in waits, the sheet moves under the windows
+  so it can't cover the sign-in page, and offers "Open the sign-in page" and
+  "Copy the link" in case no browser came up.
+
 * Tue Dec 01 2026 Demesne Developers - 0.3-10
 - Super+A opens the app library ("Ask or open"), as COSMIC and the library's
   design expect; starting your default agent moves to Super+Shift+D.
