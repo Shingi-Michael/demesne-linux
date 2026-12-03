@@ -153,9 +153,8 @@ changes() { if [[ -n "${1:-}" ]]; then "$__demesne_term" diff "$1"; else "$__dem
 ask() {
     [[ $# -gt 0 ]] || { echo "ask: what should Demesne do? (e.g. ask why is the build slow)"; return 2; }
     local text="$*"
-    [[ "$PWD" != "$HOME" ]] && text+=$'\n\n'"(Asked from the terminal in ${PWD/#$HOME/\~}.)"
     if command -v demesne-composer >/dev/null; then
-        ( demesne-composer --ask "$text" >/dev/null 2>&1 & )
+        ( demesne-composer --ask "$text" --from Terminal --about "$PWD" >/dev/null 2>&1 & )
         printf '\e[90mSent to Demesne. It answers in the composer.\e[0m\n'
     else
         echo "ask: the composer isn't installed" >&2; return 1

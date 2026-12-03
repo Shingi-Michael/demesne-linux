@@ -15,6 +15,11 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Asks say where they came from**: a sentence typed in System Monitor, the
+  Text Editor's "Ask about this" or the terminal opens the composer with a chip
+  such as "in Text Editor · ~/notes.md". The chip stays under what you asked,
+  and the agent is told which app and file you were in. Each app used to add
+  its own words to your sentence instead.
 - **Monitor and Agents see the composer**: while Demesne works on something
   you asked, System Monitor and the Agents app list it under what is running,
   named by the chat, with Stop. Before, both said nothing was running.

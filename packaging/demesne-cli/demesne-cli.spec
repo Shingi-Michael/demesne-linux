@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        12
+Release:        13
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,10 +71,13 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
-* Wed Dec 02 2026 Demesne Developers - 0.1-12
+* Wed Dec 02 2026 Demesne Developers - 0.1-13
 - demesne-term: a snapshot that does not come within 3 seconds is skipped
   (and snapshots pause for five minutes). A stuck snapperd used to hang every
   terminal command before it ran, and new tabs never showed a prompt.
+
+* Thu Dec 03 2026 Demesne Developers - 0.1-12
+- Terminal: "Ask why" opens the composer marked "in Terminal" with the folder
 
 * Thu Dec 03 2026 Demesne Developers - 0.1-11
 - demesne agent ps also lists Demesne's own running turns (what the composer
