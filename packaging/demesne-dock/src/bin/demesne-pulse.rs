@@ -142,6 +142,34 @@ fn pretty_model(id: &str) -> String {
     words.join(" ")
 }
 
+/// The ask pill is this wide; its pop-up must be allowed to be, too.
+const ASK_WIDTH: f32 = 640.0;
+
+fn ask_limits() -> cosmic::iced::Limits {
+    cosmic::iced::Limits::NONE.min_height(1.0).min_width(ASK_WIDTH).max_width(ASK_WIDTH).max_height(400.0)
+}
+
+/// The engine words an ask as `tool: {json}`. A command reads better as the
+/// command itself: `run_command: {"argv":["ls","/tmp"]}` becomes `ls /tmp`.
+fn plain(summary: &str) -> String {
+    let Some((_, rest)) = summary.split_once(": ") else {
+        return summary.to_string();
+    };
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(rest) else {
+        return summary.to_string();
+    };
+    if let Some(argv) = args["argv"].as_array() {
+        let words: Vec<&str> = argv.iter().filter_map(|w| w.as_str()).collect();
+        if !words.is_empty() {
+            return words.join(" ");
+        }
+    }
+    if let Some(command) = args["command"].as_str() {
+        return command.to_string();
+    }
+    summary.to_string()
+}
+
 fn short(text: &str, max: usize) -> String {
     let text = text.trim();
     if text.chars().count() <= max {
@@ -399,7 +427,7 @@ impl cosmic::Application for Pulse {
                 border: Border { radius: 6.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.35) },
                 ..Default::default()
             }));
-        let name = widget::button::custom(widget::text::body(short(&turn.title, 24)).font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(STRONG))))
+        let name = widget::button::custom(widget::text::body(short(&turn.title, 18)).font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(STRONG))))
             .padding(0)
             .class(cosmic::theme::Button::Text)
             .on_press(Message::ToggleDetails);
@@ -420,7 +448,7 @@ impl cosmic::Application for Pulse {
             planet.into(),
             name.into(),
             widget::text::body("wants to run").class(cosmic::theme::Text::Color(rgb(SECONDARY))).into(),
-            widget::text::monotext(short(&ask.summary, 48)).class(cosmic::theme::Text::Color(rgb(STRONG))).into(),
+            widget::text::monotext(short(&plain(&ask.summary), 30)).class(cosmic::theme::Text::Color(rgb(STRONG))).into(),
             widget::space::horizontal().into(),
             deny.into(),
             allow.into(),
@@ -431,7 +459,7 @@ impl cosmic::Application for Pulse {
         .padding([0, 6, 0, 16]);
         let mut col: Vec<Element<'_, Message>> = Vec::new();
         if self.details {
-            let always = widget::button::custom(widget::text::body(format!("Always allow {}", short(&ask.summary, 40))).class(cosmic::theme::Text::Color(rgb(BLUE))))
+            let always = widget::button::custom(widget::text::body(format!("Always allow {}", short(&plain(&ask.summary), 48))).class(cosmic::theme::Text::Color(rgb(BLUE))))
                 .padding(0)
                 .class(cosmic::theme::Button::Text)
                 .on_press(Message::Decide(id, "allow_always"));
@@ -448,14 +476,16 @@ impl cosmic::Application for Pulse {
         }
         col.push(pill.into());
         let body = widget::container(widget::column::with_children(col))
-            .width(Length::Fixed(500.0))
+            .width(Length::Fixed(ASK_WIDTH))
             .class(cosmic::theme::Container::custom(|_| widget::container::Style {
                 background: Some(Background::Color(Color::from_rgba8(30, 33, 42, 0.92))),
                 border: Border { radius: 22.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.10) },
                 text_color: Some(rgb(STRONG)),
                 ..Default::default()
             }));
-        self.core.applet.popup_container(body).into()
+        // Without its own limits the applet pop-up is capped narrower than the
+        // pill, which cut Deny and Allow off its right edge.
+        self.core.applet.popup_container(body).limits(ask_limits()).into()
     }
 
     fn on_close_requested(&self, id: window::Id) -> Option<Message> {
@@ -543,7 +573,7 @@ impl Pulse {
         widget::row::with_children(vec![
             dot.into(),
             widget::text::body("Waiting for you").font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(AMBER))).into(),
-            widget::text::monotext(short(summary, 40)).class(muted()).into(),
+            widget::text::monotext(short(&plain(summary), 40)).class(muted()).into(),
         ])
         .spacing(10)
         .align_y(Alignment::Center)
@@ -571,6 +601,7 @@ impl Pulse {
                     height: height.max(1.) as i32,
                 };
                 settings.positioner.size = None;
+                settings.positioner.size_limits = ask_limits();
                 settings
             },
             None,

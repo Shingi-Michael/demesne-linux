@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        10
+Release:        11
 Summary:        Demesne's agents in the COSMIC dock and top bar, quick settings and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,11 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.1-11
+- demesne-pulse: the ask pop-up was capped narrower than its pill, which cut
+  Deny and Allow off the right edge; it now has its own width. A command ask
+  reads as the command ("ls /tmp"), not as the tool call's JSON.
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-10
 - demesne-pulse: an ask no longer says Demesne "runs in the sandbox" (it does
   not); it says it runs as you, so it asks.
