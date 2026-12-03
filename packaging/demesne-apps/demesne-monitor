@@ -188,46 +188,89 @@ def sessions():
     return out
 
 
-APP_SCOPE = re.compile(r"app-(?:flatpak-|cosmic-|gnome-)?(.+?)(?:-\d+)?\.(?:scope|service)$")
+APP_SCOPE = re.compile(r"app-(?:flatpak-|cosmic-|gnome-)?(.+?)(?:-\d+)?(?:@[^.]*)?\.(?:scope|service)$")
+DBUS_UNIT = re.compile(r"dbus-:[\d.]+-(.+?)(?:@[^.]*)?\.service$")
+SHELLS = ("node", "python3", "python", "bash", "sh")
+OWN_NAMES = {"demesned": "Demesne engine"}
+# A background piece shows as its own row only while it is this busy.
+NOTABLE_CPU, NOTABLE_RSS = 5.0, 300 * 1024 * 1024
+HOLD_ORDER = 5.0    # seconds rows stay put after the pointer last moved
+
+
+def unescape(unit):
+    r"""systemd writes "-" inside a unit name as \x2d."""
+    return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), unit)
 
 
 def app_key(p):
     """Group a process the way the desktop launched it."""
-    leaf = p["cgroup"].rsplit("/", 1)[-1]
+    leaf = unescape(p["cgroup"].rsplit("/", 1)[-1])
+    if leaf.startswith("app-") and leaf.endswith("@autostart.service"):
+        # Started at login: the name is the app's own, with no launcher prefix.
+        return leaf[4:-len("@autostart.service")]
     m = APP_SCOPE.match(leaf)
     if m:
+        _opened.add(m.group(1))
         return m.group(1)
-    return p["comm"]
+    m = DBUS_UNIT.match(leaf)
+    if m:
+        return m.group(1)
+    # Not started as an app: the program's full name, since the kernel's
+    # short name stops at 15 letters ("xdg-desktop-por").
+    cmd = p.get("cmd") or []
+    exe = cmd[0].rsplit("/", 1)[-1] if cmd else ""
+    if exe in SHELLS:
+        script = next((c for c in cmd[1:] if not c.startswith("-")), "")
+        exe = script.rsplit("/", 1)[-1] or exe
+    return exe or p["comm"]
+
+
+def plain_name(key):
+    """A readable name for something with no entry in the app list."""
+    if key in OWN_NAMES:
+        return OWN_NAMES[key]
+    if re.fullmatch(r"[A-Za-z][\w-]*(\.[A-Za-z_][\w-]*){2,}", key):
+        last = key.rsplit(".", 1)[-1]
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", last)
+    return key
 
 
 _names = {}
+_opened = set()     # keys the launcher or dock started as an app
+
+
+def lookup(key):
+    """(name, icon, listed, entry): listed when it is an app the person can
+    open; entry is the app list entry it belongs to, if any."""
+    if key in _names:
+        return _names[key]
+    name, icon, listed, entry = plain_name(key), None, False, None
+    found = None
+    for c in dict.fromkeys((key, key.lower(), key.replace("_", "-"))):
+        try:
+            found = Gio.DesktopAppInfo.new(c + ".desktop")
+        except TypeError:
+            found = None
+        if found:
+            break
+    if not found:
+        for info in Gio.AppInfo.get_all():
+            ex = (info.get_executable() or "").rsplit("/", 1)[-1]
+            wm = info.get_startup_wm_class() if hasattr(info, "get_startup_wm_class") else None
+            if (ex and ex in (key, key.replace("_", "-"))) or (wm and wm == key):
+                found = info
+                break
+    if found:
+        name, icon, listed = found.get_name(), found.get_icon(), bool(found.should_show())
+        entry = found.get_id()
+    elif key in _opened:
+        listed = True       # opened as an app, even if nothing describes it
+    _names[key] = (name, icon, listed, entry)
+    return _names[key]
 
 
 def app_name(key):
-    if key in _names:
-        return _names[key]
-    name, icon = key, None
-    cands = [key, key.lower(), key.replace("\\x2d", "-")]
-    for c in cands:
-        info = None
-        for suffix in (".desktop",):
-            try:
-                info = Gio.DesktopAppInfo.new(c + suffix)
-            except TypeError:
-                info = None
-            if info:
-                break
-        if info:
-            name, icon = info.get_name(), info.get_icon()
-            break
-    else:
-        for info in Gio.AppInfo.get_all():
-            ex = (info.get_executable() or "").rsplit("/", 1)[-1]
-            if ex and ex == key:
-                name, icon = info.get_name(), info.get_icon()
-                break
-    _names[key] = (name, icon)
-    return _names[key]
+    return lookup(key)[:2]
 
 
 class Sampler:
@@ -279,6 +322,15 @@ class Sampler:
                     net=(down, up), procs=procs)
 
 
+def settle(apps, before, hold):
+    """Busiest first, but while the pointer is on the move rows keep their
+    places, so a click lands on the row that was aimed at."""
+    if not hold:
+        return apps
+    place = {k: i for i, k in enumerate(before)}
+    return sorted(apps, key=lambda a: place.get(a["key"], len(place)))
+
+
 def group(procs, sess):
     """Split processes into agents (by session) and apps (by launch scope)."""
     kids = {}
@@ -317,10 +369,31 @@ def group(procs, sess):
             system["n"] += 1
             continue
         k = app_key(p)
-        a = apps.setdefault(k, dict(key=k, cpu=0.0, rss=0, pids=[], unit=cg.rsplit("/", 1)[-1]))
+        a = apps.setdefault(k, dict(key=k, cpu=0.0, rss=0, pids=[], units=[cg.rsplit("/", 1)[-1]]))
         a["cpu"] += p["cpu"]
         a["rss"] += p["rss"]
         a["pids"].append(pid)
+    # The desktop's own pieces (portals, pop-ups, the idle watcher) are not
+    # apps anyone opened. They count as background unless one is busy.
+    # One app can run as two units (a starter script and the app itself).
+    by_entry = {}
+    for k in list(apps):
+        entry = lookup(k)[3]
+        first = by_entry.setdefault(entry, k) if entry else k
+        if first != k:
+            a, b = apps[first], apps.pop(k)
+            a["cpu"] += b["cpu"]
+            a["rss"] += b["rss"]
+            a["pids"] += b["pids"]
+            a["units"] += b["units"]
+    for k in list(apps):
+        a = apps[k]
+        if lookup(k)[2] or a["cpu"] >= NOTABLE_CPU or a["rss"] >= NOTABLE_RSS:
+            continue
+        system["cpu"] += a["cpu"]
+        system["rss"] += a["rss"]
+        system["n"] += len(a["pids"])
+        del apps[k]
     return agents, sorted(apps.values(), key=lambda a: (-a["cpu"], -a["rss"])), system
 
 
@@ -503,6 +576,10 @@ class Monitor(Gtk.ApplicationWindow):
         self.find.connect("activate", self.on_ask)
         head.pack_end(self.find)
         self.set_titlebar(head)
+        self.pointer_at = 0.0
+        moved = Gtk.EventControllerMotion()
+        moved.connect("motion", lambda *_a: setattr(self, "pointer_at", time.monotonic()))
+        self.add_controller(moved)
 
         self.meters = Gtk.Box(homogeneous=True)
         self.meters.add_css_class("meters")
@@ -559,9 +636,9 @@ class Monitor(Gtk.ApplicationWindow):
         GLib.timeout_add(600, self.tick_once)
 
     def quit_app(self, a):
-        unit = a["unit"]
-        if unit.endswith((".scope", ".service")) and shutil.which("systemctl"):
-            subprocess.Popen(["systemctl", "--user", "stop", unit])
+        units = [u for u in a["units"] if u.endswith((".scope", ".service"))]
+        if units and shutil.which("systemctl"):
+            subprocess.Popen(["systemctl", "--user", "stop", *units])
         else:
             for pid in a["pids"]:
                 try:
@@ -580,7 +657,9 @@ class Monitor(Gtk.ApplicationWindow):
 
     def tick(self):
         self.data = self.sampler.sample()
-        self.agents, self.apps, self.system = group(self.data["procs"], sessions())
+        self.agents, apps, self.system = group(self.data["procs"], sessions())
+        hold = time.monotonic() - self.pointer_at < HOLD_ORDER
+        self.apps = settle(apps, [a["key"] for a in getattr(self, "apps", [])], hold)
         self.render()
         return True
 
