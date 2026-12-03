@@ -33,8 +33,7 @@ More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design
 | **Super Space** | Quick search: apps, files, Settings, Ledger, sums, or Ask Demesne. |
 | **Super+.** | Point at anything on screen and ask about it. |
 | **Super+A** | Every app, in quick search. |
-| **Super+Shift+D** | Start your default agent in `~/Work`. |
-| **Super+Shift+A** / **Super+Shift+L** | Agents (what's running, with *Stop all*) and Ledger (what agents did, with Undo). |
+| **Super+Shift+A** / **Super+Shift+L** | Agents & trust in Settings (which agents may run and what they reach) and the Ledger (what was done, with Undo). What is running now is in the top bar's middle island. |
 | **Print**, **Super+Shift+S** / **Super+Shift+R** | Screenshot / record the screen (press again to stop). |
 
 - First boot says hello, makes your account, then the composer shows you round: sign in

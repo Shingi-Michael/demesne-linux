@@ -50,7 +50,6 @@ put "$D/com.system76.CosmicAppList/v1/favorites" '[
     "firefox",
     "com.system76.CosmicTerm",
     "org.demesne.Ledger",
-    "org.demesne.Agents",
     "com.system76.CosmicSettings",
 ]'
 

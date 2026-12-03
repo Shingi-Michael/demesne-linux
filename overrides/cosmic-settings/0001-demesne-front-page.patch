@@ -1,5 +1,5 @@
 diff --git a/cosmic-settings/src/app.rs b/cosmic-settings/src/app.rs
-index 5bf97b8..5aa977c 100644
+index 5bf97b8..b178965 100644
 --- a/cosmic-settings/src/app.rs
 +++ b/cosmic-settings/src/app.rs
 @@ -18,7 +18,7 @@ use crate::pages::networking;
@@ -312,15 +312,16 @@ index 5bf97b8..5aa977c 100644
              .center_x(Length::Fill)
 diff --git a/cosmic-settings/src/pages/demesne/mod.rs b/cosmic-settings/src/pages/demesne/mod.rs
 new file mode 100644
-index 0000000..31c220d
+index 0000000..492055d
 --- /dev/null
 +++ b/cosmic-settings/src/pages/demesne/mod.rs
-@@ -0,0 +1,996 @@
+@@ -0,0 +1,946 @@
 +// Copyright 2026 Demesne Developers
 +// SPDX-License-Identifier: GPL-3.0-only
 +
-+//! Demesne's front page and its own pages: Models & providers, Composer,
-+//! Trust & safety and Ledger. What they show comes from
++//! Demesne's front page and its own pages: Models & providers, Composer and
++//! Agents & trust. This is where Demesne is set up; what it did is in the
++//! Ledger app, which these pages link to and don't copy. What they show comes from
 +//! `/usr/libexec/demesne-settings-info` (demesne-shell); what they change goes
 +//! through Demesne's own commands (`demesne-providers`, `demesne undo`,
 +//! `demesne charter`, `demesne-composer`), so Settings never holds state of
@@ -343,7 +344,6 @@ index 0000000..31c220d
 +            "demesne-models",
 +            "demesne-composer",
 +            "demesne-trust",
-+            "demesne-ledger",
 +        ],
 +    ),
 +    (
@@ -576,7 +576,8 @@ index 0000000..31c220d
 +    Done(String),
 +    SignIn(String),
 +    SignOut(String),
-+    Restore(String),
++    DefaultAgent(String),
++    OpenLedger,
 +    Charter(String, bool),
 +    ChangeModel,
 +    OpenComposer,
@@ -636,13 +637,11 @@ index 0000000..31c220d
 +        Message::SignOut(key) => {
 +            return task(&["demesne-providers", "signout", &key], "Signed out.");
 +        }
-+        Message::Restore(session) => {
-+            info.busy = "Restoring the files that session changed…".into();
-+            return task(
-+                &["demesne", "undo", &session],
-+                "Restored. The files are back as they were before that session.",
-+            );
++        Message::DefaultAgent(agent) => {
++            let ok = format!("{agent} is your default agent.");
++            return task(&["demesne", "agent", "default", &agent], &ok);
 +        }
++        Message::OpenLedger => spawn(&["demesne-ledger-app"]),
 +        Message::Charter(agent, allowed) => {
 +            let action = if allowed { "restore" } else { "revoke" };
 +            let ok = if allowed {
@@ -730,7 +729,6 @@ index 0000000..31c220d
 +        }
 +        "demesne-composer" => "Super".into(),
 +        "demesne-trust" if info.installed => "Agents sandboxed".into(),
-+        "demesne-ledger" if info.installed => format!("{} today", info.today),
 +        _ => String::new(),
 +    }
 +}
@@ -773,7 +771,6 @@ index 0000000..31c220d
 +        page.sub_page::<Models>()
 +            .sub_page::<Composer>()
 +            .sub_page::<Trust>()
-+            .sub_page::<Ledger>()
 +    }
 +}
 +
@@ -980,17 +977,9 @@ index 0000000..31c220d
 +    Trust,
 +    "demesne-trust",
 +    "security-high-symbolic",
-+    "Trust & safety",
-+    "The sandbox, what agents can reach, and undo snapshots",
++    "Agents & trust",
++    "The agents you can run, what each may reach, and undo",
 +    [trust_sandbox, trust_reach, trust_snapshots]
-+);
-+demesne_page!(
-+    Ledger,
-+    "demesne-ledger",
-+    "view-list-symbolic",
-+    "Ledger",
-+    "Everything agents did, with Undo",
-+    [ledger_sessions]
 +);
 +
 +fn models_model() -> Section<crate::pages::Message> {
@@ -1158,11 +1147,6 @@ index 0000000..31c220d
 +            let Some(info) = info_of(binder).filter(|i| i.installed) else {
 +                return not_installed();
 +            };
-+            let default = info
-+                .agents
-+                .iter()
-+                .find(|a| a.name == info.default_agent)
-+                .map_or_else(|| "None chosen".to_string(), |a| a.title.clone());
 +            column::with_capacity(2)
 +                .push(
 +                    settings::section()
@@ -1186,7 +1170,6 @@ index 0000000..31c220d
 +                            ])
 +                            .align_y(Alignment::Center),
 +                        )
-+                        .add(settings::item("Default agent", text::body(default))),
 +                )
 +                .push(note_section(info))
 +                .spacing(8)
@@ -1196,7 +1179,7 @@ index 0000000..31c220d
 +
 +fn trust_reach() -> Section<crate::pages::Message> {
 +    Section::default()
-+        .title("What agents can reach")
++        .title("Your agents")
 +        .view::<Trust>(move |binder, _page, section| {
 +            let Some(info) = info_of(binder).filter(|i| i.installed) else {
 +                return widget::space().into();
@@ -1215,9 +1198,21 @@ index 0000000..31c220d
 +                    reach.push("can change system settings".into());
 +                }
 +                let name = a.name.clone();
++                let is_default = a.name == info.default_agent;
++                let default_name = a.name.clone();
 +                list = list.add(
 +                    settings::item_row(vec![
 +                        two_line(a.title.clone(), reach.join(" · ")),
++                        if is_default {
++                            muted("Default")
++                        } else {
++                            button::text("Make default")
++                                .on_press_maybe(
++                                    (!a.revoked)
++                                        .then(|| Message::DefaultAgent(default_name.clone()).into()),
++                                )
++                                .into()
++                        },
 +                        widget::toggler(!a.revoked)
 +                            .on_toggle(move |on| Message::Charter(name.clone(), on).into())
 +                            .into(),
@@ -1227,37 +1222,6 @@ index 0000000..31c220d
 +            }
 +            list.into()
 +        })
-+}
-+
-+fn session_row<'a>(
-+    s: &'a Session,
-+    busy: bool,
-+    snapshots: bool,
-+) -> Element<'a, crate::pages::Message> {
-+    let title = if s.project.is_empty() {
-+        s.agent.clone()
-+    } else {
-+        format!("{} in {}", s.agent, s.project)
-+    };
-+    let mut sub = vec![
-+        s.when.clone(),
-+        format!("{} file{}", s.files, if s.files == 1 { "" } else { "s" }),
-+        format!("{} site{}", s.sites, if s.sites == 1 { "" } else { "s" }),
-+    ];
-+    if s.blocked > 0 {
-+        sub.push(format!("{} blocked", s.blocked));
-+    }
-+    let mut children = vec![two_line(title, sub.join(" · "))];
-+    if snapshots && s.files > 0 {
-+        children.push(
-+            button::standard("Restore")
-+                .on_press_maybe((!busy).then(|| Message::Restore(s.id.clone()).into()))
-+                .into(),
-+        );
-+    }
-+    settings::item_row(children)
-+        .align_y(Alignment::Center)
-+        .into()
 +}
 +
 +fn trust_snapshots() -> Section<crate::pages::Message> {
@@ -1271,9 +1235,9 @@ index 0000000..31c220d
 +                .title(&section.title)
 +                .add(settings::item_row(vec![
 +                    two_line(
-+                        "Snapshot before every agent session".into(),
++                        "Snapshot before every agent task".into(),
 +                        if info.snapshots {
-+                            "Restore puts back the files a session changed".into()
++                            "Undo in the Ledger puts back the files a task changed".into()
 +                        } else {
 +                            "Snapshots need btrfs and snapper, which this system doesn't have"
 +                                .into()
@@ -1281,35 +1245,21 @@ index 0000000..31c220d
 +                    ),
 +                    muted(if info.snapshots { "On" } else { "Off" }),
 +                ]));
-+            for s in info.sessions.iter().take(3) {
-+                list = list.add(session_row(s, !info.busy.is_empty(), info.snapshots));
-+            }
++            // What was done, and Undo, live in one place: the Ledger.
++            list = list.add(settings::item_row(vec![
++                two_line(
++                    "Everything Demesne and your agents did".into(),
++                    if info.today == 0 {
++                        "Nothing today".to_string()
++                    } else {
++                        format!("{} today, each with Undo", info.today)
++                    },
++                ),
++                button::standard("Open the Ledger")
++                    .on_press(Message::OpenLedger.into())
++                    .into(),
++            ]));
 +            list.into()
-+        })
-+}
-+
-+fn ledger_sessions() -> Section<crate::pages::Message> {
-+    Section::default()
-+        .title("Agent sessions this week")
-+        .view::<Ledger>(move |binder, _page, section| {
-+            let Some(info) = info_of(binder).filter(|i| i.installed) else {
-+                return not_installed();
-+            };
-+            let mut list = settings::section().title(&section.title);
-+            if info.sessions.is_empty() {
-+                list = list.add(settings::item_row(vec![two_line(
-+                    "Nothing yet".into(),
-+                    "Agents run with `demesne agent run` are written down here".into(),
-+                )]));
-+            }
-+            for s in &info.sessions {
-+                list = list.add(session_row(s, !info.busy.is_empty(), info.snapshots));
-+            }
-+            column::with_capacity(2)
-+                .push(list)
-+                .push(note_section(info))
-+                .spacing(8)
-+                .into()
 +        })
 +}
 diff --git a/cosmic-settings/src/pages/mod.rs b/cosmic-settings/src/pages/mod.rs
