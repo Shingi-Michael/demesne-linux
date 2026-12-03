@@ -2,7 +2,7 @@
 # demesne-boot-image: rebuild the file this machine boots from (kernel, initrd
 # with the boot splash, command line), and try it once before keeping it.
 #
-#   demesne-boot-image build DIR   build into DIR only; touches nothing else
+#   demesne-boot-image build DIR   build into DIR; the boot partition is not touched
 #   demesne-boot-image try         build, add it as a second entry and boot it
 #                                  on the NEXT start only; the start after
 #                                  that is the old one again
@@ -33,8 +33,26 @@ esp() {
     echo /efi
 }
 
+# Plymouth shows no picture when the kernel was told about a serial console
+# (a VM's console=hvc0) unless it is also told to ignore it. The command line
+# for a new image comes from /etc/kernel/cmdline, else the running one, so
+# write it down there once with that word added. Kernel updates then keep it.
+QUIET_SERIAL=plymouth.ignore-serial-consoles
+KCONF=${DEMESNE_BOOT_KCONF:-/etc/kernel}
+RUNNING=${DEMESNE_BOOT_CMDLINE:-/proc/cmdline}
+splash_cmdline() {
+    local now
+    [ -e /usr/lib/kernel/cmdline ] && [ -z "${DEMESNE_BOOT_KCONF:-}" ] && return 0
+    if [ -s "$KCONF/cmdline" ]; then now=$(tr '\n' ' ' < "$KCONF/cmdline")
+    else now=$(tr ' ' '\n' < "$RUNNING" | grep -Ev '^(initrd|BOOT_IMAGE)=' | tr '\n' ' '); fi
+    case " $now " in *" splash "*) ;; *) return 0 ;; esac
+    case " $now " in *" $QUIET_SERIAL "*) [ -s "$KCONF/cmdline" ] && return 0 ;; *) now="$now $QUIET_SERIAL" ;; esac
+    install -d "$KCONF" && echo "$now" | tr -s ' ' | sed 's/^ //; s/ $//' > "$KCONF/cmdline"
+}
+
 build() {
     local dir=$1
+    splash_cmdline
     [ -e "$VMLINUZ" ] || die "no kernel at $VMLINUZ."
     command -v ukify >/dev/null || [ -x /usr/lib/systemd/ukify ] || die "systemd-ukify is not installed."
     mkdir -p "$dir/EFI/Linux" "$dir/loader/entries"
