@@ -88,7 +88,7 @@ Rules:
 | Surface | What it's for |
 | --- | --- |
 | Welcome ("Welcome to your Demesne") | Runs once after first login. Choose agents (None is first), privacy defaults and night or dawn. |
-| Agents app + panel launcher | See running agent sessions and what their charters allow; pause or stop them; Super+Shift+D opens your default agent (Super+A is the app library). |
+| Agents app + panel launcher | See running agent sessions and what their charters allow; pause or stop them; Super+Shift+D opens your default agent (Super+A is the app library). Since 2026-12-03 the app is hidden from the dock and app list: setting agents up is Settings > Agents & trust, watching them is the Activity sheet, and Super+Shift+D is gone. |
 | Ledger | Timeline of agent sessions: files changed, hosts allowed or blocked, with an Undo per session. |
 | `demesne` CLI | Everything above from a terminal: `demesne agent`, `charter`, `undo`, `ledger`, `theme`, `model`, `update`. |
 

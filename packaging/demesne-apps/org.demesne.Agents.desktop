@@ -7,6 +7,9 @@ Icon=org.demesne.Agents
 Categories=System;Utility;
 Keywords=ai;agent;claude;codex;opencode;keep;charter;
 StartupNotify=true
+# Agents are set up in Settings and watched in the top bar's Activity sheet;
+# this window is kept for `demesne-agents` run by hand.
+NoDisplay=true
 Actions=default;stopall;
 
 [Desktop Action default]

@@ -46,6 +46,11 @@ The OS now wears the Demesne app's Milky Way look.
   the lock screen's middle island says what the agent is doing in one line
   ("3 tasks working", or who asks and "Unlock to answer"), and the power menu
   keeps only its question about restarting while work is running.
+- **One place to set Demesne up**: Settings > Agents & trust lists your agents,
+  what each may reach, which is the default (Make default) and whether it may
+  run. The Agents app left the dock and the app list, and Settings no longer
+  keeps its own Ledger page: it links to the Ledger. Super Shift A opens
+  Agents & trust; Super Shift D is gone.
 - **One word for a piece of work**: the composer and the Activity sheet say
   "task" where they said "turn" or "session".
 - **One place to find things**: Super A opens quick search on the list of
