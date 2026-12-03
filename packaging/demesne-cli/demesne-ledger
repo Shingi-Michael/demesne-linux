@@ -339,7 +339,7 @@ def human(s):
         nets += f", {len(s['blocked'])} blocked"
     n = len(s["files"]) + len(s.get("undone") or [])
     count = f"{n:3} file{' ' if n == 1 else 's'}" + (" (undone)" if s.get("undone") and not s["files"] else "")
-    return (f"{start}  {s['agent'] or '?':9} {dur:>8}  {count}  {nets:20}  "
+    return (f"{start}  {s['agent'] or '?':9} {dur:>8}  {count:18}  {nets:20}  "
             f"{s['project'] or ''}  [{s['session']}]")
 
 
