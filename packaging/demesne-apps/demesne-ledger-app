@@ -136,7 +136,7 @@ class Ledger(Adw.ApplicationWindow):
                                    css_classes=["demesne-allowed" if t["allowed"] else "demesne-blocked"]))
             row.add_row(r)
         if not own:
-            row.add_row(Adw.ActionRow(title="Session", subtitle=s["session"]))
+            row.add_row(Adw.ActionRow(title="Task", subtitle=s["session"]))
         return row
 
     def confirm_undo(self, s):
@@ -146,8 +146,8 @@ class Ledger(Adw.ApplicationWindow):
             heading, body = "Undo this?", (f"{back} before Demesne did this. "
                                            "A file that was changed again since then is left alone.")
         else:
-            heading, body = "Undo this session?", (f"{back} before the session started. "
-                                                   "Other changes made since are kept.")
+            heading, body = "Undo this task?", (f"{back} before the task started. "
+                                                "Other changes made since are kept.")
         d = Adw.AlertDialog(heading=heading, body=body)
         d.add_response("cancel", "Cancel")
         d.add_response("undo", "Undo")

@@ -15,6 +15,8 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Enter takes the screenshot**: in the screenshot Lens, Enter and Space take
+  what is lit (or the whole screen). They used to switch to Area instead.
 - **Welcome tour reads right**: the sheet stays against the bottom edge and
   fits what it says at each step, the provider buttons are as wide as their
   names, and if you are already signed in it says so instead of asking which
