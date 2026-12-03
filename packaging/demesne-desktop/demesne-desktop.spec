@@ -1,7 +1,7 @@
 # Demesne desktop integration: first-boot account creation (Demesne's hello).
 Name:           demesne-desktop
 Version:        0.1
-Release:        6
+Release:        7
 Summary:        Demesne desktop defaults and first-boot setup
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -20,6 +20,10 @@ Source9:        recovery-shell.conf
 Source10:       demesne-first-boot
 Source11:       50-demesne-first-boot.rules
 Source12:       no-sleep-in-vm.conf
+Source13:       kernel-install-demesne.conf
+Source14:       dracut-demesne.conf
+Source15:       05-demesne-esp.install
+Source16:       demesne-boot-image
 
 BuildRequires:  systemd-rpm-macros
 Requires:       cosmic-greeter
@@ -29,6 +33,11 @@ Requires:       accountsservice
 Requires:       dbus-daemon
 Requires:       bindfs
 Requires:       polkit
+# An installed system builds its own boot image (kernel-install, uki layout).
+Requires:       dracut
+Requires:       systemd-ukify
+Requires:       binutils
+Requires:       plymouth
 # Demesne's hello makes the first account; COSMIC Initial Setup is the fallback.
 Recommends:     demesne-apps >= 0.3-6
 %{?sysusers_requires_compat}
@@ -64,6 +73,10 @@ install -Dm0755 %{SOURCE5} %{buildroot}%{_libexecdir}/demesne-shared-folder
 install -Dm0755 %{SOURCE6} %{buildroot}%{_libexecdir}/demesne-shared-folder-check
 install -Dm0644 %{SOURCE7} %{buildroot}%{_unitdir}/demesne-shared-folder.service
 install -Dm0644 %{SOURCE8} %{buildroot}%{_presetdir}/80-demesne-desktop.preset
+install -Dm0644 %{SOURCE13} %{buildroot}%{_prefix}/lib/kernel/install.conf.d/50-demesne.conf
+install -Dm0644 %{SOURCE14} %{buildroot}%{_prefix}/lib/dracut/dracut.conf.d/50-demesne.conf
+install -Dm0755 %{SOURCE15} %{buildroot}%{_prefix}/lib/kernel/install.d/05-demesne-esp.install
+install -Dm0755 %{SOURCE16} %{buildroot}%{_sbindir}/demesne-boot-image
 
 %pre
 %sysusers_create_compat %{SOURCE3}
@@ -102,8 +115,21 @@ install -Dm0644 %{SOURCE8} %{buildroot}%{_presetdir}/80-demesne-desktop.preset
 %{_libexecdir}/demesne-shared-folder-check
 %{_unitdir}/demesne-shared-folder.service
 %{_presetdir}/80-demesne-desktop.preset
+%dir %{_prefix}/lib/kernel/install.conf.d
+%{_prefix}/lib/kernel/install.conf.d/50-demesne.conf
+%{_prefix}/lib/dracut/dracut.conf.d/50-demesne.conf
+%{_prefix}/lib/kernel/install.d/05-demesne-esp.install
+%{_sbindir}/demesne-boot-image
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-7
+- An installed system builds its own boot image: kernel-install makes a
+  unified kernel image with dracut and ukify, boot splash in the initrd, and
+  puts it in the EFI system partition. Before this a kernel update was never
+  booted and the splash only reached machines made from a new disk image.
+- demesne-boot-image: rebuild the boot image and try it for one start before
+  keeping it (build, try, keep, drop, status).
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-6
 - In a virtual machine, sleep does nothing: a VM that suspends when idle often
   cannot wake (black screen under UTM until restarted). Real hardware sleeps
