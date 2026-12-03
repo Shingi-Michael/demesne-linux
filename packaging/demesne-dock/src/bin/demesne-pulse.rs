@@ -435,7 +435,7 @@ impl cosmic::Application for Pulse {
                 .padding(0)
                 .class(cosmic::theme::Button::Text)
                 .on_press(Message::Decide(id, "allow_always"));
-            let why = format!("{} · step {} · runs in the sandbox", short(&turn.title, 40), turn.tools.max(1));
+            let why = format!("{} · step {} · runs as you, so it asks", short(&turn.title, 40), turn.tools.max(1));
             col.push(
                 widget::column::with_children(vec![
                     widget::text::caption(why).class(muted()).into(),
