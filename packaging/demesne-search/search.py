@@ -380,6 +380,7 @@ class Search(Gtk.Application):
         self.rows = []
         self.armed = None  # a Ledger Undo waiting for its second press
         self.apps = False  # opened with --apps: an empty box lists every app
+        self._pointer = None  # where the pointer last was, in the window
         self.state = self._load_state()
 
     # ---- lifecycle -------------------------------------------------------
@@ -819,24 +820,26 @@ class Search(Gtk.Application):
         self.scroll.set_min_content_height(min(tall, MAX_LIST))
         GLib.idle_add(self._reveal_sel)
 
-    def _reveal_sel(self):
+    def _reveal_sel(self, tries=0):
         """Keep the chosen row in view when the list scrolls."""
-        if not self.results:
+        if not self.results or self.sel >= len(self.rows):
             return False
         adj = self.scroll.get_vadjustment()
         if self.sel == 0:
             adj.set_value(0)
             return False
-        if self.sel >= len(self.rows):
+        sel = self.sel
+        ok, rect = self.rows[sel].compute_bounds(self.list)
+        if not ok or rect.get_height() <= 1:
+            # The rows were just rebuilt and are not laid out yet: look again.
+            if tries < 8:
+                GLib.timeout_add(16, lambda: self.sel == sel and self._reveal_sel(tries + 1) and False)
             return False
-        row = self.rows[self.sel]
-        ok, rect = row.compute_bounds(self.list)
-        if ok:
-            top, bottom = rect.get_y(), rect.get_y() + rect.get_height()
-            if top < adj.get_value():
-                adj.set_value(top)
-            elif bottom > adj.get_value() + adj.get_page_size():
-                adj.set_value(bottom - adj.get_page_size())
+        top, bottom = rect.get_y(), rect.get_y() + rect.get_height()
+        if top < adj.get_value():
+            adj.set_value(top)
+        elif bottom > adj.get_value() + adj.get_page_size():
+            adj.set_value(bottom - adj.get_page_size())
         return False
 
     def _res_box(self):
@@ -921,12 +924,20 @@ class Search(Gtk.Application):
         click.connect("released", lambda *_a, n=i: self._click(n))
         row.add_controller(click)
         motion = Gtk.EventControllerMotion()
-        motion.connect("enter", lambda *_a, n=i: self._hover(n))
+        motion.connect("motion", lambda _c, x, y, n=i, w=row: self._hover(n, w, x, y))
         row.add_controller(motion)
         self.rows.append(row)
         return row
 
-    def _hover(self, n):
+    def _hover(self, n, row, x, y):
+        # Only a pointer that really moved chooses a row. The rows are rebuilt
+        # on every key press, and a row drawn under a resting pointer must not
+        # take the selection back from the arrow keys.
+        at = row.translate_coordinates(self.window, x, y)
+        at = (round(at[0]), round(at[1])) if at else None
+        if at == self._pointer:
+            return
+        self._pointer = at
         if n != self.sel:
             self.sel = n
             for j, row in enumerate(self.rows):
