@@ -272,6 +272,10 @@ class Capture(Gtk.Application):
         right.connect("pressed", lambda *_: self.cancel())
         self.canvas.add_controller(right)
         keys = Gtk.EventControllerKey()
+        # Before the pill's buttons see them: one of those buttons holds the
+        # keyboard focus, and Enter or Space pressed it (switching to Area)
+        # instead of taking the picture.
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self._key)
         win.add_controller(keys)
         self._sync_pill()

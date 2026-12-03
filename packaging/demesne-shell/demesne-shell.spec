@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        24
+Release:        25
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -89,6 +89,10 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-25
+- Screenshot Lens: Enter and Space take the picture. A button on the pill held
+  the keyboard focus, so in Screen mode they switched to Area instead.
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-24
 - Model names: gpt-6.1-sol reads as GPT-6.1 Sol.
 
