@@ -61,13 +61,13 @@ index 0a768cf..82f400e 100644
                                      self.surface_images.insert(*surface_id, image);
 diff --git a/src/demesne.rs b/src/demesne.rs
 new file mode 100644
-index 0000000..6096973
+index 0000000..21923db
 --- /dev/null
 +++ b/src/demesne.rs
-@@ -0,0 +1,666 @@
+@@ -0,0 +1,598 @@
 +// Demesne: the pieces the Milky Way lock and sign-in screens share with the
-+// desktop: the Islands top bar, glass sheets, the pill password field, the agents
-+// shelf in the dock's spot and the slim ask pill. Colours are Demesne's own
++// desktop: the Islands top bar, glass sheets, the pill password field, and the
++// session controls in the dock's spot. Colours are Demesne's own
 +// (packages/brand/src/theme.ts in the Demesne app), the accent comes from the theme.
 +
 +use cosmic::{
@@ -193,25 +193,13 @@ index 0000000..6096973
 +        .into()
 +}
 +
-+/// The shelf in the dock's spot: agents on the lock screen, system controls at sign-in.
++/// The shelf in the dock's spot: the session controls.
 +pub fn shelf<'a, M: 'static>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
 +    widget::container(content)
 +        .height(Length::Fixed(62.0))
 +        .padding([0.0, 12.0])
 +        .center_y(Length::Fixed(62.0))
 +        .class(theme::Container::custom(|_| glass_style(31.0, false)))
-+        .into()
-+}
-+
-+/// A hairline between shelf items.
-+pub fn divider<'a, M: 'static>() -> Element<'a, M> {
-+    widget::container(widget::space::horizontal().width(Length::Fixed(1.0)))
-+        .width(Length::Fixed(1.0))
-+        .height(Length::Fixed(28.0))
-+        .class(theme::Container::custom(|_| widget::container::Style {
-+            background: Some(Background::Color(rgba(0xFFFFFF, 0.08))),
-+            ..Default::default()
-+        }))
 +        .into()
 +}
 +
@@ -330,62 +318,6 @@ index 0000000..6096973
 +
 +pub fn agent_colour(index: usize) -> Color {
 +    rgb(AGENT_COLOURS[index % AGENT_COLOURS.len()])
-+}
-+
-+/// One agent on the shelf: planet, name, and what it is doing.
-+pub fn agent_pill<'a, M: 'static>(agent: &Agent, index: usize) -> Element<'a, M> {
-+    let state = if agent.waiting {
-+        "Waiting for you"
-+    } else {
-+        "Working"
-+    };
-+    widget::row::with_capacity(2)
-+        .spacing(10.0)
-+        .align_y(Alignment::Center)
-+        .padding([0.0, 14.0])
-+        .push(planet(agent_colour(index)))
-+        .push(
-+            widget::column::with_capacity(2)
-+                .push(text(agent.name.clone(), 13.0, STRONG).font(cosmic::font::semibold()))
-+                .push(text(state, 12.0, if agent.waiting { AMBER } else { MUTED })),
-+        )
-+        .into()
-+}
-+
-+/// The slim ask pill (design/ask/README.md), as the lock screen shows it: who is
-+/// asking and what kind of thing, never the command, and no Allow until unlocked.
-+pub fn ask_pill<'a, M: 'static>(agent: &Agent, index: usize) -> Element<'a, M> {
-+    widget::container(
-+        widget::row::with_capacity(4)
-+            .spacing(9.0)
-+            .align_y(Alignment::Center)
-+            .push(planet(agent_colour(index)))
-+            .push(text(agent.name.clone(), 13.0, STRONG).font(cosmic::font::semibold()))
-+            .push(text(agent.verb, 13.0, SECONDARY))
-+            .push(widget::space::horizontal().width(Length::Fill))
-+            .push(widget::icon::from_name("system-lock-screen-symbolic").size(14)),
-+    )
-+    .width(Length::Fill)
-+    .height(Length::Fixed(44.0))
-+    .padding([0.0, 16.0])
-+    .center_y(Length::Fixed(44.0))
-+    .class(theme::Container::custom(|_| widget::container::Style {
-+        text_color: Some(STRONG),
-+        icon_color: Some(MUTED),
-+        background: Some(Background::Color(rgba(0x1E212A, 0.72))),
-+        border: Border {
-+            radius: 22.0.into(),
-+            width: 1.0,
-+            color: rgba(0xFFFFFF, 0.10),
-+        },
-+        shadow: Shadow {
-+            color: rgba(0x000000, 0.35),
-+            offset: Vector::new(0.0, 10.0),
-+            blur_radius: 30.0,
-+        },
-+        ..Default::default()
-+    }))
-+    .into()
 +}
 +
 +/// The darkening veil over the blurred wallpaper, as in the workspaces overview.
