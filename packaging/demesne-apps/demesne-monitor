@@ -294,6 +294,7 @@ def group(procs, sess):
         paused = bool(ps) and all(p["state"] == "T" for p in ps)
         frz = read(f"/sys/fs/cgroup{ps[0]['cgroup']}/cgroup.freeze").strip() if ps else ""
         agents.append(dict(session=sid, agent=s.get("agent", "agent"), project=s.get("project", ""),
+                           engine=bool(s.get("engine")), title=s.get("title", ""),
                            started=s.get("started", 0), procs=ps, paused=paused or frz == "1",
                            cpu=sum(p["cpu"] for p in ps), rss=sum(p["rss"] for p in ps)))
     apps, system = {}, dict(cpu=0.0, rss=0, n=0)
@@ -671,6 +672,9 @@ class Monitor(Gtk.ApplicationWindow):
                          cb=lambda s=sid, p=a["paused"]: self.control(s, "resume" if p else "pause")),
                     pill(icon="media-playback-stop-symbolic", tip="Stop", cls="icon",
                          cb=lambda s=sid: self.control(s, "stop"))]
+            if a["engine"]:   # Demesne's own turn: named by what was asked; it stops, it doesn't pause
+                sub = f"working on “{a['title']}”" if a["title"] else "working"
+                acts = acts[1:]
             nb = name_box(title(a["agent"]), sub, Planet(amber=a["paused"]), bold=True)
             r = row(nb, a["cpu"], a["rss"], short_path(a["project"]), acts,
                     cls="tall " + ("paused" if a["paused"] else "agent"), bar=a["cpu"])

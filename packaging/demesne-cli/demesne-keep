@@ -4,7 +4,7 @@
     demesne agent run <agent> [project-dir] [-- agent args...]
     demesne agent                      # your default agent, in the current folder
     demesne agent default [<agent>|none]
-    demesne agent ps [--json|--tsv]    # running sessions
+    demesne agent ps [--json|--tsv]    # running sessions, and Demesne's own running turns
     demesne agent stop|pause|resume <session>
     demesne agent list
     demesne charter show|edit|revoke|restore <agent>
@@ -75,7 +75,72 @@ def running_sessions():
     return out
 
 
+# Demesne itself (the composer, errands) works through the engine, not the Keep.
+# Its running turns are listed with the agents so Monitor, the Agents app and
+# Files see them; a turn can be stopped (the engine cancels it), not paused.
+ENGINE = os.environ.get("DEMESNE_SERVER", "http://127.0.0.1:7337")
+ENGINE_DATA = pathlib.Path(os.environ.get("DEMESNE_DATA_DIR", HOME / ".demesne"))
+
+
+def engine(path, body=None):
+    import urllib.request
+    token = (ENGINE_DATA / "daemon.token").read_text().strip()
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(ENGINE + path, data=data, method="GET" if body is None else "POST",
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=3) as resp:
+        raw = resp.read()
+        return json.loads(raw) if raw else {}
+
+
+def engine_pid():
+    try:
+        out = subprocess.run(["systemctl", "--user", "show", "-p", "MainPID", "--value", "demesne-engine"],
+                             capture_output=True, text=True, timeout=3).stdout.strip()
+        return int(out or 0)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0
+
+
+def engine_running():
+    """Demesne's own turns that are running now, shaped like running_sessions()."""
+    try:
+        active = engine("/v1/status").get("active", [])
+    except (OSError, ValueError):
+        return []
+    out, pid = [], None
+    for a in active:
+        if not a.get("id") or not a.get("turnId"):
+            continue
+        if pid is None:
+            pid = engine_pid()
+        try:
+            started = datetime.datetime.fromisoformat(a.get("createdAt", "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            started = 0
+        title = a.get("title") or ""
+        out.append({"session": f"engine.{a['id']}.{a['turnId']}", "agent": "demesne", "started": started,
+                    "project": a.get("workspace") or "", "hosts": [], "pid": pid, "engine": True,
+                    "title": "" if title == "New session" else title})
+    return out
+
+
+def engine_control(sid, action):
+    parts = sid.split(".")
+    if len(parts) != 3:
+        die(f"no running session {sid} (see: demesne agent ps)")
+    if action != "stop":
+        die("Demesne's own work can be stopped, not paused: it is one turn in the engine, not a set of processes.")
+    try:
+        engine(f"/v1/turns/{parts[2]}/cancel", {})
+    except (OSError, ValueError) as e:
+        die(f"could not stop it: {e}")
+    print(f"Session {sid}: stop")
+
+
 def control(sid, action):
+    if sid.startswith("engine."):
+        return engine_control(sid, action)
     s = next((x for x in running_sessions() if x["session"] == sid), None)
     if not s:
         die(f"no running session {sid} (see: demesne agent ps)")
@@ -706,7 +771,7 @@ def main(argv):
             rest, extra = rest[:i], rest[i + 1:]
         sys.exit(cmd_run(rest[0], rest[1] if len(rest) > 1 else None, extra))
     if len(argv) >= 2 and argv[:2] == ["agent", "ps"]:
-        ss = running_sessions()
+        ss = running_sessions() + engine_running()
         if "--json" in argv:
             print(json.dumps(ss))
             return
