@@ -244,7 +244,8 @@ def engine_sessions(since=None):
 def engine_change(ident, path=None):
     """(session, turn, root, changes) of an engine entry; changes for one file if given."""
     sid, tid = split_engine_id(ident)
-    root = (engine(f"/v1/sessions/{sid}").get("workspace") or {}).get("root")
+    found = engine(f"/v1/sessions/{sid}")          # {"session": {...}, "lastEventId": n}
+    root = ((found.get("session") or found).get("workspace") or {}).get("root")
     if not root:
         raise EngineError("That turn has no folder.")
     changes = engine(f"/v1/sessions/{sid}/changes?turn={urllib.parse.quote(tid)}").get("changes", [])
@@ -336,7 +337,9 @@ def human(s):
     nets = f"{len(s['allowed'])} sites"
     if s["blocked"]:
         nets += f", {len(s['blocked'])} blocked"
-    return (f"{start}  {s['agent'] or '?':9} {dur:>8}  {len(s['files']):3} files  {nets:20}  "
+    n = len(s["files"]) + len(s.get("undone") or [])
+    count = f"{n:3} file{' ' if n == 1 else 's'}" + (" (undone)" if s.get("undone") and not s["files"] else "")
+    return (f"{start}  {s['agent'] or '?':9} {dur:>8}  {count}  {nets:20}  "
             f"{s['project'] or ''}  [{s['session']}]")
 
 

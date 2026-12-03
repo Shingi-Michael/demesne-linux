@@ -73,7 +73,7 @@ class Engine(http.server.BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[1] == "sessions":
             for s in self.sessions():
                 if s["id"] == parts[2]:
-                    return self.reply(s)
+                    return self.reply({"session": s, "lastEventId": 7})   # as the engine answers
         if len(parts) == 4 and parts[3] == "changes":
             turn = query.split("=", 1)[1]
             return self.reply({"turnId": turn, "changes": [
