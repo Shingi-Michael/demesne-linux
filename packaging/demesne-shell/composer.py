@@ -2393,6 +2393,9 @@ def pretty_model(model_id):
         return special[name]
     if name.startswith("claude-"):
         return " ".join(w.capitalize() for w in name.split("-"))
+    if name.startswith("gpt-"):            # gpt-6.1-sol reads as GPT-6.1 Sol
+        head, *rest = name[4:].split("-")
+        return " ".join(["GPT-" + head] + [w.capitalize() for w in rest])
     return name.replace("qwen", "Qwen").replace("gemma", "Gemma").replace(":", " ")
 
 
