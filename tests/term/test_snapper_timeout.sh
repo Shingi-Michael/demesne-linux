@@ -26,6 +26,19 @@ check "the next command does not wait at all (took ${secs}s)" '(( secs == 0 ))'
 secs=$(took "$TERM_HELPER" post 7 0 1 "$HOME" "touch x")
 check "post skips while snapper is slow (took ${secs}s)" '(( secs == 0 )) && [[ ! -s "$WORK/out" ]]'
 
+# --- undo and diff say so at once instead of waiting out the long operation
+printf 'pre=1\npost=2\ntoken=t\ncode=0\nsecs=1\nwhen=0\ncwd=%s\ncmd=touch x\n' "$HOME" >"$STATE/5"
+echo "$HOME/x" >"$STATE/5.files"
+secs=$(took "$TERM_HELPER" undo)
+check "undo answers at once while snapper is slow (took ${secs}s)" '(( secs == 0 )) && grep -q "isn.t answering, so nothing was put back" "$WORK/out"'
+check "undo did not mark the change as undone" '[[ ! -f "$STATE/5.undone" ]]'
+secs=$(took "$TERM_HELPER" diff)
+check "diff answers at once too (took ${secs}s)" '(( secs == 0 )) && grep -q "isn.t answering" "$WORK/out"'
+rm -f "$STATE/snapper-slow"
+secs=$(took "$TERM_HELPER" undo)
+check "undo with no slow mark gives up after the short wait (took ${secs}s)" '(( secs <= 3 )) && grep -q "isn.t answering" "$WORK/out"'
+rm -f "$STATE/5" "$STATE/5.files"
+
 # --- a snapper that works: snapshots come back once the slow mark is old
 cat >"$WORK/bin/snapper" <<'S'
 #!/usr/bin/bash

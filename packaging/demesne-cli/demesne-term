@@ -57,6 +57,15 @@ ok_snapper() {
     fi
 }
 
+# For undo and diff, which you ask for by name: say at once when the snapshot
+# service is not answering, rather than waiting out a long operation.
+need_snapper() {
+    if slow_lately || ! snap "$WAIT" list --columns number >/dev/null 2>&1; then
+        [[ -f "$SLOW" ]] && die "the snapshot service isn't answering, so $1. Try again in a minute, or restart it: sudo systemctl restart snapperd"
+        die "snapshots aren't available here, so $1"
+    fi
+}
+
 fmt_secs() {
     local s=$1
     if (( s < 60 )); then printf '%ss' "$s"
@@ -175,12 +184,13 @@ cmd_undo() {
     pre=$(field "$f" pre); post=$(field "$f" post); cmd=$(field "$f" cmd)
     mapfile -t files <"$f.files"
     n=$(leaves <"$f.files")
+    need_snapper "nothing was put back"
     if snap 60 undochange "$pre..$post" "${files[@]}" >/dev/null 2>&1; then
         : >"$f.undone"
         local what="file"; (( n == 1 )) || what="files"
         echo "Put back $n $what from before: $cmd"
     else
-        [[ -f "$SLOW" ]] && die "the snapshot service isn't answering, so nothing was put back. Try again in a minute, or restart it: sudo systemctl restart snapperd"
+        [[ -f "$SLOW" ]] && die "the snapshot service stopped answering, so nothing was put back. Try again in a minute, or restart it: sudo systemctl restart snapperd"
         die "couldn't put the files back (snapper undochange $pre..$post failed)"
     fi
 }
@@ -190,6 +200,7 @@ cmd_diff() {
     local pre post cmd
     pre=$(field "$f" pre); post=$(field "$f" post); cmd=$(field "$f" cmd)
     mapfile -t files <"$f.files"
+    need_snapper "there is nothing to show"
     {
         printf '\e[1m%s\e[0m\n\n' "$cmd"
         snap 20 status "$pre..$post" "${files[@]}" 2>/dev/null |
