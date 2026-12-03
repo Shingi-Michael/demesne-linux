@@ -7,6 +7,10 @@
 //! under the island to allow or deny the step, so the composer doesn't have to
 //! take the screen.
 //!
+//! A click opens the Activity sheet, the one place for everything about the
+//! agent: what waits for you (the ask pill), what is working (Stop), what was
+//! done today (Undo) and what is planned for later (errands).
+//!
 //! What the turn is doing comes from the composer
 //! ($XDG_RUNTIME_DIR/demesne/pulse.json) and from the engine itself (any
 //! running chat and its pending permission), so a turn started elsewhere still
@@ -30,6 +34,7 @@ const AMBER: u32 = 0xE7B96A;
 const MUTED: u32 = 0x80858C;
 const STRONG: u32 = 0xE8EBF4;
 const SECONDARY: u32 = 0xB3B7BD;
+const CITRON: u32 = 0x71C994;
 
 // The planets' colours, as in the dock (demesne-agent-planets).
 const PLANET_COLOURS: [u32; 5] = [0x8FB0FB, 0xC9A27A, 0x7FC4C0, 0xB79BE8, 0xE0A3B5];
@@ -82,9 +87,59 @@ struct Snapshot {
     turn: Option<Turn>,
 }
 
+/// Something an agent is doing now.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Work {
+    /// The id `demesne agent stop` takes.
+    id: String,
+    title: String,
+    started: f64,
+    /// The composer chat it belongs to, when it is Demesne's own work.
+    chat: Option<String>,
+}
+
+/// Something that finished today, from the Ledger.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Done {
+    /// The id `demesne undo` takes.
+    id: String,
+    title: String,
+    ended: f64,
+    files: usize,
+    undone: bool,
+}
+
+/// A step that waits for a yes or no.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Waiting {
+    session: String,
+    title: String,
+    ask: Ask,
+}
+
+/// What the Activity sheet shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Activity {
+    waiting: Vec<Waiting>,
+    working: Vec<Work>,
+    done: Vec<Done>,
+    /// Errands: what, and when.
+    later: Vec<(String, String)>,
+}
+
+/// Where a row or a link in the sheet leads.
+#[derive(Clone, Debug)]
+enum Open {
+    Chat(String),
+    Composer,
+    Ledger,
+    Settings,
+}
+
 struct Pulse {
     core: Core,
     snap: Snapshot,
+    activity: Activity,
     /// When we first saw the running turn, for the elapsed time when the
     /// composer didn't say when it started.
     seen: Option<(String, f64)>,
@@ -106,6 +161,10 @@ enum Message {
     Decide(String, &'static str),
     Decided,
     ToggleDetails,
+    ActivityLoaded(Activity),
+    Stop(String),
+    Undo(String),
+    Open(Open),
     Rectangle(RectangleUpdate<u32>),
     CloseRequested(window::Id),
     #[allow(dead_code)]
@@ -146,7 +205,7 @@ fn pretty_model(id: &str) -> String {
 const ASK_WIDTH: f32 = 640.0;
 
 fn ask_limits() -> cosmic::iced::Limits {
-    cosmic::iced::Limits::NONE.min_height(1.0).min_width(ASK_WIDTH).max_width(ASK_WIDTH).max_height(400.0)
+    cosmic::iced::Limits::NONE.min_height(1.0).min_width(ASK_WIDTH).max_width(ASK_WIDTH).max_height(720.0)
 }
 
 /// The engine words an ask as `tool: {json}`. A command reads better as the
@@ -241,6 +300,136 @@ fn load() -> Snapshot {
     Snapshot { model, turn: Some(turn) }
 }
 
+fn run_json(program: &str, args: &[&str]) -> Option<serde_json::Value> {
+    let out = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+fn run_quiet(program: &str, args: &[&str]) {
+    let _ = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+fn folder_name(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+/// `demesne agent ps --json`: agents in the Keep and Demesne's own running work.
+fn parse_working(ps: &serde_json::Value) -> Vec<Work> {
+    let Some(rows) = ps.as_array() else { return Vec::new() };
+    rows.iter()
+        .filter_map(|r| {
+            let id = r["session"].as_str()?.to_string();
+            let agent = r["agent"].as_str().unwrap_or("agent");
+            let engine = r["engine"].as_bool().unwrap_or(false);
+            let title = match r["title"].as_str().filter(|t| !t.is_empty()) {
+                Some(t) => t.to_string(),
+                None if engine => "Working".to_string(),
+                None => match r["project"].as_str().map(folder_name).filter(|p| !p.is_empty()) {
+                    Some(p) => format!("{agent} in {p}"),
+                    None => agent.to_string(),
+                },
+            };
+            // Demesne's own work is "engine.<chat>.<turn>".
+            let chat = if engine { id.split('.').nth(1).map(str::to_string) } else { None };
+            Some(Work { id, title, started: r["started"].as_f64().unwrap_or(0.0), chat })
+        })
+        .collect()
+}
+
+/// `demesne ledger --json --since today`: the newest finished work first.
+fn parse_done(ledger: &serde_json::Value, max: usize) -> Vec<Done> {
+    let Some(rows) = ledger.as_array() else { return Vec::new() };
+    rows.iter()
+        .filter_map(|r| {
+            let ended = r["end"].as_f64()?;
+            let id = r["session"].as_str()?.to_string();
+            let files = r["files"].as_array().map(Vec::len).unwrap_or(0);
+            let put_back = r["undone"].as_array().map(Vec::len).unwrap_or(0);
+            if files == 0 && put_back == 0 {
+                return None; // it changed nothing: nothing to review or undo
+            }
+            let title = match r["title"].as_str().filter(|t| !t.is_empty()) {
+                Some(t) => t.to_string(),
+                None => format!("{} session", r["agent"].as_str().unwrap_or("Agent")),
+            };
+            Some(Done { id, title, ended, files: files.max(put_back), undone: files == 0 })
+        })
+        .take(max)
+        .collect()
+}
+
+/// `demesne-errand list --json`: the errands that are switched on.
+fn parse_later(errands: &serde_json::Value, max: usize) -> Vec<(String, String)> {
+    let Some(rows) = errands.as_array() else { return Vec::new() };
+    rows.iter()
+        .filter(|e| e["enabled"].as_bool().unwrap_or(true))
+        .filter_map(|e| {
+            let what = e["name"].as_str().or(e["task"].as_str())?.to_string();
+            Some((what, e["when"]["label"].as_str().unwrap_or("Later").to_string()))
+        })
+        .take(max)
+        .collect()
+}
+
+fn pending_asks(detail: &serde_json::Value) -> Vec<Ask> {
+    let Some(list) = detail["pendingPermissions"].as_array() else { return Vec::new() };
+    list.iter()
+        .filter_map(|p| {
+            let id = p["permissionId"].as_str().or(p["id"].as_str())?.to_string();
+            let summary = p["summary"].as_str().or(p["name"].as_str()).unwrap_or("Wants to go ahead").to_string();
+            Some(Ask { id, summary })
+        })
+        .collect()
+}
+
+/// Everything the sheet shows. DEMESNE_PULSE_DEMO=1 gives sample rows, for
+/// screenshots.
+fn load_activity() -> Activity {
+    if std::env::var_os("DEMESNE_PULSE_DEMO").is_some() {
+        return demo_activity();
+    }
+    let working = run_json("demesne", &["agent", "ps", "--json"]).map(|v| parse_working(&v)).unwrap_or_default();
+    let mut waiting = Vec::new();
+    for w in &working {
+        let Some(chat) = &w.chat else { continue };
+        if let Some(detail) = engine::get(&format!("/v1/sessions/{chat}")) {
+            for ask in pending_asks(&detail) {
+                waiting.push(Waiting { session: chat.clone(), title: w.title.clone(), ask });
+            }
+        }
+    }
+    let done = run_json("demesne", &["ledger", "--json", "--since", "today"]).map(|v| parse_done(&v, 4)).unwrap_or_default();
+    let later = run_json("demesne-errand", &["list", "--json"]).map(|v| parse_later(&v, 3)).unwrap_or_default();
+    Activity { waiting, working, done, later }
+}
+
+fn demo_activity() -> Activity {
+    let t = now();
+    Activity {
+        waiting: vec![Waiting {
+            session: "demo".into(),
+            title: "Tidy Photos".into(),
+            ask: Ask { id: "demo".into(), summary: "run_command: {\"argv\":[\"rm\",\"IMG_0041 copy.jpg\"]}".into() },
+        }],
+        working: vec![Work { id: "engine.demo.1".into(), title: "Rename photos by date and place".into(), started: t - 95.0, chat: Some("demo".into()) }],
+        done: vec![
+            Done { id: "engine.demo.0".into(), title: "Turn on Night for evenings".into(), ended: t - 2900.0, files: 1, undone: false },
+            Done { id: "engine.demo.2".into(), title: "Tidy Downloads".into(), ended: t - 9000.0, files: 31, undone: false },
+        ],
+        later: vec![("Back up Work".into(), "Every day at 9:00 PM".into())],
+    }
+}
+
 fn clock_text() -> (String, String) {
     let now = chrono::Local::now();
     (now.format("%A %-d %b").to_string(), now.format("%-I:%M %p").to_string())
@@ -273,6 +462,7 @@ impl cosmic::Application for Pulse {
         let app = Self {
             core,
             snap: Snapshot::default(),
+            activity: Activity::default(),
             seen: None,
             popup: None,
             rectangle: Rectangle::default(),
@@ -303,7 +493,10 @@ impl cosmic::Application for Pulse {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Poll => return refresh(),
+            Message::Poll => {
+                // The open sheet keeps itself current.
+                return if self.popup.is_some() { Task::batch([refresh(), refresh_activity()]) } else { refresh() };
+            }
             Message::Frame => {
                 // One breath every 3.2 s, like the composer's rim light.
                 let t = self.started_at.elapsed().as_secs_f32();
@@ -320,43 +513,67 @@ impl cosmic::Application for Pulse {
                 let asked_before = self.snap.turn.as_ref().and_then(|t| t.ask.clone());
                 let asks_now = snap.turn.as_ref().and_then(|t| t.ask.clone());
                 self.snap = snap;
-                // The step was answered elsewhere: put the card away.
-                if asked_before.is_some() && asks_now.is_none() {
-                    if let Some(p) = self.popup.take() {
-                        return destroy_popup(p);
-                    }
+                // The step was answered elsewhere: the sheet shows what is left.
+                if asked_before != asks_now && self.popup.is_some() {
+                    return refresh_activity();
                 }
             }
             Message::Clicked => {
-                let asking = self.snap.turn.as_ref().is_some_and(|t| t.ask.is_some());
                 if let Some(p) = self.popup.take() {
                     return destroy_popup(p);
                 }
-                if asking {
-                    self.details = false;
-                    return self.open_card();
-                }
-                let mut cmd = std::process::Command::new("demesne-composer");
-                if let Some(t) = &self.snap.turn {
-                    cmd.arg("--session").arg(&t.session);
-                }
-                let _ = cmd.spawn();
+                self.details = false;
+                return Task::batch([self.open_card(), refresh_activity()]);
             }
             Message::Decide(id, decision) => {
-                let close = self.popup.take().map(destroy_popup);
-                let send = cosmic::task::future(async move {
+                // Answered: it leaves the sheet at once; the rest stays open.
+                self.activity.waiting.retain(|w| w.ask.id != id);
+                return cosmic::task::future(async move {
                     let path = format!("/v1/permissions/{id}");
                     let body = serde_json::json!({ "decision": decision });
                     let _ = tokio::task::spawn_blocking(move || engine::post(&path, &body)).await;
                     Message::Decided
                 });
-                return match close {
-                    Some(c) => Task::batch([c, send]),
-                    None => send,
-                };
             }
-            Message::Decided => return refresh(),
+            Message::Decided => return Task::batch([refresh(), refresh_activity()]),
             Message::ToggleDetails => self.details = !self.details,
+            Message::ActivityLoaded(activity) => self.activity = activity,
+            Message::Stop(id) => {
+                self.activity.working.retain(|w| w.id != id);
+                return cosmic::task::future(async move {
+                    let _ = tokio::task::spawn_blocking(move || run_quiet("demesne", &["agent", "stop", &id])).await;
+                    Message::Decided
+                });
+            }
+            Message::Undo(id) => {
+                if let Some(d) = self.activity.done.iter_mut().find(|d| d.id == id) {
+                    d.undone = true;
+                }
+                return cosmic::task::future(async move {
+                    let _ = tokio::task::spawn_blocking(move || run_quiet("demesne", &["undo", &id])).await;
+                    Message::Decided
+                });
+            }
+            Message::Open(what) => {
+                let mut cmd = match &what {
+                    Open::Chat(chat) => {
+                        let mut c = std::process::Command::new("demesne-composer");
+                        c.arg("--session").arg(chat);
+                        c
+                    }
+                    Open::Composer => std::process::Command::new("demesne-composer"),
+                    Open::Ledger => std::process::Command::new("demesne-ledger-app"),
+                    Open::Settings => {
+                        let mut c = std::process::Command::new("cosmic-settings");
+                        c.arg("demesne-models");
+                        c
+                    }
+                };
+                let _ = cmd.spawn();
+                if let Some(p) = self.popup.take() {
+                    return destroy_popup(p);
+                }
+            }
             Message::Rectangle(u) => match u {
                 RectangleUpdate::Rectangle(r) => self.rectangle = r.1,
                 RectangleUpdate::Init(t) => self.tracker = Some(t),
@@ -410,73 +627,73 @@ impl cosmic::Application for Pulse {
         self.core.applet.autosize_window(tracked).into()
     }
 
-    /// The ask, as Demesne's shared slim pill: one 44 px glass line reading
-    /// planet · agent · "wants to run" · command · Deny · Allow. The reason
-    /// and "Always allow" open from the agent's name.
+    /// The Activity sheet: waiting for you, working, done today, later.
     fn view_window(&self, _id: window::Id) -> Element<'_, Message> {
-        let Some((turn, ask)) = self.snap.turn.as_ref().and_then(|t| t.ask.as_ref().map(|a| (t, a))) else {
-            return self.core.applet.popup_container(widget::text::body("Nothing to answer")).into();
-        };
-        let id = ask.id.clone();
-        let planet_colour = planet_colour(&turn.session);
-        let planet = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
-            .width(Length::Fixed(11.0))
-            .height(Length::Fixed(11.0))
-            .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
-                background: Some(Background::Color(planet_colour)),
-                border: Border { radius: 6.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.35) },
-                ..Default::default()
-            }));
-        let name = widget::button::custom(widget::text::body(short(&turn.title, 18)).font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(STRONG))))
-            .padding(0)
-            .class(cosmic::theme::Button::Text)
-            .on_press(Message::ToggleDetails);
-        let deny = widget::button::custom(widget::text::body("Deny").class(cosmic::theme::Text::Color(rgb(SECONDARY))))
-            .padding([6, 10])
-            .class(cosmic::theme::Button::Text)
-            .on_press(Message::Decide(id.clone(), "deny"));
-        let allow = widget::button::custom(widget::text::body("Allow").font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(0x0B1020))))
-            .padding([6, 14])
-            .class(cosmic::theme::Button::Custom {
-                active: Box::new(|_, _| pill_button(rgb(BLUE))),
-                disabled: Box::new(|_| pill_button(rgb(BLUE))),
-                hovered: Box::new(|_, _| pill_button(rgb(BRIGHT))),
-                pressed: Box::new(|_, _| pill_button(rgb(BRIGHT))),
-            })
-            .on_press(Message::Decide(id.clone(), "allow_once"));
-        let pill = widget::row::with_children(vec![
-            planet.into(),
-            name.into(),
-            widget::text::body("wants to run").class(cosmic::theme::Text::Color(rgb(SECONDARY))).into(),
-            widget::text::monotext(short(&plain(&ask.summary), 30)).class(cosmic::theme::Text::Color(rgb(STRONG))).into(),
-            widget::space::horizontal().into(),
-            deny.into(),
-            allow.into(),
-        ])
-        .spacing(9)
-        .align_y(Alignment::Center)
-        .height(Length::Fixed(44.0))
-        .padding([0, 6, 0, 16]);
+        let a = &self.activity;
         let mut col: Vec<Element<'_, Message>> = Vec::new();
-        if self.details {
-            let always = widget::button::custom(widget::text::body(format!("Always allow {}", short(&plain(&ask.summary), 48))).class(cosmic::theme::Text::Color(rgb(BLUE))))
-                .padding(0)
-                .class(cosmic::theme::Button::Text)
-                .on_press(Message::Decide(id, "allow_always"));
-            let why = format!("{} · step {} · runs as you, so it asks", short(&turn.title, 40), turn.tools.max(1));
+        if !a.waiting.is_empty() {
+            col.push(heading("Waiting for you"));
+            for w in &a.waiting {
+                col.push(self.ask_pill(w));
+            }
+        }
+        if !a.working.is_empty() {
+            col.push(heading("Working"));
+            let rows = a
+                .working
+                .iter()
+                .map(|w| {
+                    let stop = small_button("Stop", Message::Stop(w.id.clone()));
+                    let open = w.chat.clone().map(|c| Message::Open(Open::Chat(c)));
+                    sheet_row(rgb(BLUE), short(&w.title, 46), elapsed_text(now() - w.started), Some(stop), open)
+                })
+                .collect();
+            col.push(boxed(rows));
+        }
+        if !a.done.is_empty() {
+            col.push(heading("Done today"));
+            let rows = a
+                .done
+                .iter()
+                .map(|d| {
+                    let files = if d.files == 1 { "1 file".to_string() } else { format!("{} files", d.files) };
+                    let side: Element<'_, Message> = if d.undone {
+                        widget::text::caption("Undone").class(muted()).into()
+                    } else {
+                        small_button("Undo", Message::Undo(d.id.clone()))
+                    };
+                    sheet_row(rgb(CITRON), short(&d.title, 40), format!("{files} · {}", clock_of(d.ended)), Some(side), Some(Message::Open(Open::Ledger)))
+                })
+                .collect();
+            col.push(boxed(rows));
+        }
+        if !a.later.is_empty() {
+            col.push(heading("Later"));
+            let rows = a.later.iter().map(|(what, when)| sheet_row(rgb(MUTED), short(what, 40), when.clone(), None, None)).collect();
+            col.push(boxed(rows));
+        }
+        if a.waiting.is_empty() && a.working.is_empty() && a.done.is_empty() && a.later.is_empty() {
             col.push(
-                widget::column::with_children(vec![
-                    widget::text::caption(why).class(muted()).into(),
-                    always.into(),
-                ])
-                .spacing(6)
-                .padding([10, 16, 0, 16])
-                .into(),
+                widget::container(widget::text::body("Nothing running, and nothing changed today.").class(muted()))
+                    .padding([6, 4])
+                    .into(),
             );
         }
-        col.push(pill.into());
-        let body = widget::container(widget::column::with_children(col))
+        col.push(
+            widget::row::with_children(vec![
+                link("All history", Message::Open(Open::Ledger)),
+                link("Models and trust", Message::Open(Open::Settings)),
+                widget::space::horizontal().into(),
+                link("Ask Demesne", Message::Open(Open::Composer)),
+            ])
+            .spacing(18)
+            .padding([2, 4])
+            .align_y(Alignment::Center)
+            .into(),
+        );
+        let body = widget::container(widget::column::with_children(col).spacing(8))
             .width(Length::Fixed(ASK_WIDTH))
+            .padding(14)
             .class(cosmic::theme::Container::custom(|_| widget::container::Style {
                 background: Some(Background::Color(Color::from_rgba8(30, 33, 42, 0.92))),
                 border: Border { radius: 22.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.10) },
@@ -506,7 +723,174 @@ fn mark<'a>(size: f32) -> Element<'a, Message> {
     .into()
 }
 
+/// "4:12 PM" for a moment given in seconds since the epoch.
+fn clock_of(secs: f64) -> String {
+    use chrono::TimeZone;
+    match chrono::Local.timestamp_opt(secs as i64, 0).single() {
+        Some(t) => t.format("%-I:%M %p").to_string(),
+        None => String::new(),
+    }
+}
+
+fn heading<'a>(text: &'static str) -> Element<'a, Message> {
+    widget::container(widget::text::caption(text).class(muted())).padding([4, 4, 0, 4]).into()
+}
+
+fn link<'a>(text: &'static str, message: Message) -> Element<'a, Message> {
+    widget::button::custom(widget::text::caption(text).class(cosmic::theme::Text::Color(rgb(BLUE))))
+        .padding(0)
+        .class(cosmic::theme::Button::Text)
+        .on_press(message)
+        .into()
+}
+
+fn small_button<'a>(text: &'static str, message: Message) -> Element<'a, Message> {
+    widget::button::custom(widget::text::caption(text).class(cosmic::theme::Text::Color(rgb(STRONG))))
+        .padding([4, 11])
+        .class(cosmic::theme::Button::Custom {
+            active: Box::new(|_, _| pill_button(Color::from_rgba(1.0, 1.0, 1.0, 0.08))),
+            disabled: Box::new(|_| pill_button(Color::from_rgba(1.0, 1.0, 1.0, 0.05))),
+            hovered: Box::new(|_, _| pill_button(Color::from_rgba(1.0, 1.0, 1.0, 0.16))),
+            pressed: Box::new(|_, _| pill_button(Color::from_rgba(1.0, 1.0, 1.0, 0.16))),
+        })
+        .on_press(message)
+        .into()
+}
+
+/// One line of the sheet: a dot, what it is, a quiet detail, and its button.
+fn sheet_row<'a>(dot: Color, title: String, detail: String, side: Option<Element<'a, Message>>, open: Option<Message>) -> Element<'a, Message> {
+    let dot = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
+        .width(Length::Fixed(8.0))
+        .height(Length::Fixed(8.0))
+        .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
+            background: Some(Background::Color(dot)),
+            border: Border { radius: 4.0.into(), ..Default::default() },
+            ..Default::default()
+        }));
+    let name: Element<'a, Message> = match open {
+        Some(message) => widget::button::custom(widget::text::body(title).class(cosmic::theme::Text::Color(rgb(STRONG))))
+            .padding(0)
+            .class(cosmic::theme::Button::Text)
+            .on_press(message)
+            .into(),
+        None => widget::text::body(title).class(cosmic::theme::Text::Color(rgb(STRONG))).into(),
+    };
+    let mut items: Vec<Element<'a, Message>> = vec![
+        dot.into(),
+        name,
+        widget::space::horizontal().into(),
+        widget::text::caption(detail).class(muted()).into(),
+    ];
+    if let Some(side) = side {
+        items.push(side);
+    }
+    widget::row::with_children(items)
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .height(Length::Fixed(40.0))
+        .padding([0, 10, 0, 14])
+        .into()
+}
+
+/// Rows in one rounded box, as lists are everywhere in Demesne.
+fn boxed<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let mut children: Vec<Element<'a, Message>> = Vec::new();
+    for (i, row) in rows.into_iter().enumerate() {
+        if i > 0 {
+            children.push(
+                widget::container(widget::space::horizontal().width(Length::Fill))
+                    .height(Length::Fixed(1.0))
+                    .class(cosmic::theme::Container::custom(|_| widget::container::Style {
+                        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.07))),
+                        ..Default::default()
+                    }))
+                    .into(),
+            );
+        }
+        children.push(row);
+    }
+    widget::container(widget::column::with_children(children))
+        .class(cosmic::theme::Container::custom(|_| widget::container::Style {
+            background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.04))),
+            border: Border { radius: 12.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.07) },
+            ..Default::default()
+        }))
+        .into()
+}
+
 impl Pulse {
+    /// The ask, as Demesne's shared slim pill: one 44 px line reading
+    /// planet · agent · "wants to run" · command · Deny · Allow. The reason
+    /// and "Always allow" open from the agent's name.
+    fn ask_pill<'a>(&'a self, w: &'a Waiting) -> Element<'a, Message> {
+        let ask = &w.ask;
+        let id = ask.id.clone();
+        let planet_colour = planet_colour(&w.session);
+        let planet = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
+            .width(Length::Fixed(11.0))
+            .height(Length::Fixed(11.0))
+            .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
+                background: Some(Background::Color(planet_colour)),
+                border: Border { radius: 6.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.35) },
+                ..Default::default()
+            }));
+        let name = widget::button::custom(widget::text::body(short(&w.title, 18)).font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(STRONG))))
+            .padding(0)
+            .class(cosmic::theme::Button::Text)
+            .on_press(Message::ToggleDetails);
+        let deny = widget::button::custom(widget::text::body("Deny").class(cosmic::theme::Text::Color(rgb(SECONDARY))))
+            .padding([6, 10])
+            .class(cosmic::theme::Button::Text)
+            .on_press(Message::Decide(id.clone(), "deny"));
+        let allow = widget::button::custom(widget::text::body("Allow").font(cosmic::font::semibold()).class(cosmic::theme::Text::Color(rgb(0x0B1020))))
+            .padding([6, 14])
+            .class(cosmic::theme::Button::Custom {
+                active: Box::new(|_, _| pill_button(rgb(BLUE))),
+                disabled: Box::new(|_| pill_button(rgb(BLUE))),
+                hovered: Box::new(|_, _| pill_button(rgb(BRIGHT))),
+                pressed: Box::new(|_, _| pill_button(rgb(BRIGHT))),
+            })
+            .on_press(Message::Decide(id.clone(), "allow_once"));
+        let pill = widget::row::with_children(vec![
+            planet.into(),
+            name.into(),
+            widget::text::body("wants to run").class(cosmic::theme::Text::Color(rgb(SECONDARY))).into(),
+            widget::text::monotext(short(&plain(&ask.summary), 30)).class(cosmic::theme::Text::Color(rgb(STRONG))).into(),
+            widget::space::horizontal().into(),
+            deny.into(),
+            allow.into(),
+        ])
+        .spacing(9)
+        .align_y(Alignment::Center)
+        .height(Length::Fixed(44.0))
+        .padding([0, 6, 0, 14]);
+        let mut col: Vec<Element<'a, Message>> = Vec::new();
+        if self.details {
+            let always = widget::button::custom(widget::text::body(format!("Always allow {}", short(&plain(&ask.summary), 48))).class(cosmic::theme::Text::Color(rgb(BLUE))))
+                .padding(0)
+                .class(cosmic::theme::Button::Text)
+                .on_press(Message::Decide(id, "allow_always"));
+            let why = format!("{} · runs as you, so it asks", short(&w.title, 40));
+            col.push(
+                widget::column::with_children(vec![
+                    widget::text::caption(why).class(muted()).into(),
+                    always.into(),
+                ])
+                .spacing(6)
+                .padding([10, 14, 0, 14])
+                .into(),
+            );
+        }
+        col.push(pill.into());
+        widget::container(widget::column::with_children(col))
+            .class(cosmic::theme::Container::custom(|_| widget::container::Style {
+                background: Some(Background::Color(rgba(AMBER, 0.07))),
+                border: Border { radius: 22.0.into(), width: 1.0, color: rgba(AMBER, 0.55) },
+                ..Default::default()
+            }))
+            .into()
+    }
+
     fn rest_view(&self) -> Element<'_, Message> {
         let (day, time) = clock_text();
         widget::row::with_children(vec![
@@ -638,6 +1022,70 @@ fn refresh() -> Task<Message> {
         let snap = tokio::task::spawn_blocking(load).await.unwrap_or_default();
         Message::Loaded(snap)
     })
+}
+
+fn refresh_activity() -> Task<Message> {
+    cosmic::task::future(async {
+        let activity = tokio::task::spawn_blocking(load_activity).await.unwrap_or_default();
+        Message::ActivityLoaded(activity)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn working_names_demesnes_own_work_and_keep_agents() {
+        let ps = json!([
+            {"session": "engine.s1.t9", "agent": "demesne", "started": 10.0, "project": "/home/m/Work", "engine": true, "title": "Rename photos"},
+            {"session": "engine.s2.t1", "agent": "demesne", "started": 11.0, "project": "", "engine": true, "title": ""},
+            {"session": "claude-20261202-1", "agent": "claude", "started": 12.0, "project": "/home/m/Work/site/"}
+        ]);
+        let w = parse_working(&ps);
+        assert_eq!(w.len(), 3);
+        assert_eq!((w[0].title.as_str(), w[0].chat.as_deref()), ("Rename photos", Some("s1")));
+        assert_eq!(w[1].title, "Working");
+        assert_eq!((w[2].title.as_str(), w[2].chat.as_deref()), ("claude in site", None));
+    }
+
+    #[test]
+    fn done_skips_unfinished_and_empty_and_marks_undone() {
+        let ledger = json!([
+            {"session": "engine.s1.t3", "agent": "demesne", "title": "Still going", "start": 5.0, "end": null, "files": ["a"]},
+            {"session": "engine.s1.t2", "agent": "demesne", "title": "Tidy Downloads", "start": 3.0, "end": 4.0, "files": ["a", "b"], "undone": []},
+            {"session": "engine.s1.t1", "agent": "demesne", "title": "Just a question", "start": 1.0, "end": 2.0, "files": []},
+            {"session": "claude-1", "agent": "claude", "start": 0.5, "end": 0.9, "files": [], "undone": ["x"]}
+        ]);
+        let d = parse_done(&ledger, 4);
+        assert_eq!(d.len(), 2);
+        assert_eq!((d[0].title.as_str(), d[0].files, d[0].undone), ("Tidy Downloads", 2, false));
+        assert_eq!((d[1].title.as_str(), d[1].files, d[1].undone), ("claude session", 1, true));
+        assert_eq!(parse_done(&ledger, 1).len(), 1);
+    }
+
+    #[test]
+    fn later_lists_errands_that_are_on() {
+        let errands = json!([
+            {"id": "a", "name": "Back up Work", "task": "back up ~/Work", "enabled": true, "when": {"label": "Every day at 9:00 PM"}},
+            {"id": "b", "task": "old one", "enabled": false, "when": {"label": "Every hour"}},
+            {"id": "c", "task": "sort invoices", "when": {}}
+        ]);
+        assert_eq!(
+            parse_later(&errands, 3),
+            vec![("Back up Work".to_string(), "Every day at 9:00 PM".to_string()), ("sort invoices".to_string(), "Later".to_string())]
+        );
+    }
+
+    #[test]
+    fn asks_come_from_every_pending_permission() {
+        let detail = json!({"pendingPermissions": [{"permissionId": "p1", "summary": "run_command: {\"argv\":[\"ls\"]}"}, {"id": "p2", "name": "write_file"}]});
+        let asks = pending_asks(&detail);
+        assert_eq!(asks.len(), 2);
+        assert_eq!(plain(&asks[0].summary), "ls");
+        assert_eq!(asks[1], Ask { id: "p2".into(), summary: "write_file".into() });
+    }
 }
 
 fn main() -> iced::Result {

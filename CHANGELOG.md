@@ -15,6 +15,11 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Activity**: click the middle island of the top bar for one sheet with
+  everything about the agent: what is waiting for you (Deny, Allow), what is
+  working (Stop), what was done today (Undo) and what is planned for later.
+  It is the one place to watch, answer and undo; the Ledger keeps the full
+  history.
 - **Asks say where they came from**: a sentence typed in System Monitor, the
   Text Editor's "Ask about this" or the terminal opens the composer with a chip
   such as "in Text Editor · ~/notes.md". The chip stays under what you asked,
