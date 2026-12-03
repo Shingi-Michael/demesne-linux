@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        14
+Release:        15
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -10,7 +10,7 @@ BuildArch:      noarch
 Requires:       python3-gobject
 Requires:       gtk4
 Requires:       libadwaita
-Requires:       demesne-cli >= 0.1-11
+Requires:       demesne-cli >= 0.1-14
 Requires:       demesne-logos
 Requires:       demesne-shell >= 0.1-22
 Requires:       gtk4-layer-shell
@@ -61,6 +61,11 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.3-15
+- Ledger: entries show their steps (commands run, clicks and typing in apps),
+  errands that changed no files appear, and stopped or failed work is marked.
+- Ledger: no Undo button on work that did not finish (it cannot be put back yet).
+
 * Thu Dec 03 2026 Demesne Developers - 0.3-14
 - System Monitor: a sentence in its search opens the composer marked
   "in System Monitor" instead of adding "(from System Monitor)" to your words

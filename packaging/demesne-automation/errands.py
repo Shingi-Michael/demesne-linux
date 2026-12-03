@@ -226,13 +226,23 @@ COMPUTER_STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/st
 def computer_command(arguments):
     """('click', ['4', '--session', 'x']) for a `demesne-computer ...` command, else None."""
     import shlex
-    cmd = (arguments or {}).get("command") or (arguments or {}).get("cmd") or ""
-    if isinstance(cmd, list):
-        cmd = " ".join(cmd)
-    try:
-        words = shlex.split(cmd)
-    except ValueError:
+    if isinstance(arguments, str):          # the engine sends a tool's arguments as JSON text
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return None
+    if not isinstance(arguments, dict):
         return None
+    # run_command carries the command as "argv" (a list); older shapes used a string.
+    cmd = arguments.get("argv") or arguments.get("command") or arguments.get("cmd") or ""
+    if isinstance(cmd, list):
+        words = [str(w) for w in cmd]
+        cmd = " ".join(words)
+    else:
+        try:
+            words = shlex.split(cmd)
+        except ValueError:
+            return None
     if not words or pathlib.Path(words[0]).name != "demesne-computer" or len(words) < 2:
         return None
     # One command only: anything chained after it is a different command.

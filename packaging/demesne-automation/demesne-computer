@@ -569,7 +569,7 @@ def cmd_takeover(a):
     if not st.get("taken_over"):
         st["taken_over"] = True
         save(st)
-        journal(st, "takeover", "Mike took over")
+        journal(st, "takeover", "You took over")
         sway(st, "unbindsym", "--whole-window", "button1", check=False)
     print("Taken over: the errand waits until you hand it back")
 

@@ -37,8 +37,8 @@ CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "demes
 ENGINE_AGENT = "demesne"
 
 
-def entries(since=None, agent=None, session=None):
-    base = ["-o", "json", "--no-pager", "SYSLOG_IDENTIFIER=demesne-keep"]
+def entries(since=None, agent=None, session=None, identifier="demesne-keep"):
+    base = ["-o", "json", "--no-pager", f"SYSLOG_IDENTIFIER={identifier}"]
     if since:
         base += ["--since", since]
     if agent:
@@ -73,7 +73,7 @@ def sessions(es):
             continue
         s = by.setdefault(sid, {"session": sid, "agent": e.get("DEMESNE_AGENT"), "start": None, "end": None,
                                 "project": None, "exit": None, "files": [], "allowed": {}, "blocked": {},
-                                "tools": []})
+                                "tools": [], "steps": []})
         ts = int(e.get("__REALTIME_TIMESTAMP", 0)) // 1_000_000
         ev = e.get("DEMESNE_EVENT")
         if ev == "start":
@@ -95,6 +95,136 @@ def sessions(es):
         if s["start"] is None:
             s["start"] = ts
     return sorted(by.values(), key=lambda s: s["start"] or 0, reverse=True)
+
+
+# ------------------------------------------------- errands and using apps
+# What Demesne did that is not a changed file: the steps of an errand
+# (journal demesne-errand) and what it did in apps on its own screen (journal
+# demesne-computer). Looking and reading are left out; they change nothing.
+APP_EVENTS = {"open", "click", "type", "keys", "scroll", "focus", "takeover", "handback"}
+QUIET_TOOLS = {"read_file", "read_files", "list_files", "search_files", "git_status", "git_diff", "git_history",
+               "command_logs", "wait_for", "screenshot", "read_screen", "view_image", "update_plan"}
+ENDS = {"done": "done", "failed": "failed", "stopped": "stopped", "paused": "paused", "skipped": "skipped"}
+COMPOSER_SCREEN = "composer"
+# An engine turn that is over, and what to call how it ended. A turn you
+# stopped, or one that failed, may still have changed files: it is listed, so
+# its Undo is not lost.
+FINISHED = {"completed": "done", "cancelled": "stopped", "interrupted": "stopped", "failed": "failed"}
+
+
+def seconds(e):
+    return int(e.get("__REALTIME_TIMESTAMP", 0)) // 1_000_000
+
+
+def app_steps(since=None):
+    """{screen: [step]} for everything done in apps, oldest first."""
+    by = {}
+    for e in entries(since, identifier="demesne-computer"):
+        if e.get("DEMESNE_EVENT") in APP_EVENTS:
+            by.setdefault(e.get("DEMESNE_RUN") or "", []).append(
+                {"time": seconds(e), "what": e.get("MESSAGE") or "", "kind": "app"})
+    return by
+
+
+def plain_step(tool, args, result):
+    """One errand step in words, or None for a step not worth a line."""
+    if tool in QUIET_TOOLS:
+        return None
+    a = args
+    for _ in range(2):                      # older errands wrote the arguments JSON-encoded twice
+        if isinstance(a, str) and a:
+            try:
+                a = json.loads(a)
+            except ValueError:              # the journal keeps only the first 800 characters
+                a = {}
+    if not isinstance(a, dict):
+        a = {}
+    path = a.get("path") or a.get("to") or ""
+    if tool == "run_command":
+        argv = a.get("argv")
+        cmd = " ".join(str(w) for w in argv) if isinstance(argv, list) else str(a.get("command") or "")
+        if os.path.basename(cmd.split(" ", 1)[0]) == "demesne-computer":
+            return None                     # its clicks and typing are logged by the screen itself
+        what = f"Ran {cmd}" if cmd else "Ran a command"
+    elif tool in ("write_file", "edit_file"):
+        what = f"Changed {path}" if path else "Changed a file"
+    elif tool == "move_path":
+        what = f"Moved {a.get('from') or a.get('path') or 'a file'}" + (f" to {a['to']}" if a.get("to") else "")
+    elif tool == "delete_path":
+        what = f"Deleted {path}" if path else "Deleted a file"
+    else:
+        what = tool.replace("_", " ").capitalize()
+    if len(what) > 160:
+        what = what[:159].rstrip() + "…"
+    return what + {"failed": " (failed)", "denied": " (not allowed)"}.get(result, "")
+
+
+def asked_step(message):
+    """The errand's "Waiting for you: host command: "uname" "-a"" as a step."""
+    what = message.split(": ", 1)[1] if message.startswith("Waiting for you: ") else message
+    for lead in ("host command: ", "sandboxed command: ", "command: "):
+        if what.startswith(lead):
+            what = what[len(lead):].replace('"', "")
+    return f"Asked you first: {what}" if what else "Asked you first"
+
+
+def errand_runs(since=None, apps=None):
+    """Errand runs from the journal, newest first, each with its steps."""
+    apps = apps or {}
+    by = {}
+    for e in entries(since, identifier="demesne-errand"):
+        run = e.get("DEMESNE_RUN")
+        if not run:
+            continue
+        r = by.setdefault(run, {"run": run, "errand": e.get("DEMESNE_ERRAND") or "", "name": "", "session": "",
+                                "start": seconds(e), "end": None, "status": "running", "steps": [], "summary": "",
+                                "task": "", "started": False, "last": 0})
+        r["name"] = e.get("DEMESNE_ERRAND_NAME") or r["name"]
+        r["session"] = e.get("DEMESNE_SESSION") or r["session"]
+        ev, ts = e.get("DEMESNE_EVENT") or "", seconds(e)
+        r["last"] = max(r["last"], ts)
+        if ev == "start":
+            r["started"], r["task"] = True, e.get("DEMESNE_TASK") or ""
+        elif ev == "step":
+            tool = e.get("DEMESNE_TOOL") or ""
+            what = plain_step(tool, e.get("DEMESNE_ARGS"), (e.get("MESSAGE") or "").rsplit(" ", 1)[-1])
+            if what:
+                r["steps"].append({"time": ts, "what": what, "kind": "tool"})
+        elif ev == "waiting":
+            r["steps"].append({"time": ts, "what": asked_step(e.get("MESSAGE") or ""), "kind": "ask"})
+        elif ev in ENDS:
+            r["end"], r["status"], r["summary"] = ts, ENDS[ev], e.get("DEMESNE_SUMMARY") or ""
+    now = time.time()
+    for r in by.values():
+        r["steps"] = sorted(r["steps"] + apps.get(f"errand-{r['run']}", []), key=lambda st: st["time"])
+        if not r["end"] and now - r["last"] > 3600:     # its runner died without saying so
+            r["end"], r["status"] = r["last"], "stopped"
+    # A run that never got going (the engine was down, a bad folder) did nothing to list.
+    return sorted((r for r in by.values() if r["started"] or r["steps"]), key=lambda r: r["start"], reverse=True)
+
+
+def with_errands(rows, since=None, apps=None):
+    """Add errand runs to the engine's rows: steps onto a run's own row when it
+    changed files, a row of its own when it only did things."""
+    roots = load_cache().get("roots", {})
+    for r in errand_runs(since, apps):
+        mine = [row for row in rows if r["session"] and row["session"].startswith(f"engine.{r['session']}.")
+                and (row["start"] or 0) >= r["start"] - 5 and (not r["end"] or (row["start"] or 0) <= r["end"] + 5)]
+        if mine:
+            row = mine[-1]
+            row["steps"] = sorted(row.get("steps", []) + r["steps"], key=lambda st: st["time"])
+            row["errand"], row["status"] = r["name"], r["status"]
+        elif r["status"] != "skipped":
+            rows.append({
+                "session": f"errand.{r['errand']}.{r['run']}", "agent": ENGINE_AGENT, "start": r["start"],
+                "end": r["end"], "project": roots.get(r["session"]), "exit": "0" if r["status"] == "done" else "1",
+                "files": [], "allowed": {}, "blocked": {}, "tools": [], "steps": r["steps"],
+                "title": asked("Errand: " + (r["task"] or r["name"] or "")).rstrip(": ") , "undone": [],
+                "undoable": False,
+                "errand": r["name"], "status": r["status"],
+            })
+    rows.sort(key=lambda row: row["start"] or 0, reverse=True)
+    return rows
 
 
 # ---------------------------------------------------------------- the engine
@@ -204,8 +334,10 @@ def save_cache(c):
         pass
 
 
-def engine_sessions(since=None):
-    """Demesne's own turns that changed files, in the shape sessions() returns.
+def engine_sessions(since=None, apps=None):
+    """Demesne's own turns that changed files or used apps, in the shape
+    sessions() returns. `apps` is app_steps(): what was done on the composer's
+    screen is put with the turn it happened in.
 
     Files and the Text Editor ask every few seconds, so answers are kept a
     moment: the whole list for 5 s, a turn's files for 15 s while it is fresh
@@ -215,21 +347,26 @@ def engine_sessions(since=None):
     now = time.time()
     floor = since_seconds(since)
     cache = load_cache()
-    if cache.get("floor") == floor and now - cache.get("at", 0) < 5:
+    if cache.get("floor") == floor and cache.get("apps") == (apps is not None) and now - cache.get("at", 0) < 5:
         return cache.get("rows", [])
     try:
         listed = engine("/v1/sessions").get("sessions", [])
     except EngineError:
         return []
     turns = cache.get("turns", {})
-    kept, rows = {}, []
+    kept, rows, roots = {}, [], {}
+    screen = (apps or {}).get(COMPOSER_SCREEN, [])
     for s in listed:
         root = (s.get("workspace") or {}).get("root")
         if not root:
             continue
+        roots[s["id"]] = root
         for t in s.get("turns", []):
             start, end = stamp(t.get("createdAt")), stamp(t.get("completedAt"))
-            if t.get("kind") or t.get("status") != "completed" or not end or end < floor:
+            status = FINISHED.get(t.get("status"))
+            if status != "done":
+                end = end or start          # a stopped turn may carry no end time
+            if t.get("kind") or not status or not end or end < floor:
                 continue
             known = turns.get(t["id"])
             if known and now - known["at"] < (15 if now - end < 3600 else 600):
@@ -242,17 +379,21 @@ def engine_sessions(since=None):
                 known = kept[t["id"]] = {"at": now, "changes": [
                     [c.get("path", ""), c.get("operation", "M"), bool(c.get("reverted"))]
                     for c in changes.get("changes", [])]}
-            if not known["changes"]:
+            steps = [st for st in screen if start and start - 2 <= st["time"] <= end + 2]
+            if not known["changes"] and not steps:
                 continue
             live = [os.path.join(root, p) for p, _op, reverted in known["changes"] if not reverted]
             rows.append({
                 "session": engine_id(s["id"], t["id"]), "agent": ENGINE_AGENT, "start": start, "end": end,
-                "project": root, "exit": "0", "files": live, "allowed": {}, "blocked": {}, "tools": [],
-                "title": asked(t.get("content") or ""),
+                "project": root, "exit": "0" if status == "done" else "1", "status": status, "files": live, "allowed": {}, "blocked": {}, "tools": [],
+                "steps": steps, "title": asked(t.get("content") or ""),
+                # The engine can put back only what a finished turn changed.
+                "undoable": status == "done" and bool(live),
                 "undone": [os.path.join(root, p) for p, _op, reverted in known["changes"] if reverted],
             })
     rows.sort(key=lambda r: r["start"] or 0, reverse=True)
-    save_cache({"at": now, "floor": floor, "rows": rows, "turns": kept})
+    save_cache({"at": now, "floor": floor, "rows": rows, "turns": kept, "roots": roots,
+                "apps": apps is not None})
     return rows
 
 
@@ -273,6 +414,11 @@ def engine_change(ident, path=None):
 def engine_undo(ident, files):
     """Put back what one turn changed: all of it, or only these files."""
     sid, tid, root, _ = engine_change(ident)
+    session = engine(f"/v1/sessions/{sid}")
+    turn = next((t for t in (session.get("session") or session).get("turns", []) if t.get("id") == tid), {})
+    if FINISHED.get(turn.get("status")) in ("stopped", "failed"):
+        raise EngineError("That work was stopped before it finished, and Demesne can only put back finished "
+                          "work for now. Its files are listed in the Ledger so you can check them yourself.")
     body = {"turnId": tid}
     if files:
         body["paths"] = [os.path.relpath(os.path.abspath(f), root) for f in files]
@@ -354,6 +500,11 @@ def human(s):
         nets += f", {len(s['blocked'])} blocked"
     n = len(s["files"]) + len(s.get("undone") or [])
     count = f"{n:3} file{' ' if n == 1 else 's'}" + (" (undone)" if s.get("undone") and not s["files"] else "")
+    if s.get("status") in ("stopped", "failed") and not s.get("undone"):
+        count += f" ({s['status']})"
+    if not n and s.get("steps"):
+        k = len(s["steps"])
+        count = f"{k:3} step{' ' if k == 1 else 's'}"
     return (f"{start}  {s['agent'] or '?':9} {dur:>8}  {count:18}  {nets:20}  "
             f"{s['project'] or ''}  [{s['session']}]")
 
@@ -377,12 +528,18 @@ def main():
         except EngineError as e:
             sys.exit(f"demesne: {e}")
         return
-    if a.session and a.session.startswith("engine."):
-        ss = [s for s in engine_sessions() if s["session"] == a.session]
+    if a.session and a.session.startswith(("engine.", "errand.")):
+        apps = app_steps()
+        ss = [s for s in with_errands(engine_sessions(apps=apps), apps=apps) if s["session"] == a.session]
     else:
         ss = sessions(entries(a.since, a.agent, a.session))
         if not a.session and a.agent in (None, ENGINE_AGENT):
-            ss = sorted(ss + engine_sessions(a.since), key=lambda s: s["start"] or 0, reverse=True)
+            if a.tsv:                       # Files asks every few seconds, and only for files
+                own = engine_sessions(a.since)
+            else:
+                apps = app_steps(a.since)
+                own = with_errands(engine_sessions(a.since, apps), a.since, apps)
+            ss = sorted(ss + own, key=lambda s: s["start"] or 0, reverse=True)
     if a.tsv:
         for s in ss:
             if not s["end"]:
@@ -409,6 +566,10 @@ def main():
             print("\nPut back (undone):")
             for f in s["undone"]:
                 print(f"  {f}")
+        if s.get("steps"):
+            print("\nWhat it did:")
+            for st in s["steps"]:
+                print(f"  {datetime.datetime.fromtimestamp(st['time']).strftime('%H:%M')}  {st['what']}")
         for label, d in (("Sites reached", s["allowed"]), ("Sites blocked", s["blocked"])):
             if d:
                 print(f"\n{label}:")

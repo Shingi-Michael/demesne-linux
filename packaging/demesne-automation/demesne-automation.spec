@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        6
+Release:        7
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -69,6 +69,11 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
 %{_datadir}/dnf5/libdnf.conf.d/80-demesne-automation.conf
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.1-7
+- The journal says "You took over", not a fixed name.
+- Errands: an ask for permission no longer crashes the run, and steps keep
+  their detail (the engine sends arguments as text).
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-6
 - Computer use is faster: every action (open, click, type, keys, scroll,
   focus) ends with a fresh look, and look saves the window's picture when it

@@ -63,8 +63,9 @@ class Ledger(Adw.ApplicationWindow):
             sessions = []
         if not sessions:
             status = Adw.StatusPage(icon_name="document-open-recent-symbolic", title="Nothing yet",
-                                    description="When Demesne or one of your agents changes files, it appears "
-                                                "here: what was asked, the files it changed, and an Undo for each.")
+                                    description="When Demesne or one of your agents changes files, runs an "
+                                                "errand or uses an app, it appears here: what was asked, what "
+                                                "it did, and an Undo for the files it changed.")
             self.list.append(status)
             return
         group = Adw.PreferencesGroup(title="What was done", description="Last 30 days, newest first")
@@ -77,7 +78,12 @@ class Ledger(Adw.ApplicationWindow):
         undone, own = s.get("undone") or [], s["agent"] == "demesne"
         title = f"{WHO.get(s['agent'], s['agent'] or 'An agent')} · {when(s['start'])}"
         n = len(files) + len(undone)
-        bits = [f"{n} file{'' if n == 1 else 's'} changed"]
+        steps = s.get("steps") or []
+        bits = [f"{n} file{'' if n == 1 else 's'} changed"] if n or not steps else []
+        if steps:
+            bits.append(f"{len(steps)} step{'' if len(steps) == 1 else 's'}")
+        if s.get("status") in ("failed", "stopped", "paused"):
+            bits.append(s["status"])
         if undone:
             bits.append("undone" if not files else f"{len(undone)} put back")
         if not own:
@@ -90,22 +96,31 @@ class Ledger(Adw.ApplicationWindow):
         home = GLib.get_home_dir()
         if project == home or project.startswith(home + "/"):
             project = "~" + project[len(home):]
-        first = f"“{s['title']}” in {project}" if s.get("title") else project
+        first = (f"“{s['title']}” in {project}" if project else f"“{s['title']}”") if s.get("title") else project
         row = Adw.ExpanderRow(title=title, subtitle=GLib.markup_escape_text(first) + "\n" + " · ".join(bits))
         row.add_prefix(ui.mark(36) if own else ui.badge(s["agent"] or "default", 36))
-        if files:
+        stuck = own and files and s.get("undoable") is False   # stopped or failed: the engine can't put it back
+        if files and not stuck:
             undo = Gtk.Button(label="Undo", valign=Gtk.Align.CENTER)
             undo.add_css_class("destructive-action")
             undo.connect("clicked", lambda *_: self.confirm_undo(s))
             row.add_suffix(undo)
         for f in files[:200]:
-            r = Adw.ActionRow(title=GLib.markup_escape_text(f), subtitle="changed")
+            r = Adw.ActionRow(title=GLib.markup_escape_text(f),
+                              subtitle="changed · can't be undone here, the work didn't finish" if stuck else "changed")
             r.add_css_class("demesne-mono")
             row.add_row(r)
         for f in undone[:200]:
             r = Adw.ActionRow(title=GLib.markup_escape_text(f), subtitle="put back")
             r.add_css_class("demesne-mono")
             r.add_css_class("demesne-muted")
+            row.add_row(r)
+        for st in steps[:200]:
+            icon = {"app": "input-mouse-symbolic", "ask": "dialog-question-symbolic"}.get(
+                st.get("kind"), "utilities-terminal-symbolic")
+            r = Adw.ActionRow(title=GLib.markup_escape_text(st.get("what") or ""),
+                              subtitle=GLib.DateTime.new_from_unix_local(st.get("time") or 0).format("%H:%M"))
+            r.add_prefix(Gtk.Image(icon_name=icon, css_classes=["demesne-muted"]))
             row.add_row(r)
         for h, n in sorted(allowed.items()):
             r = Adw.ActionRow(title=h, subtitle=f"reached ({n} connections)")
