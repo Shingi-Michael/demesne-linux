@@ -1315,7 +1315,7 @@ class Composer(Gtk.Application):
             if self.reply_box:
                 self._render_reply()
             if kind == "turn.failed":
-                self._show_error(p.get("message") or p.get("error") or "The turn failed")
+                self._show_error(p.get("message") or p.get("error") or "That didn't finish")
                 self.rim.set_state("fail")
                 if self.response:
                     self.response.add_css_class("failed")
@@ -1933,7 +1933,7 @@ class Composer(Gtk.Application):
         env = [("Folder", short_path(self.workspace), None, None, self.choose_folder),
                ("May touch", "this folder only", None, None, None),
                ("Changes", changes[0], None, changes[1], None),
-               ("Undo", "turn by turn", None, "green", None),
+               ("Undo", "every task", None, "green", None),
                self._engine_row()]
         if getattr(self, "heartbeat", False):
             env.append(("Heartbeat", "on", GREEN, None, None))
@@ -1958,7 +1958,7 @@ class Composer(Gtk.Application):
                 rows.append(("Moved", str(moved), None, None, None))
             if deleted:
                 rows.append(("Deleted", str(deleted), None, "red", None))
-            rows.append(("Undo the last turn", "Undo", None, "blue", self._undo))
+            rows.append(("Put back what this changed", "Undo", None, "blue", self._undo))
             self.card_chg.set(f"{len(self.changes)} changed", rows)
             self.card_chg.set_visible(True)
         else:

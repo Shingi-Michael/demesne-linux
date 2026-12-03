@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        12
+Release:        13
 Summary:        Demesne's agents in the COSMIC dock and top bar, quick settings and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,9 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-13
+- Activity: work without a name reads "claude task", not "claude session"
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-12
 - Top bar: a click on the middle island opens the Activity sheet: what waits
   for you (every ask, with Deny and Allow), what is working (Stop), what was

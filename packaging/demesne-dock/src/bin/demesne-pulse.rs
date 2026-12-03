@@ -360,7 +360,7 @@ fn parse_done(ledger: &serde_json::Value, max: usize) -> Vec<Done> {
             }
             let title = match r["title"].as_str().filter(|t| !t.is_empty()) {
                 Some(t) => t.to_string(),
-                None => format!("{} session", r["agent"].as_str().unwrap_or("Agent")),
+                None => format!("{} task", r["agent"].as_str().unwrap_or("A")),
             };
             Some(Done { id, title, ended, files: files.max(put_back), undone: files == 0 })
         })
@@ -1078,7 +1078,7 @@ mod tests {
         let d = parse_done(&ledger, 4);
         assert_eq!(d.len(), 2);
         assert_eq!((d[0].title.as_str(), d[0].files, d[0].undone), ("Tidy Downloads", 2, false));
-        assert_eq!((d[1].title.as_str(), d[1].files, d[1].undone), ("claude session", 1, true));
+        assert_eq!((d[1].title.as_str(), d[1].files, d[1].undone), ("claude task", 1, true));
         assert_eq!(parse_done(&ledger, 1).len(), 1);
     }
 
