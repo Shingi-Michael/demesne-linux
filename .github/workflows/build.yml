@@ -25,6 +25,10 @@ jobs:
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
+    # The image takes about 25 minutes, so it is built for main (and by hand),
+    # not for every pull request: a change is checked on a local build in the
+    # VM before it merges, and the quick tests below still run on each PR.
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:

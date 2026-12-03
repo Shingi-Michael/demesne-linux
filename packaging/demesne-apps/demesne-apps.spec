@@ -65,6 +65,12 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 - Super A opens quick search on its list of apps (demesne-search --apps)
   instead of the separate app library; the welcome no longer lists it
 
+* Thu Dec 03 2026 Demesne Developers - 0.3-16
+- Welcome tour: the sheet stays against the bottom edge and shrinks with what
+  it says; provider chips are as wide as their own words; when you are already
+  signed in it says so instead of asking; the ask step shows only the ask; the
+  key column fits the keys. No hidden folder path in the footer.
+
 * Wed Dec 02 2026 Demesne Developers - 0.3-15
 - Ledger: entries show their steps (commands run, clicks and typing in apps),
   errands that changed no files appear, and stopped or failed work is marked.
