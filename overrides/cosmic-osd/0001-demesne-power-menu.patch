@@ -409,10 +409,10 @@ index 4e3827f..ef699ba 100644
 +pub mod power_menu;
 diff --git a/src/components/power_menu.rs b/src/components/power_menu.rs
 new file mode 100644
-index 0000000..cd58c52
+index 0000000..6422695
 --- /dev/null
 +++ b/src/components/power_menu.rs
-@@ -0,0 +1,725 @@
+@@ -0,0 +1,679 @@
 +// Demesne: the power menu as a row of five (design/power, direction B).
 +//
 +// Lock, Sleep, Log out, Restart and Shut down as round glass buttons on the
@@ -420,7 +420,7 @@ index 0000000..cd58c52
 +// out, Restart and Shut down ask first with the slim pill (design/ask): "Pause
 +// and restart" stops their turns now and carries them on after you sign back
 +// in; "Restart when done" closes the menu and a small pill under the top bar
-+// waits for them, with Cancel. The agents shelf sits in the dock's spot.
++// waits for them, with Cancel.
 +// Colours are Demesne's own (packages/brand/src/theme.ts in the Demesne app).
 +
 +use cosmic::{
@@ -433,7 +433,6 @@ index 0000000..cd58c52
 +
 +const STRONG: Color = rgb(0xE8EBF4);
 +const SECONDARY: Color = rgb(0xB3B7BD);
-+const MUTED: Color = rgb(0x80858C);
 +const AMBER: Color = rgb(0xE7B96A);
 +const BLUE: Color = rgb(0x8FB0FB);
 +const BRIGHT: Color = rgb(0xA9C4FF);
@@ -666,7 +665,7 @@ index 0000000..cd58c52
 +fn agents_pill<'a>(choice: Choice, agents: &'a [Agent]) -> Element<'a, Msg> {
 +    let names: Vec<&str> = agents.iter().map(|a| a.name.as_str()).collect();
 +    let shown = if names.len() > 2 {
-+        format!("{} agents", names.len())
++        format!("{} tasks", names.len())
 +    } else {
 +        and_list(&names)
 +    };
@@ -750,48 +749,8 @@ index 0000000..cd58c52
 +    .into()
 +}
 +
-+fn shelf<'a>(agents: &'a [Agent]) -> Element<'a, Msg> {
-+    let mut row = widget::row::with_capacity(agents.len() * 2)
-+        .spacing(4.0)
-+        .align_y(Alignment::Center);
-+    for (i, agent) in agents.iter().take(4).enumerate() {
-+        if i > 0 {
-+            row = row.push(
-+                widget::container(widget::space::horizontal().width(Length::Fixed(1.0)))
-+                    .width(Length::Fixed(1.0))
-+                    .height(Length::Fixed(28.0))
-+                    .class(theme::Container::custom(|_| widget::container::Style {
-+                        background: Some(Background::Color(rgba(0xFFFFFF, 0.08))),
-+                        ..Default::default()
-+                    })),
-+            );
-+        }
-+        row = row.push(
-+            widget::row::with_capacity(2)
-+                .spacing(10.0)
-+                .align_y(Alignment::Center)
-+                .padding([0.0, 14.0])
-+                .push(planet(agent_colour(i)))
-+                .push(
-+                    widget::column::with_capacity(2)
-+                        .push(text(agent.name.clone(), 13.0, STRONG).font(cosmic::font::semibold()))
-+                        .push(text(
-+                            agent.detail.clone(),
-+                            12.0,
-+                            if agent.waiting { AMBER } else { MUTED },
-+                        )),
-+                ),
-+        );
-+    }
-+    widget::container(row)
-+        .height(Length::Fixed(62.0))
-+        .padding([0.0, 10.0])
-+        .center_y(Length::Fixed(62.0))
-+        .class(theme::Container::custom(|_| glass(31.0)))
-+        .into()
-+}
-+
-+/// The whole menu: veil, the pill when agents are working, the row, the shelf.
++/// The whole menu: veil, the pill when the agent is working, and the row. What
++/// the agent is doing stays in the top bar's middle island, as everywhere else.
 +pub fn view_menu<'a>(selected: Choice, pending: Option<Choice>, agents: &'a [Agent]) -> Element<'a, Msg> {
 +    let mut row = widget::row::with_capacity(5).spacing(10.0);
 +    for c in Choice::ALL {
@@ -817,19 +776,14 @@ index 0000000..cd58c52
 +        middle = middle.push(widget::space::vertical().height(Length::Fixed(30.0)));
 +    }
 +
-+    let mut page = widget::column::with_capacity(4)
++    let page = widget::column::with_capacity(4)
 +        .align_x(Alignment::Center)
 +        .width(Length::Fill)
 +        .height(Length::Fill)
 +        .push(widget::space::vertical().height(Length::Fill))
 +        .push(middle)
-+        .push(widget::space::vertical().height(Length::Fill));
-+    if !agents.is_empty() && selected.stops_agents() {
-+        page = page.push(shelf(agents));
-+    } else {
-+        page = page.push(widget::space::vertical().height(Length::Fixed(62.0)));
-+    }
-+    page = page.push(widget::space::vertical().height(Length::Fixed(12.0)));
++        .push(widget::space::vertical().height(Length::Fill))
++        .push(widget::space::vertical().height(Length::Fixed(74.0)));
 +
 +    widget::mouse_area(
 +        widget::container(page)

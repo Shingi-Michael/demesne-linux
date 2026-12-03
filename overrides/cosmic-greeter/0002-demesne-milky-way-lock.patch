@@ -1,5 +1,5 @@
 diff --git a/src/locker.rs b/src/locker.rs
-index 23f538c..bcd3cdc 100644
+index 23f538c..a03e656 100644
 --- a/src/locker.rs
 +++ b/src/locker.rs
 @@ -287,6 +287,8 @@ pub enum Message {
@@ -65,7 +65,7 @@ index 23f538c..bcd3cdc 100644
              )
              .position(widget::popover::Position::Bottom);
              if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
-@@ -455,94 +444,72 @@ impl App {
+@@ -455,95 +444,70 @@ impl App {
                  input_button = input_button.popup(dropdown_menu(items));
              }
  
@@ -197,20 +197,18 @@ index 23f538c..bcd3cdc 100644
 +                    13.0,
 +                    demesne::MUTED,
 +                ));
-+            }
-+            if let Some((index, agent)) = asking {
-+                column = column.push(demesne::ask_pill(agent, index));
              }
--
+ 
 -            column = column.push(
 -                widget::container(widget::text::title4(&self.flags.user_data.full_name))
 -                    .width(Length::Fill)
 -                    .align_x(Alignment::Center),
 -            );
- 
+-
              if let Some((prompt, secret, value_opt)) = &self.common.prompt_opt {
                  match value_opt {
-@@ -554,9 +521,14 @@ impl App {
+                     Some(value) => {
+@@ -554,9 +518,14 @@ impl App {
                              .and_then(|id| self.common.text_input_ids.get(id))
                              .cloned()
                              .unwrap_or_else(|| cosmic::widget::Id::new("text_input"));
@@ -227,7 +225,7 @@ index 23f538c..bcd3cdc 100644
                              value.as_str(),
                              Some(
                                  common::Message::Prompt(
-@@ -569,7 +541,6 @@ impl App {
+@@ -569,7 +538,6 @@ impl App {
                              *secret,
                          )
                          .id(text_input_id);
@@ -235,7 +233,7 @@ index 23f538c..bcd3cdc 100644
                          // Don't allow input when authenticating
                          if !self.authenticating {
                              text_input = text_input
-@@ -579,90 +550,180 @@ impl App {
+@@ -579,90 +547,200 @@ impl App {
                                  })
                                  .on_submit(Message::Submit);
                          }
@@ -333,7 +331,8 @@ index 23f538c..bcd3cdc 100644
 -                .width(Length::Fill)
 +        // Demesne "part of the desktop" layout: the blurred wallpaper under the
 +        // overview's veil, the Islands top bar as on the desktop, the sheet in the
-+        // middle and the agents shelf where the dock sits. The subsurface covers
++        // middle and the session controls where the dock sits. The middle island is
++        // the one place that says what the agent is doing, as on the desktop. The subsurface covers
 +        // the whole output and shrinks to its content, so it is sized in pixels.
 +        let output = self.common.subsurface_outputs.get(&surface_id);
 +        let screen = output
@@ -358,6 +357,30 @@ index 23f538c..bcd3cdc 100644
 +                    )
 +                    .push(demesne::text("Unlock to answer", 13.0, iced::Color::from_rgb8(0xD9, 0xC4, 0x9A))),
 +                true,
++            ),
++            // Working with nothing to ask: one line, the same words as the desktop.
++            None if !self.agents.is_empty() => demesne::island(
++                widget::row::with_capacity(3)
++                    .spacing(10.0)
++                    .align_y(Alignment::Center)
++                    .push(demesne::planet(demesne::agent_colour(0)))
++                    .push(
++                        demesne::text(
++                            match self.agents.as_slice() {
++                                [one] => one.name.clone(),
++                                many => format!("{} tasks working", many.len()),
++                            },
++                            13.0,
++                            demesne::STRONG,
++                        )
++                        .font(cosmic::font::semibold()),
++                    )
++                    .push(demesne::text(
++                        self.common.time.format_time(military_time),
++                        13.0,
++                        demesne::MUTED,
++                    )),
++                false,
 +            ),
 +            None => demesne::island(
 +                widget::row::with_capacity(3)
@@ -423,11 +446,6 @@ index 23f538c..bcd3cdc 100644
 +        );
 +
 +        let mut shelf_row = widget::row::with_capacity(8).align_y(Alignment::Center);
-+        for (index, agent) in self.agents.iter().enumerate() {
-+            shelf_row = shelf_row
-+                .push(demesne::agent_pill(agent, index))
-+                .push(demesne::divider());
-+        }
 +        shelf_row = shelf_row.push(corner_row.padding([0.0, 4.0]));
 +        let shelf = demesne::shelf(shelf_row);
 +
@@ -483,7 +501,7 @@ index 23f538c..bcd3cdc 100644
          .into()
      }
  }
-@@ -713,6 +774,8 @@ impl cosmic::Application for App {
+@@ -713,6 +791,8 @@ impl cosmic::Application for App {
              inhibit_opt: None,
              value_tx_opt: None,
              authenticating: false,
@@ -492,7 +510,7 @@ index 23f538c..bcd3cdc 100644
          };
  
          let task = if cfg!(feature = "logind") && app.flags.logind_available {
-@@ -811,17 +874,11 @@ impl cosmic::Application for App {
+@@ -811,17 +891,11 @@ impl cosmic::Application for App {
                          let unwrapped_size = size
                              .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
                              .unwrap_or((1920, 1080));
@@ -515,7 +533,7 @@ index 23f538c..bcd3cdc 100644
                          self.common.window_size.insert(
                              surface_id,
                              Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
-@@ -892,14 +949,11 @@ impl cosmic::Application for App {
+@@ -892,14 +966,11 @@ impl cosmic::Application for App {
                          let unwrapped_size = size
                              .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
                              .unwrap_or((1920, 1080));
@@ -535,7 +553,7 @@ index 23f538c..bcd3cdc 100644
                          self.common
                              .subsurface_rects
                              .insert(output.clone(), Rectangle::new(loc, sub_size));
-@@ -999,6 +1053,10 @@ impl cosmic::Application for App {
+@@ -999,6 +1070,10 @@ impl cosmic::Application for App {
                      self.state = State::Locked {
                          task_handle: locked_handle,
                      };
@@ -546,7 +564,7 @@ index 23f538c..bcd3cdc 100644
  
                      // Allow suspend
                      self.inhibit_opt = None;
-@@ -1147,6 +1205,18 @@ impl cosmic::Application for App {
+@@ -1147,6 +1222,18 @@ impl cosmic::Application for App {
                  self.common.error_opt = Some(error);
                  self.authenticating = false;
              }
@@ -565,7 +583,7 @@ index 23f538c..bcd3cdc 100644
              Message::Lock => match self.state {
                  State::Unlocked => {
                      tracing::info!("session locking");
-@@ -1267,6 +1337,14 @@ impl cosmic::Application for App {
+@@ -1267,6 +1354,14 @@ impl cosmic::Application for App {
              }),
          );
  

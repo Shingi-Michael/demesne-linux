@@ -31,6 +31,10 @@ The OS now wears the Demesne app's Milky Way look.
 - **Files says Stop, not Pause, for Demesne's own work**: that work can be
   stopped but not paused, so the old Pause button did nothing. Agents in the
   Keep keep Pause and Resume.
+- **The lock screen and the power menu have no agents list of their own**:
+  the lock screen's middle island says what the agent is doing in one line
+  ("3 tasks working", or who asks and "Unlock to answer"), and the power menu
+  keeps only its question about restarting while work is running.
 - **The dock is apps only**: the agent planets left the dock. What the agent
   is doing is in the middle island, and the window it works in still carries
   its light.
