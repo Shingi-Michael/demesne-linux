@@ -551,7 +551,7 @@ class Monitor(Gtk.ApplicationWindow):
     def on_ask(self, e):
         text = e.get_text().strip()
         if " " in text and shutil.which("demesne-composer"):
-            subprocess.Popen(["demesne-composer", "--ask", f"{text} (from System Monitor)"])
+            subprocess.Popen(["demesne-composer", "--ask", text, "--from", "System Monitor"])
             e.set_text("")
 
     def control(self, sid, action):

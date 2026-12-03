@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        22
+Release:        23
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -89,6 +89,12 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-23
+- Composer: an ask that comes from another app says where it came from. A
+  chip ("in Text Editor · ~/notes.md") sits above the field and stays under
+  what you asked, and the agent is told too (demesne-composer --ask TEXT
+  --from APP --about WHAT; --from alone opens the composer holding the chip)
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-22
 - Providers: while a browser sign-in waits, the composer shows "Open the
   sign-in page" and "Copy the link", so a browser that didn't open (or opened
