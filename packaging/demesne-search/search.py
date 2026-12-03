@@ -247,6 +247,8 @@ SETTINGS = [
     ("About this computer", "about", "system version hardware name"),
     ("Accessibility", "accessibility", "zoom magnifier screen reader contrast on-screen keyboard"),
     ("Apps", "applications", "applications installed"),
+    ("Models & providers", "demesne-models", "model provider account sign in claude openai anthropic api key"),
+    ("Agents & trust", "demesne-trust", "agents sandbox charter default agent allow revoke undo snapshots"),
 ]
 
 

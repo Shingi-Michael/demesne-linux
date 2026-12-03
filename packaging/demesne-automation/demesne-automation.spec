@@ -13,7 +13,7 @@ Requires:       util-linux
 Requires:       libnotify
 Requires:       demesne-engine >= 0.1-2
 # The runner talks to the engine through the shell's client (demesne_engine.py).
-Requires:       demesne-shell >= 0.1-27
+Requires:       demesne-shell >= 0.1-28
 # Computer use: the errand's own screen (nested sway), its keyboard (wtype),
 # pictures (grim) and what is on screen (AT-SPI).
 Requires:       sway

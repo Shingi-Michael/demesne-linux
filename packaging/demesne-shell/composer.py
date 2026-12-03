@@ -643,7 +643,13 @@ class Composer(Gtk.Application):
             # From an "ask" field elsewhere (app library, Monitor, the editor, the
             # terminal): the sentence typed there, sent as if typed here. --from
             # names the app it came from, --about what it was looking at.
-            self.set_origin(arg_after(args, "--from"), arg_after(args, "--about"))
+            origin = arg_after(args, "--from")
+            # Asked from another app, it is its own conversation: it must not be
+            # read as the next line of whatever chat was open here last. Work
+            # that is still running keeps its chat.
+            if origin and self.session_id and not self.working:
+                self.new_chat()
+            self.set_origin(origin, arg_after(args, "--about"))
             self.input.get_buffer().set_text(args[args.index("--ask") + 1])
             self.show()
             self.submit_or_stop()

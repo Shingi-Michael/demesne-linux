@@ -92,6 +92,8 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 * Thu Dec 03 2026 Demesne Developers - 0.1-27
 - Engine client: a chat can be made with a name; a stream that is stopped ends
   quietly (no "Exception in thread" on the terminal).
+- An ask from another app (--ask with --from) starts its own chat instead of
+  continuing the one that was open in the composer
 
 * Thu Dec 03 2026 Demesne Developers - 0.1-26
 - Words: the composer says "task", not "turn" ("That didn't finish", "Put back

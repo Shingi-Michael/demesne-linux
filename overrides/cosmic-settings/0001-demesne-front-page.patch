@@ -1,5 +1,5 @@
 diff --git a/cosmic-settings/src/app.rs b/cosmic-settings/src/app.rs
-index 5bf97b8..b178965 100644
+index 5bf97b8..b7238b9 100644
 --- a/cosmic-settings/src/app.rs
 +++ b/cosmic-settings/src/app.rs
 @@ -18,7 +18,7 @@ use crate::pages::networking;
@@ -29,7 +29,17 @@ index 5bf97b8..b178965 100644
  }
  
  impl SettingsApp {
-@@ -227,8 +229,13 @@ impl cosmic::Application for SettingsApp {
+@@ -147,6 +149,9 @@ impl SettingsApp {
+             #[cfg(feature = "page-networking")]
+             PageCommands::Vpn => self.pages.page_id::<networking::vpn::Page>(),
+             PageCommands::Wallpaper => self.pages.page_id::<desktop::wallpaper::Page>(),
++            PageCommands::DemesneModels => self.pages.page_id::<demesne::Models>(),
++            PageCommands::DemesneComposer => self.pages.page_id::<demesne::Composer>(),
++            PageCommands::DemesneTrust => self.pages.page_id::<demesne::Trust>(),
+             #[cfg(feature = "page-window-management")]
+             PageCommands::WindowManagement => {
+                 self.pages.page_id::<desktop::window_management::Page>()
+@@ -227,8 +232,13 @@ impl cosmic::Application for SettingsApp {
              search_input: String::new(),
              search_selections: Vec::default(),
              context_title: None,
@@ -43,7 +53,7 @@ index 5bf97b8..b178965 100644
          #[cfg(feature = "page-networking")]
          app.insert_page::<networking::Page>();
          #[cfg(feature = "page-bluetooth")]
-@@ -250,10 +257,8 @@ impl cosmic::Application for SettingsApp {
+@@ -250,10 +260,8 @@ impl cosmic::Application for SettingsApp {
  
          let active_id = match flags.sub_command {
              Some(p) => app.subtask_to_page(&p),
@@ -56,7 +66,7 @@ index 5bf97b8..b178965 100644
          }
          .unwrap_or(desktop_id);
  
-@@ -265,29 +270,13 @@ impl cosmic::Application for SettingsApp {
+@@ -265,29 +273,13 @@ impl cosmic::Application for SettingsApp {
      }
  
      fn nav_model(&self) -> Option<&nav_bar::Model> {
@@ -90,7 +100,7 @@ index 5bf97b8..b178965 100644
      }
  
      fn on_app_exit(&mut self) -> Option<Self::Message> {
-@@ -313,8 +302,14 @@ impl cosmic::Application for SettingsApp {
+@@ -313,8 +305,14 @@ impl cosmic::Application for SettingsApp {
      }
  
      fn on_search(&mut self) -> Task<Self::Message> {
@@ -106,7 +116,7 @@ index 5bf97b8..b178965 100644
      }
  
      fn subscription(&self) -> Subscription<Message> {
-@@ -397,6 +392,7 @@ impl cosmic::Application for SettingsApp {
+@@ -397,6 +395,7 @@ impl cosmic::Application for SettingsApp {
              Message::SetWindowTitle => return self.set_title(),
  
              Message::SearchChanged(phrase) => {
@@ -114,17 +124,21 @@ index 5bf97b8..b178965 100644
                  return self.search_changed(phrase);
              }
  
-@@ -412,12 +408,29 @@ impl cosmic::Application for SettingsApp {
+@@ -412,12 +411,33 @@ impl cosmic::Application for SettingsApp {
              }
  
              Message::SearchSubmit => {
 -                self.search_active = true;
-+                // Demesne: a setting's name opens it; anything else is a
-+                // request, and the composer takes it.
++                // Demesne: a word or two is a setting's name and opens the
++                // first match; a sentence is a request, and the composer
++                // takes it (the search matches loosely, so a sentence would
++                // otherwise always open some page). Same rule as quick search.
 +                let phrase = self.search_input.trim().to_string();
++                let sentence = phrase.split_whitespace().count() >= 3 || phrase.ends_with('?');
++                let first = self.search_selections.first().copied();
 +                if phrase.is_empty() {
 +                    self.search_active = true;
-+                } else if let Some((page, _)) = self.search_selections.first().copied() {
++                } else if let Some((page, _)) = first.filter(|_| !sentence) {
 +                    return self.activate_page(page);
 +                } else {
 +                    demesne::spawn(&["demesne-composer", "--ask", &phrase, "--from", "Settings"]);
@@ -145,7 +159,7 @@ index 5bf97b8..b178965 100644
                  #[cfg(feature = "page-accessibility")]
                  crate::pages::Message::Accessibility(message) => {
                      if let Some(page) = self.pages.page_mut::<accessibility::Page>() {
-@@ -943,7 +956,8 @@ impl cosmic::Application for SettingsApp {
+@@ -943,7 +963,8 @@ impl cosmic::Application for SettingsApp {
      }
  
      fn view(&self) -> Element<'_, Message> {
@@ -155,7 +169,7 @@ index 5bf97b8..b178965 100644
              self.search_view()
          } else if let Some(content) = self.pages.content(self.active_page) {
              self.page_view(content)
-@@ -953,6 +967,16 @@ impl cosmic::Application for SettingsApp {
+@@ -953,6 +974,16 @@ impl cosmic::Application for SettingsApp {
              return self.page_container(cosmic::widget::space());
          };
  
@@ -172,7 +186,7 @@ index 5bf97b8..b178965 100644
          container(view).into()
      }
  
-@@ -1051,10 +1075,7 @@ impl SettingsApp {
+@@ -1051,10 +1082,7 @@ impl SettingsApp {
  
      fn set_title(&mut self) -> Task<crate::Message> {
          self.set_window_title(
@@ -184,7 +198,7 @@ index 5bf97b8..b178965 100644
              self.core.main_window_id().unwrap(),
          )
      }
-@@ -1110,9 +1131,11 @@ impl SettingsApp {
+@@ -1110,9 +1138,11 @@ impl SettingsApp {
          let page_info = &self.pages.info[self.active_page];
          let mut sections_column = Vec::with_capacity(content.len());
  
@@ -198,7 +212,7 @@ index 5bf97b8..b178965 100644
              let page_header = crate::widget::sub_page_header(
                  page.title().unwrap_or(page_info.title.as_str()),
                  self.pages.info[parent].title.as_str(),
-@@ -1156,6 +1179,11 @@ impl SettingsApp {
+@@ -1156,6 +1186,11 @@ impl SettingsApp {
              .height(Length::Fill)
              .apply(|w| id_container(w, self.id()));
  
@@ -210,7 +224,7 @@ index 5bf97b8..b178965 100644
          column::with_capacity(2)
              .push(self.page_container(header))
              .push(view)
-@@ -1243,6 +1271,21 @@ impl SettingsApp {
+@@ -1243,6 +1278,21 @@ impl SettingsApp {
      fn search_view(&self) -> cosmic::Element<'_, Message> {
          let mut sections: Vec<cosmic::Element<Message>> = Vec::new();
  
@@ -232,7 +246,7 @@ index 5bf97b8..b178965 100644
          let mut current_page = page::Entity::default();
          for (page, section) in self.search_selections.iter().copied() {
              let section = &self.pages.sections[section];
-@@ -1270,9 +1313,40 @@ impl SettingsApp {
+@@ -1270,9 +1320,40 @@ impl SettingsApp {
          self.page_container(settings::view_column(sections))
              .apply(scrollable)
              .id(self.search_scroll_id.clone())
@@ -273,7 +287,7 @@ index 5bf97b8..b178965 100644
      /// Displays the sub-pages view of a page.
      fn sub_page_view(&self, sub_pages: &[page::Entity]) -> cosmic::Element<'_, Message> {
          let page_list = sub_pages
-@@ -1297,8 +1371,17 @@ impl SettingsApp {
+@@ -1297,8 +1378,17 @@ impl SettingsApp {
              .apply(Element::from)
              .map(Message::Page);
  
@@ -292,7 +306,7 @@ index 5bf97b8..b178965 100644
              .push(page_list)
              .height(Length::Fill)
              .into()
-@@ -1318,8 +1401,16 @@ impl SettingsApp {
+@@ -1318,8 +1408,16 @@ impl SettingsApp {
          // prevents content from touching window edge on bottom of scroll
          let bottom_spacer = theme.cosmic().space_m();
  
@@ -310,12 +324,29 @@ index 5bf97b8..b178965 100644
              .width(Length::Fill)
              .apply(container)
              .center_x(Length::Fill)
+diff --git a/cosmic-settings/src/main.rs b/cosmic-settings/src/main.rs
+index c547dcf..13330ac 100644
+--- a/cosmic-settings/src/main.rs
++++ b/cosmic-settings/src/main.rs
+@@ -170,6 +170,12 @@ pub enum PageCommands {
+     Vpn,
+     /// Wallpaper settings page
+     Wallpaper,
++    /// Demesne: Models & providers
++    DemesneModels,
++    /// Demesne: Composer
++    DemesneComposer,
++    /// Demesne: Agents & trust
++    DemesneTrust,
+     /// Window management settings page
+     #[cfg(feature = "page-window-management")]
+     WindowManagement,
 diff --git a/cosmic-settings/src/pages/demesne/mod.rs b/cosmic-settings/src/pages/demesne/mod.rs
 new file mode 100644
-index 0000000..492055d
+index 0000000..77047f9
 --- /dev/null
 +++ b/cosmic-settings/src/pages/demesne/mod.rs
-@@ -0,0 +1,946 @@
+@@ -0,0 +1,953 @@
 +// Copyright 2026 Demesne Developers
 +// SPDX-License-Identifier: GPL-3.0-only
 +
@@ -746,7 +777,14 @@ index 0000000..492055d
 +    muted(line.as_str())
 +}
 +
-+fn not_installed<'a>() -> Element<'a, crate::pages::Message> {
++fn not_installed<'a>(info: Option<&Info>) -> Element<'a, crate::pages::Message> {
++    // Until the helper has answered, nothing is known yet: don't claim the
++    // shell is missing while it is only being asked.
++    if !info.is_some_and(|i| i.loaded) {
++        return settings::section()
++            .add(settings::item_row(vec![muted("Loading…")]))
++            .into();
++    }
 +    settings::section()
 +        .add(settings::item_row(vec![two_line(
 +            "Demesne's shell isn't installed".into(),
@@ -987,7 +1025,7 @@ index 0000000..492055d
 +        .title("Model")
 +        .view::<Models>(move |binder, _page, section| {
 +            let Some(info) = info_of(binder).filter(|i| i.installed) else {
-+                return not_installed();
++                return not_installed(info_of(binder));
 +            };
 +            let model = if info.engine_running {
 +                settings::item_row(vec![
@@ -1086,7 +1124,7 @@ index 0000000..492055d
 +        .title("Composer")
 +        .view::<Composer>(move |binder, _page, section| {
 +            let Some(info) = info_of(binder) else {
-+                return not_installed();
++                return not_installed(info_of(binder));
 +            };
 +            let engine: Element<_> = if info.engine_running {
 +                muted("Running")
@@ -1145,7 +1183,7 @@ index 0000000..492055d
 +        .title("Sandbox")
 +        .view::<Trust>(move |binder, _page, _section| {
 +            let Some(info) = info_of(binder).filter(|i| i.installed) else {
-+                return not_installed();
++                return not_installed(info_of(binder));
 +            };
 +            column::with_capacity(2)
 +                .push(
