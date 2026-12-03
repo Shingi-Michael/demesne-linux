@@ -39,6 +39,9 @@ jobs:
           mkdir -p rpm-cache
           docker run --rm -v "$PWD:/src" -e DEMESNE_RPM_CACHE=/src/rpm-cache -e CARGO_BUILD_JOBS="$(nproc)" \
             registry.fedoraproject.org/fedora:45 bash -euxc '
+            # Give up on a mirror that crawls and try the next one: a slow mirror
+            # made each source download take 10 to 20 minutes and the job time out.
+            printf "minrate=500k\ntimeout=20\nfastestmirror=True\n" >> /etc/dnf/dnf.conf
             dnf install -y -q rpm-build systemd-rpm-macros dnf-plugins-core cpio
             bash /src/scripts/build-overrides.sh
           '

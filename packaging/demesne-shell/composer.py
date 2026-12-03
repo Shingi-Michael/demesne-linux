@@ -152,6 +152,7 @@ label.amber {{ color: {AMBER}; }} label.green {{ color: {GREEN}; }} label.red {{
 .d-mark {{ font-size: 17px; font-weight: 700; color: {STRONG}; }}
 .target-chip {{ border-radius: 13px; padding: 0 4px 0 4px; min-height: 26px; background: rgba(143,176,251,0.14); }}
 .target-chip label {{ color: #A9C4FF; font-size: 12.5px; font-weight: 500; }}
+.origin-chip {{ padding: 0 4px 0 11px; }}
 .target-num {{ border-radius: 9px; min-width: 18px; min-height: 18px; background: {BLUE}; }}
 .target-num label {{ color: #0b1020; font-size: 11px; font-weight: 700; }}
 .bubble-targets label {{ color: #A9C4FF; font-size: 12px; }}
@@ -612,6 +613,7 @@ class Composer(Gtk.Application):
         self.engine_online = False
         self.last_error = None
         self.targets = []          # pointed at, waiting to be sent
+        self.origin = None         # where the ask came from: {"app": ..., "about": ...}
         self.glow_targets = []     # what the running turn is about
         self.placed = None
 
@@ -638,10 +640,18 @@ class Composer(Gtk.Application):
             if "--providers" in args and not self.setup.get_visible():
                 self._toggle_providers()
         elif "--ask" in args and args.index("--ask") + 1 < len(args):
-            # From the app library: a sentence typed there, sent as if typed here.
+            # From an "ask" field elsewhere (app library, Monitor, the editor, the
+            # terminal): the sentence typed there, sent as if typed here. --from
+            # names the app it came from, --about what it was looking at.
+            self.set_origin(arg_after(args, "--from"), arg_after(args, "--about"))
             self.input.get_buffer().set_text(args[args.index("--ask") + 1])
             self.show()
             self.submit_or_stop()
+        elif arg_after(args, "--from"):
+            # A doorway with nothing typed yet: open holding where it came from.
+            self.set_origin(arg_after(args, "--from"), arg_after(args, "--about"))
+            self.show()
+            self.input.grab_focus()
         elif "--target" in args and args.index("--target") + 1 < len(args):
             # From demesne-point: the things Mike pointed at, with pictures.
             self.set_targets(args[args.index("--target") + 1])
@@ -1241,7 +1251,10 @@ class Composer(Gtk.Application):
             text = text + target_context(self.targets, self.workspace)
             self.glow_targets = self.targets
             self.targets = []
-            self._fill_chips()
+        if self.origin:
+            text = text + origin_context(self.origin)
+            self.origin = None
+        self._fill_chips()
 
         if not self.session_id:
             text = text + apps_context()
@@ -1372,7 +1385,8 @@ class Composer(Gtk.Application):
         if pointed:
             tline = Gtk.Box(spacing=6, halign=Gtk.Align.END)
             tline.add_css_class("bubble-targets")
-            tline.append(svg_icon("target", 13, "#A9C4FF", 1.8))
+            if any(not n.startswith("in ") for n in pointed):
+                tline.append(svg_icon("target", 13, "#A9C4FF", 1.8))
             tline.append(label(" · ".join(pointed)))
             self.convo.append(tline)
         self._set_working(True)
@@ -1988,9 +2002,32 @@ class Composer(Gtk.Application):
         self.window.present()
         self.input.grab_focus()
 
+    def set_origin(self, app, about=""):
+        """The app an ask came from, shown as a chip and told to the agent."""
+        app = (app or "").strip()
+        self.origin = {"app": app, "about": (about or "").strip()} if app else None
+        self._fill_chips()
+
     def _fill_chips(self):
         while (child := self.chips.get_first_child()):
             self.chips.remove(child)
+        if self.origin:
+            chip = Gtk.Box(spacing=7)
+            chip.add_css_class("target-chip")
+            chip.add_css_class("origin-chip")
+            chip.append(label(origin_label(self.origin), ellipsize=True))
+            chip.get_last_child().set_max_width_chars(44)
+
+            def forget(_b):
+                self.origin = None
+                self._fill_chips()
+            x = Gtk.Button()
+            x.add_css_class("flat-dm")
+            x.set_child(svg_icon("x", 12, MUTED, 2))
+            x.set_tooltip_text("Leave this out")
+            x.connect("clicked", forget)
+            chip.append(x)
+            self.chips.append(chip)
         for t in self.targets:
             chip = Gtk.Box(spacing=7)
             chip.add_css_class("target-chip")
@@ -2021,7 +2058,7 @@ class Composer(Gtk.Application):
             hint.set_hexpand(True)
             hint.set_xalign(1)
             self.chips.append(hint)
-        self.chips.set_visible(bool(self.targets))
+        self.chips.set_visible(bool(self.targets or self.origin))
 
     def _place(self, targets):
         """Beside the targets when there is room, else in its usual place."""
@@ -2150,6 +2187,29 @@ class TargetGlow(Gtk.DrawingArea):
 
 
 TARGET_OPEN, TARGET_CLOSE = "\n\n<pointed-at>\n", "\n</pointed-at>"
+ORIGIN_OPEN, ORIGIN_CLOSE = "\n\n<asked-from>\n", "\n</asked-from>"
+
+
+def arg_after(args, flag):
+    """The value that follows a command-line flag, or ""."""
+    return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else ""
+
+
+def origin_label(origin):
+    """"in Text Editor · ~/notes.md": the chip, and the line under what was asked."""
+    about = origin.get("about") or ""
+    home = os.path.expanduser("~")
+    if about == home or about.startswith(home + "/"):
+        about = "~" + about[len(home):]
+    return f"in {origin['app']}" + (f" · {about}" if about else "")
+
+
+def origin_context(origin):
+    """Tells the agent which app the sentence was typed in."""
+    line = f"The user asked this from {origin['app']} on their Demesne desktop"
+    if origin.get("about"):
+        line += f", looking at {origin['about']}"
+    return ORIGIN_OPEN + origin_label(origin) + "\n" + line + "." + ORIGIN_CLOSE
 
 
 APP_STEPS = {"start": "Starting", "open": "Opening", "look": "Looking", "screenshot": "Looking",
@@ -2308,10 +2368,15 @@ def split_target_context(content):
     if APPS_OPEN.strip() in content:
         before, _, after = content.partition(APPS_OPEN.strip())
         content = before.rstrip() + after.partition(APPS_CLOSE.strip())[2]
-    if TARGET_OPEN.strip() not in content:
-        return content, []
-    text, _, rest = content.partition(TARGET_OPEN.strip())
     names = []
+    if ORIGIN_OPEN.strip() in content:
+        before, _, after = content.partition(ORIGIN_OPEN.strip())
+        block, _, after = after.partition(ORIGIN_CLOSE.strip())
+        names.append(block.strip().split("\n")[0])
+        content = before.rstrip() + after
+    if TARGET_OPEN.strip() not in content:
+        return content, names
+    text, _, rest = content.partition(TARGET_OPEN.strip())
     for line in rest.split("\n"):
         line = line.strip()
         if line[:1].isdigit() and ". " in line:

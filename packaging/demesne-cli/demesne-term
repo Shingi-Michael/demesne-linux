@@ -132,7 +132,7 @@ cmd_why() {
 Folder: ${cwd/#$HOME/\~} · exit code $code · after $(fmt_secs "$secs")
 Run it to see the error, tell me why it fails, and fix it if you can."
     if command -v demesne-composer >/dev/null; then
-        demesne-composer --ask "$text" >/dev/null 2>&1 &
+        demesne-composer --ask "$text" --from Terminal --about "$cwd" >/dev/null 2>&1 &
         disown
     else
         die "the composer isn't installed (demesne-shell)"

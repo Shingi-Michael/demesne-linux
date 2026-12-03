@@ -357,11 +357,11 @@ index 0000000..62ac173
 +
 +/// Hands the selected text to the composer as a question about this file.
 +pub fn ask(selection: &str, path: Option<&Path>) {
-+    let place = path
-+        .map(|p| format!(" in {}", p.display()))
++    let about = path
++        .map(|p| p.display().to_string())
 +        .unwrap_or_default();
-+    let text = format!("About this{place}:\n\n{selection}");
-+    spawn("demesne-composer", &["--ask", &text]);
++    let text = format!("About this:\n\n{selection}");
++    spawn("demesne-composer", &["--ask", &text, "--from", "Text Editor", "--about", &about]);
 +}
 +
 +#[cfg(test)]
