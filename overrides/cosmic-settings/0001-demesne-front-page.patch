@@ -127,7 +127,7 @@ index 5bf97b8..5aa977c 100644
 +                } else if let Some((page, _)) = self.search_selections.first().copied() {
 +                    return self.activate_page(page);
 +                } else {
-+                    demesne::spawn(&["demesne-composer", "--ask", &phrase]);
++                    demesne::spawn(&["demesne-composer", "--ask", &phrase, "--from", "Settings"]);
 +                    self.search_active = false;
 +                    self.search_clear();
 +                }
