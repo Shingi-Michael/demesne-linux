@@ -107,6 +107,8 @@ jobs:
         run: bash tests/boot/test_boot_image.sh
       - name: Run errand tests
         run: python3 tests/automation/test_errands.py
+      - name: System Monitor names
+        run: python3 tests/apps/test_monitor_names.py
       - name: Run computer use test (headless sway)
         run: |
           # Only what the test needs (no foot, swaybg, wmenu...), with retries: Ubuntu's mirrors drop connections.
