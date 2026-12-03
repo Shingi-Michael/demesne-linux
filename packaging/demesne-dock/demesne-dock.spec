@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        11
+Release:        12
 Summary:        Demesne's agents in the COSMIC dock and top bar, quick settings and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,19 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-12
+- Top bar: a click on the middle island opens the Activity sheet: what waits
+  for you (every ask, with Deny and Allow), what is working (Stop), what was
+  done today (Undo, from the Ledger) and errands planned for later, with
+  links to the Ledger, Settings and the composer. It used to open the
+  composer, or a card for one ask only
+- Quick settings: the right island is the machine only (tiles, sliders,
+  notifications). Its Agents rows, Pause all and its copy of the ask pill are
+  gone; all of that is in the Activity sheet
+- Quick settings: a system tool that does not answer in three seconds is
+  stopped. On a machine without Bluetooth, bluetoothctl hung for ever, a new
+  copy every five seconds, until the applet ran out of open files
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-11
 - demesne-pulse: the ask pop-up was capped narrower than its pill, which cut
   Deny and Allow off the right edge; it now has its own width. A command ask
