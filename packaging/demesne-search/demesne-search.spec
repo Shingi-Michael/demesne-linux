@@ -1,7 +1,7 @@
 # Demesne quick search: Super Space from anywhere, find anything or ask.
 Name:           demesne-search
 Version:        0.1
-Release:        4
+Release:        5
 Summary:        Demesne quick search on Super Space
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -39,6 +39,9 @@ install -Dm0644 $S/demesne-search-autostart.desktop %{buildroot}%{_sysconfdir}/x
 %{_sysconfdir}/xdg/autostart/demesne-search.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-5
+- Finds Settings' Models & providers and Agents & trust pages
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-4
 - `demesne-search --apps` (Super A) opens the same box on the list of every
   app, by name; typing searches as always. The results scroll when they are
