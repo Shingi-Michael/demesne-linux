@@ -5,23 +5,18 @@
 //! sheet under it, top to bottom in the order you reach for things:
 //!
 //! - the date, with Settings, Lock and Power;
-//! - anything an agent is waiting on, as the shared slim ask pill (one line:
-//!   planet, agent, "wants to run", the command, Deny, Allow; the agent's name
-//!   opens the reason and Always allow). It is the same engine queue the
-//!   middle island answers, so answering here clears it there;
 //! - four tiles (Wi-Fi, Bluetooth, Focus, Appearance) whose left half
 //!   toggles and whose arrow opens more (the Wi-Fi list, or Settings);
 //! - volume with the output device, brightness with the battery;
-//! - one row per agent with Pause all;
 //! - notifications, grouped by app, with Clear.
+//!
+//! This island is the machine only. Everything about the agent (asks, what is
+//! running, what it did) lives in the middle island's Activity sheet.
 //!
 //! Everything system-side goes through the usual tools (nmcli, wpctl,
 //! bluetoothctl, logind, sysfs and COSMIC's own config files), so nothing
 //! here needs privileges. Notifications are read by monitoring the session
 //! bus for Notify calls; cosmic-notifications still draws the toasts.
-
-#[path = "../engine.rs"]
-mod engine;
 
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::destroy_popup;
@@ -36,12 +31,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const APP_ID: &str = "org.demesne.Quick";
 
 const BLUE: u32 = 0x8FB0FB;
-const AMBER: u32 = 0xE7B96A;
-const GREEN: u32 = 0x71C994;
 const MUTED: u32 = 0x80858C;
 const SECONDARY: u32 = 0xB3B7BD;
 const STRONG: u32 = 0xE8EBF4;
-const INK: u32 = 0x0B1020;
 
 const WIDTH: f32 = 412.0;
 
@@ -79,15 +71,6 @@ fn ago(t: f64) -> String {
         60..=3599 => format!("{} min", s / 60),
         3600..=86399 => format!("{} h", s / 3600),
         _ => format!("{} d", s / 86400),
-    }
-}
-
-fn elapsed(secs: f64) -> String {
-    let s = secs.max(0.0) as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
     }
 }
 
@@ -261,202 +244,6 @@ fn load_sys(with_networks: bool) -> Sys {
     s
 }
 
-// ---- agents ----------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq)]
-enum AgentState {
-    Waiting,
-    Running,
-    Done,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Agent {
-    session: String,
-    title: String,
-    state: AgentState,
-    detail: String,
-    since: Option<f64>,
-    turn: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Ask {
-    id: String,
-    agent: String,
-    verb: String,
-    target: String,
-    reason: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Agents {
-    online: bool,
-    model: Option<String>,
-    context: Option<f32>,
-    list: Vec<Agent>,
-    asks: Vec<Ask>,
-}
-
-/// "claude-opus-5-5" → "Opus 5.5".
-fn pretty_model(id: &str) -> String {
-    let id = id.rsplit('/').next().unwrap_or(id);
-    let id = id.strip_prefix("claude-").unwrap_or(id);
-    let mut words: Vec<String> = Vec::new();
-    let mut version: Vec<&str> = Vec::new();
-    for part in id.split('-') {
-        if part.chars().all(|c| c.is_ascii_digit()) && part.len() <= 2 {
-            version.push(part);
-        } else if part.chars().all(|c| c.is_ascii_digit()) {
-        } else {
-            if !version.is_empty() {
-                words.push(version.join("."));
-                version.clear();
-            }
-            let mut c = part.chars();
-            words.push(c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default());
-        }
-    }
-    if !version.is_empty() {
-        words.push(version.join("."));
-    }
-    words.join(" ")
-}
-
-fn session_title(s: &serde_json::Value) -> String {
-    let title = s["title"].as_str().unwrap_or("").trim();
-    let folder = s["workspace"]["root"].as_str().and_then(|r| r.rsplit('/').next()).unwrap_or("");
-    if title.is_empty() || title == "New session" {
-        if folder.is_empty() { "Demesne".into() } else { folder.to_string() }
-    } else {
-        title.to_string()
-    }
-}
-
-/// What a permission asks for, as the pill's verb and target.
-fn ask_words(p: &serde_json::Value) -> (String, String) {
-    let tool = p["tool"].as_str().or(p["toolName"].as_str()).or(p["name"].as_str()).unwrap_or("").to_lowercase();
-    let input = &p["input"];
-    let command = input["command"].as_str().or(p["command"].as_str());
-    let path = input["path"].as_str().or(input["file_path"].as_str()).or(p["path"].as_str());
-    let summary = p["summary"].as_str().unwrap_or("");
-    if let Some(c) = command {
-        return ("wants to run".into(), c.to_string());
-    }
-    let file = path.map(|p| p.rsplit('/').next().unwrap_or(p).to_string());
-    if tool.contains("delete") || tool.contains("remove") {
-        return ("wants to delete".into(), file.unwrap_or_else(|| summary.to_string()));
-    }
-    if tool.contains("edit") || tool.contains("write") || tool.contains("patch") {
-        return ("wants to edit".into(), file.unwrap_or_else(|| summary.to_string()));
-    }
-    if tool.contains("bash") || tool.contains("shell") || tool.contains("exec") {
-        return ("wants to run".into(), summary.to_string());
-    }
-    if let Some(f) = file {
-        return ("wants to use".into(), f);
-    }
-    ("wants to".into(), if summary.is_empty() { "go ahead".into() } else { summary.to_string() })
-}
-
-/// The running turn of a session, so Pause all can cancel it.
-fn running_turn(active: &serde_json::Value, detail: Option<&serde_json::Value>) -> Option<String> {
-    let pick = |v: &serde_json::Value| -> Option<String> {
-        v["turnId"].as_str().or(v["activeTurnId"].as_str()).or(v["turn"]["id"].as_str()).or(v["activeTurn"]["id"].as_str()).map(str::to_string)
-    };
-    if let Some(t) = pick(active) {
-        return Some(t);
-    }
-    let d = detail?;
-    if let Some(t) = pick(d).or_else(|| pick(&d["session"])) {
-        return Some(t);
-    }
-    d["turns"].as_array()?.iter().rev().find_map(|t| {
-        let st = t["status"].as_str().unwrap_or("");
-        (st == "running" || st == "active" || st == "in_progress").then(|| t["id"].as_str().map(str::to_string)).flatten()
-    })
-}
-
-fn pulse_file() -> Option<serde_json::Value> {
-    let dir = std::env::var("XDG_RUNTIME_DIR").ok()?;
-    let raw = std::fs::read(format!("{dir}/demesne/pulse.json")).ok()?;
-    serde_json::from_slice(&raw).ok()
-}
-
-fn load_agents() -> Agents {
-    let Some(status) = engine::get("/v1/status") else { return Agents::default() };
-    let mut a = Agents { online: true, model: status["model"].as_str().map(pretty_model), ..Default::default() };
-    let pulse = pulse_file();
-    if let Some(p) = &pulse {
-        let (used, cap) = (p["used"].as_f64().unwrap_or(0.0), p["capacity"].as_f64().unwrap_or(0.0));
-        if cap > 0.0 {
-            a.context = Some((used / cap) as f32);
-        }
-    }
-    let active: Vec<serde_json::Value> = status["active"].as_array().cloned().unwrap_or_default();
-    for act in &active {
-        let Some(id) = act["id"].as_str() else { continue };
-        let detail = engine::get(&format!("/v1/sessions/{id}"));
-        let session = detail.as_ref().map(|d| if d["session"].is_object() { d["session"].clone() } else { d.clone() });
-        let title = session.as_ref().map(session_title).unwrap_or_else(|| "Demesne".into());
-        let pending: Vec<serde_json::Value> = detail
-            .as_ref()
-            .and_then(|d| d["pendingPermissions"].as_array().cloned())
-            .unwrap_or_default();
-        for p in &pending {
-            let Some(pid) = p["permissionId"].as_str().or(p["id"].as_str()) else { continue };
-            let (verb, target) = ask_words(p);
-            let reason = p["reason"].as_str().or(p["description"].as_str()).or(p["explanation"].as_str()).map(str::to_string);
-            a.asks.push(Ask { id: pid.to_string(), agent: title.clone(), verb, target, reason });
-        }
-        let since = pulse
-            .as_ref()
-            .filter(|p| p["session"].as_str() == Some(id))
-            .and_then(|p| p["started"].as_f64());
-        let tools = pulse.as_ref().filter(|p| p["session"].as_str() == Some(id)).and_then(|p| p["tools"].as_u64()).unwrap_or(0);
-        let (state, detail_text) = if pending.is_empty() {
-            let d = if tools > 0 { format!("Running · {tools} tools so far") } else { "Running".to_string() };
-            (AgentState::Running, d)
-        } else {
-            (AgentState::Waiting, "Waiting for you".to_string())
-        };
-        a.list.push(Agent {
-            session: id.to_string(),
-            title,
-            state,
-            detail: detail_text,
-            since,
-            turn: running_turn(act, detail.as_ref()),
-        });
-    }
-    // Chats that finished in the last hour, to review.
-    if let Some(sessions) = engine::get("/v1/sessions") {
-        let t = now() as i64;
-        for s in sessions["sessions"].as_array().into_iter().flatten() {
-            let Some(id) = s["id"].as_str() else { continue };
-            if a.list.iter().any(|x| x.session == id) || !s["archivedAt"].is_null() {
-                continue;
-            }
-            let updated = s["updatedAt"].as_str().and_then(engine::epoch_seconds).unwrap_or(0);
-            if t - updated > 3600 {
-                continue;
-            }
-            a.list.push(Agent {
-                session: id.to_string(),
-                title: session_title(s),
-                state: AgentState::Done,
-                detail: format!("Done · {} ago", ago(updated as f64).replace("now", "just now")),
-                since: None,
-                turn: None,
-            });
-            if a.list.len() >= 4 {
-                break;
-            }
-        }
-    }
-    a
-}
-
 // ---- notifications ---------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
@@ -556,14 +343,11 @@ enum Page {
 struct Quick {
     core: Core,
     sys: Sys,
-    agents: Agents,
     notes: Notes,
     shown: Vec<Note>,
     seen_at: f64,
     popup: Option<window::Id>,
     page: Page,
-    ask_index: usize,
-    ask_open: bool,
     rectangle: Rectangle,
     tracker: Option<RectangleTracker<u32>>,
     volume_drag: Option<f32>,
@@ -577,7 +361,6 @@ struct Quick {
 enum Message {
     Tick,
     Sys(Sys),
-    Agents(Agents),
     Toggle,
     Page(Page),
     Wifi(bool),
@@ -590,11 +373,6 @@ enum Message {
     Mute,
     Brightness(f32),
     BrightnessDone,
-    NextAsk,
-    AskInfo,
-    Decide(String, &'static str),
-    PauseAll,
-    OpenAgent(String),
     Clear,
     Run(&'static str, &'static [&'static str]),
     Done,
@@ -637,14 +415,11 @@ impl cosmic::Application for Quick {
         let app = Self {
             core,
             sys: Sys::default(),
-            agents: Agents::default(),
             notes,
             shown: Vec::new(),
             seen_at: now(),
             popup: None,
             page: Page::Main,
-            ask_index: 0,
-            ask_open: false,
             rectangle: Rectangle::default(),
             tracker: None,
             volume_drag: None,
@@ -659,7 +434,7 @@ impl cosmic::Application for Quick {
             app.page = page;
             return (app, Task::none());
         }
-        let t = Task::batch([background(|| load_sys(false), Message::Sys), background(load_agents, Message::Agents)]);
+        let t = background(|| load_sys(false), Message::Sys);
         (app, t)
     }
 
@@ -689,27 +464,14 @@ impl cosmic::Application for Quick {
                     let nets = open && self.page == Page::Wifi;
                     tasks.push(background(move || load_sys(nets), Message::Sys));
                 }
-                if open || self.ticks % 3 == 0 {
-                    tasks.push(background(load_agents, Message::Agents));
-                }
                 return Task::batch(tasks);
             }
             Message::Sys(s) => self.sys = s,
-            Message::Agents(a) => {
-                if self.ask_index >= a.asks.len() {
-                    self.ask_index = 0;
-                }
-                if a.asks.is_empty() {
-                    self.ask_open = false;
-                }
-                self.agents = a;
-            }
             Message::Toggle => {
                 if let Some(p) = self.popup.take() {
                     return destroy_popup(p);
                 }
                 self.page = Page::Main;
-                self.ask_open = false;
                 self.seen_at = now();
                 return Task::batch([self.open_sheet(), background(|| load_sys(false), Message::Sys)]);
             }
@@ -802,45 +564,6 @@ impl cosmic::Application for Quick {
                 }
             }
             Message::BrightnessDone => self.bright_drag = None,
-            Message::NextAsk => {
-                let n = self.agents.asks.len().max(1);
-                self.ask_index = (self.ask_index + 1) % n;
-                self.ask_open = false;
-            }
-            Message::AskInfo => self.ask_open = !self.ask_open,
-            Message::Decide(id, decision) => {
-                self.agents.asks.retain(|a| a.id != id);
-                self.ask_open = false;
-                if self.ask_index >= self.agents.asks.len() {
-                    self.ask_index = 0;
-                }
-                return background(
-                    move || {
-                        engine::post(&format!("/v1/permissions/{id}"), &serde_json::json!({ "decision": decision }));
-                        load_agents()
-                    },
-                    Message::Agents,
-                );
-            }
-            Message::PauseAll => {
-                let turns: Vec<String> = self.agents.list.iter().filter_map(|a| a.turn.clone()).collect();
-                return background(
-                    move || {
-                        for t in turns {
-                            engine::post(&format!("/v1/turns/{t}/cancel"), &serde_json::json!({}));
-                        }
-                        load_agents()
-                    },
-                    Message::Agents,
-                );
-            }
-            Message::OpenAgent(session) => {
-                let close = self.popup.take().map(destroy_popup);
-                let _ = Command::new("demesne-composer").arg("--session").arg(&session).spawn();
-                if let Some(c) = close {
-                    return c;
-                }
-            }
             Message::Clear => {
                 self.notes.lock().unwrap().clear();
                 self.shown.clear();
@@ -892,9 +615,7 @@ impl cosmic::Application for Quick {
         let unseen = self.shown.iter().any(|n| n.at > self.seen_at);
         let mut bell: Vec<Element<'_, Message>> =
             vec![sym(if s.focus { "weather-clear-night-symbolic" } else { "notification-symbolic" }, 16)];
-        if !self.agents.asks.is_empty() {
-            bell.push(dot(AMBER, 7.0));
-        } else if unseen {
+        if unseen {
             bell.push(dot(BLUE, 7.0));
         }
         items.push(widget::row::with_children(bell).spacing(3).align_y(Alignment::Center).into());
@@ -980,17 +701,6 @@ fn dot<'a>(colour: u32, size: f32) -> Element<'a, Message> {
         .into()
 }
 
-/// An agent's planet: a dot with a faint ring of the same colour.
-fn planet<'a>(colour: u32) -> Element<'a, Message> {
-    widget::container(dot(colour, 9.0))
-        .padding(2)
-        .class(cosmic::theme::Container::custom(move |_| widget::container::Style {
-            border: Border { radius: 8.0.into(), width: 1.0, color: rgba(colour, 0.45) },
-            ..Default::default()
-        }))
-        .into()
-}
-
 fn surface(bg: Color, border: Color, radius: f32) -> cosmic::theme::Container<'static> {
     cosmic::theme::Container::custom(move |_| widget::container::Style {
         background: Some(Background::Color(bg)),
@@ -1010,18 +720,6 @@ fn link<'a>(label: impl Into<String>, hex: u32, msg: Message) -> Element<'a, Mes
         .on_press(msg)
         .class(cosmic::theme::Button::Text)
         .into()
-}
-
-/// The blue pill button.
-fn primary<'a>(label: &str, msg: Message) -> Element<'a, Message> {
-    let inner = widget::container(widget::text(label.to_string()).size(13.0).font(cosmic::font::semibold()).class(colour(INK)))
-        .padding([6, 14])
-        .class(cosmic::theme::Container::custom(|_| widget::container::Style {
-            background: Some(Background::Color(rgb(BLUE))),
-            border: Border { radius: 999.0.into(), ..Default::default() },
-            ..Default::default()
-        }));
-    widget::button::custom(inner).padding(0).on_press(msg).class(cosmic::theme::Button::Text).into()
 }
 
 /// A round icon button (Settings, Lock, Power, back).
@@ -1046,17 +744,6 @@ fn caption_row<'a>(title: &str, mut extra: Vec<Element<'a, Message>>, action: Op
     widget::container(widget::row::with_children(items).spacing(8).align_y(Alignment::Center))
         .padding([0, 0, 0, 4])
         .into()
-}
-
-fn chip<'a>(lead: Element<'a, Message>, text: String) -> Element<'a, Message> {
-    widget::container(
-        widget::row::with_children(vec![lead, widget::text::caption(text).class(colour(SECONDARY)).into()])
-            .spacing(6)
-            .align_y(Alignment::Center),
-    )
-    .padding([3, 9])
-    .class(surface(white(0.06), Color::TRANSPARENT, 12.0))
-    .into()
 }
 
 /// The hairline box that holds rows.
@@ -1191,20 +878,6 @@ impl Quick {
             dark: true,
         };
         let t = now();
-        self.agents = Agents {
-            online: true,
-            model: Some("Opus 5.5".into()),
-            context: Some(0.38),
-            list: vec![
-                Agent { session: "a".into(), title: "auth".into(), state: AgentState::Waiting, detail: "Waiting for you".into(), since: Some(t - 372.0), turn: Some("t1".into()) },
-                Agent { session: "b".into(), title: "tests".into(), state: AgentState::Running, detail: "Running · 14 tools so far".into(), since: Some(t - 100.0), turn: Some("t2".into()) },
-                Agent { session: "c".into(), title: "docs".into(), state: AgentState::Done, detail: "Done · 4 min ago".into(), since: None, turn: None },
-            ],
-            asks: vec![
-                Ask { id: "p1".into(), agent: "auth".into(), verb: "wants to run".into(), target: "npm test".into(), reason: Some("To check the login fix before it commits. Runs sandboxed.".into()) },
-                Ask { id: "p2".into(), agent: "tests".into(), verb: "wants to edit".into(), target: "auth.ts".into(), reason: None },
-            ],
-        };
         let note = |app: &str, icon: &str, summary: &str, body: &str, ago: f64| Note { app: app.into(), icon: icon.into(), summary: summary.into(), body: body.into(), at: t - ago };
         self.shown = vec![
             note("Demesne", "emblem-ok-symbolic", "docs finished", "Changed 3 files in ~/Work/demesne-linux", 240.0),
@@ -1236,31 +909,6 @@ impl Quick {
             .padding([2, 2, 0, 4])
             .into(),
         );
-
-        // The slim ask pill.
-        if let Some(ask) = self.agents.asks.get(self.ask_index) {
-            col.push(self.ask_pill(ask));
-            if self.ask_open {
-                let mut info: Vec<Element<'_, Message>> = Vec::new();
-                if let Some(r) = &ask.reason {
-                    info.push(widget::text::caption(r.clone()).class(colour(SECONDARY)).into());
-                }
-                info.push(
-                    widget::row::with_children(vec![
-                        link(format!("Always allow {}", short(&ask.target, 30)), BLUE, Message::Decide(ask.id.clone(), "allow_always")),
-                        widget::space::horizontal().into(),
-                    ])
-                    .into(),
-                );
-                col.push(
-                    widget::container(widget::column::with_children(info).spacing(4))
-                        .padding([10, 14])
-                        .width(Length::Fill)
-                        .class(surface(Color::from_rgba8(30, 33, 42, 0.72), white(0.10), 14.0))
-                        .into(),
-                );
-            }
-        }
 
         // Tiles.
         let wifi_state = match (s.wifi, &s.net) {
@@ -1341,27 +989,6 @@ impl Quick {
             }
         }
 
-        // Agents.
-        if self.agents.online {
-            let mut extra: Vec<Element<'_, Message>> = Vec::new();
-            if let Some(m) = &self.agents.model {
-                let text = match self.agents.context {
-                    Some(c) => format!("{m} · {:.0}%", c * 100.0),
-                    None => m.clone(),
-                };
-                extra.push(chip(context_ring(self.agents.context.unwrap_or(0.0)), text));
-            }
-            let can_pause = self.agents.list.iter().any(|a| a.turn.is_some());
-            let pause = can_pause.then(|| link("Pause all", MUTED, Message::PauseAll));
-            col.push(caption_row("Agents", extra, pause));
-            if self.agents.list.is_empty() {
-                col.push(hairline_box(vec![widget::text::body("No agents running. Press Super to ask.").class(colour(MUTED)).into()]));
-            } else {
-                let rows = self.agents.list.iter().take(4).map(|a| self.agent_row(a)).collect();
-                col.push(hairline_box(rows));
-            }
-        }
-
         // Notifications.
         let clear = (!self.shown.is_empty()).then(|| link("Clear", MUTED, Message::Clear));
         col.push(caption_row("Notifications", Vec::new(), clear));
@@ -1400,84 +1027,6 @@ impl Quick {
         }
 
         widget::column::with_children(col).spacing(10).into()
-    }
-
-    fn ask_pill<'a>(&'a self, ask: &'a Ask) -> Element<'a, Message> {
-        let n = self.agents.asks.len();
-        // Room for the command: what the name, verb and queue counter leave.
-        let agent_len = ask.agent.chars().count().min(14);
-        let budget = 38usize.saturating_sub(agent_len + ask.verb.len() + if n > 1 { 6 } else { 0 }).max(6);
-        let name = widget::button::custom(
-            widget::row::with_children(vec![
-                planet(AMBER),
-                widget::text(short(&ask.agent, 14)).size(13.0).font(cosmic::font::semibold()).class(colour(STRONG)).into(),
-            ])
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .padding(0)
-        .on_press(Message::AskInfo)
-        .class(cosmic::theme::Button::Text);
-        let mut items: Vec<Element<'_, Message>> = vec![
-            name.into(),
-            widget::text(ask.verb.clone()).size(13.0).class(colour(SECONDARY)).into(),
-            widget::text(short(&ask.target, budget)).size(12.5).font(cosmic::font::mono()).class(colour(STRONG)).into(),
-            widget::space::horizontal().into(),
-        ];
-        if n > 1 {
-            items.push(
-                widget::button::custom(widget::text::caption(format!("{} of {n}", self.ask_index + 1)).class(colour(MUTED)))
-                    .padding([4, 2])
-                    .on_press(Message::NextAsk)
-                    .class(cosmic::theme::Button::Text)
-                    .into(),
-            );
-        }
-        items.push(
-            widget::button::custom(widget::text("Deny").size(13.0).class(colour(SECONDARY)))
-                .padding([6, 4])
-                .on_press(Message::Decide(ask.id.clone(), "deny"))
-                .class(cosmic::theme::Button::Text)
-                .into(),
-        );
-        items.push(primary("Allow", Message::Decide(ask.id.clone(), "allow_once")));
-        widget::container(widget::row::with_children(items).spacing(6).align_y(Alignment::Center))
-            .padding([0, 6, 0, 14])
-            .height(Length::Fixed(44.0))
-            .width(Length::Fill)
-            .align_y(Alignment::Center)
-            .class(surface(Color::from_rgba8(30, 33, 42, 0.72), white(0.10), 22.0))
-            .into()
-    }
-
-    fn agent_row<'a>(&'a self, a: &'a Agent) -> Element<'a, Message> {
-        let (hex, detail_hex) = match a.state {
-            AgentState::Waiting => (AMBER, AMBER),
-            AgentState::Running => (BLUE, MUTED),
-            AgentState::Done => (GREEN, MUTED),
-        };
-        let right: Element<'_, Message> = match (&a.state, a.since) {
-            (AgentState::Done, _) => {
-                let inner = widget::container(widget::text::caption("Review").font(cosmic::font::semibold()).class(colour(STRONG)))
-                    .padding([4, 11])
-                    .class(surface(white(0.08), Color::TRANSPARENT, 999.0));
-                widget::button::custom(inner).padding(0).on_press(Message::OpenAgent(a.session.clone())).class(cosmic::theme::Button::Text).into()
-            }
-            (_, Some(t)) => widget::text::caption(elapsed(now() - t)).class(colour(MUTED)).into(),
-            _ => widget::space::horizontal().width(Length::Fixed(0.0)).into(),
-        };
-        let words = widget::column::with_children(vec![
-            widget::text::body(short(&a.title, 34)).font(cosmic::font::semibold()).class(colour(STRONG)).into(),
-            widget::text::caption(a.detail.clone()).class(colour(detail_hex)).into(),
-        ])
-        .width(Length::Fill);
-        let row = widget::row::with_children(vec![planet(hex), words.into(), right]).spacing(11).align_y(Alignment::Center);
-        widget::button::custom(row)
-            .padding(0)
-            .width(Length::Fill)
-            .on_press(Message::OpenAgent(a.session.clone()))
-            .class(cosmic::theme::Button::Text)
-            .into()
     }
 
     fn wifi_page(&self) -> Element<'_, Message> {
@@ -1587,21 +1136,6 @@ fn note_row<'a>(n: &Note, count: usize) -> Element<'a, Message> {
     .spacing(2)
     .width(Length::Fill);
     widget::row::with_children(vec![icon.into(), words.into()]).spacing(11).into()
-}
-
-/// How full the context is, as a small ring-like meter.
-fn context_ring<'a>(frac: f32) -> Element<'a, Message> {
-    let frac = frac.clamp(0.0, 1.0);
-    let hex = if frac > 0.8 { AMBER } else { BLUE };
-    let fill = widget::container(widget::space::horizontal().width(Length::Fixed(0.0)))
-        .width(Length::Fixed((14.0 * frac).max(2.0)))
-        .height(Length::Fixed(4.0))
-        .class(surface(rgb(hex), Color::TRANSPARENT, 2.0));
-    widget::container(fill)
-        .width(Length::Fixed(14.0))
-        .height(Length::Fixed(4.0))
-        .class(surface(white(0.16), Color::TRANSPARENT, 2.0))
-        .into()
 }
 
 fn main() -> iced::Result {

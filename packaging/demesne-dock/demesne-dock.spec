@@ -77,6 +77,9 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
   done today (Undo, from the Ledger) and errands planned for later, with
   links to the Ledger, Settings and the composer. It used to open the
   composer, or a card for one ask only
+- Quick settings: the right island is the machine only (tiles, sliders,
+  notifications). Its Agents rows, Pause all and its copy of the ask pill are
+  gone; all of that is in the Activity sheet
 
 * Wed Dec 02 2026 Demesne Developers - 0.1-11
 - demesne-pulse: the ask pop-up was capped narrower than its pill, which cut
