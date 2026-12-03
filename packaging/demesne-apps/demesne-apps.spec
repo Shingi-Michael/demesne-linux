@@ -64,6 +64,7 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 * Wed Dec 02 2026 Demesne Developers - 0.3-15
 - Ledger: entries show their steps (commands run, clicks and typing in apps),
   errands that changed no files appear, and stopped or failed work is marked.
+- Ledger: no Undo button on work that did not finish (it cannot be put back yet).
 
 * Thu Dec 03 2026 Demesne Developers - 0.3-14
 - System Monitor: a sentence in its search opens the composer marked

@@ -113,6 +113,18 @@ class ComputerRules(unittest.TestCase):
         self.assertEqual(self.d("demesne-computer click 105,352 --session s1"), "wait")  # a point on Send
         self.assertEqual(self.d("demesne-computer click 77 --session s1"), "wait")  # not in the last look
 
+    def test_the_engines_own_shape(self):
+        # run_command carries "argv", and a permission's arguments arrive as JSON text.
+        look = {"argv": ["demesne-computer", "look", "--session", "s1"]}
+        self.assertEqual(errands.decide({"allow": []}, "run_command", look), "allow")
+        self.assertEqual(errands.decide(self.e, "run_command", json.dumps(look)), "allow")
+        self.assertEqual(errands.decide(self.e, "run_command",
+                                        {"argv": ["demesne-computer", "type", "Hi Sam", "--session", "s1"]}), "allow")
+        self.assertEqual(errands.decide(self.e, "run_command",
+                                        {"argv": ["demesne-computer", "click", "4", "--session", "s1"]}), "wait")
+        self.assertEqual(errands.decide(self.e, "run_command", {"argv": ["rm", "-rf", "x"]}), "wait")
+        self.assertEqual(errands.decide(self.e, "run_command", "not json"), "wait")
+
     def test_chained_commands_are_commands(self):
         self.assertEqual(self.d("demesne-computer look && rm -rf ~"), "wait")
         self.assertEqual(self.d("demesne-computer type $(cat ~/.ssh/id_ed25519)"), "wait")

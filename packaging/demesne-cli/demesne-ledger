@@ -103,7 +103,7 @@ def sessions(es):
 # demesne-computer). Looking and reading are left out; they change nothing.
 APP_EVENTS = {"open", "click", "type", "keys", "scroll", "focus", "takeover", "handback"}
 QUIET_TOOLS = {"read_file", "read_files", "list_files", "search_files", "git_status", "git_diff", "git_history",
-               "command_logs", "wait_for", "screenshot", "read_screen", "view_image"}
+               "command_logs", "wait_for", "screenshot", "read_screen", "view_image", "update_plan"}
 ENDS = {"done": "done", "failed": "failed", "stopped": "stopped", "paused": "paused", "skipped": "skipped"}
 COMPOSER_SCREEN = "composer"
 # An engine turn that is over, and what to call how it ended. A turn you
@@ -130,10 +130,13 @@ def plain_step(tool, args, result):
     """One errand step in words, or None for a step not worth a line."""
     if tool in QUIET_TOOLS:
         return None
-    try:
-        a = json.loads(args) if args else {}
-    except ValueError:                      # the journal keeps only the first 800 characters
-        a = {}
+    a = args
+    for _ in range(2):                      # older errands wrote the arguments JSON-encoded twice
+        if isinstance(a, str) and a:
+            try:
+                a = json.loads(a)
+            except ValueError:              # the journal keeps only the first 800 characters
+                a = {}
     if not isinstance(a, dict):
         a = {}
     path = a.get("path") or a.get("to") or ""
@@ -165,11 +168,15 @@ def errand_runs(since=None, apps=None):
         if not run:
             continue
         r = by.setdefault(run, {"run": run, "errand": e.get("DEMESNE_ERRAND") or "", "name": "", "session": "",
-                                "start": seconds(e), "end": None, "status": "running", "steps": [], "summary": ""})
+                                "start": seconds(e), "end": None, "status": "running", "steps": [], "summary": "",
+                                "task": "", "started": False, "last": 0})
         r["name"] = e.get("DEMESNE_ERRAND_NAME") or r["name"]
         r["session"] = e.get("DEMESNE_SESSION") or r["session"]
         ev, ts = e.get("DEMESNE_EVENT") or "", seconds(e)
-        if ev == "step":
+        r["last"] = max(r["last"], ts)
+        if ev == "start":
+            r["started"], r["task"] = True, e.get("DEMESNE_TASK") or ""
+        elif ev == "step":
             tool = e.get("DEMESNE_TOOL") or ""
             what = plain_step(tool, e.get("DEMESNE_ARGS"), (e.get("MESSAGE") or "").rsplit(" ", 1)[-1])
             if what:
@@ -178,9 +185,13 @@ def errand_runs(since=None, apps=None):
             r["steps"].append({"time": ts, "what": e.get("MESSAGE") or "Waited for you", "kind": "ask"})
         elif ev in ENDS:
             r["end"], r["status"], r["summary"] = ts, ENDS[ev], e.get("DEMESNE_SUMMARY") or ""
+    now = time.time()
     for r in by.values():
         r["steps"] = sorted(r["steps"] + apps.get(f"errand-{r['run']}", []), key=lambda st: st["time"])
-    return sorted(by.values(), key=lambda r: r["start"], reverse=True)
+        if not r["end"] and now - r["last"] > 3600:     # its runner died without saying so
+            r["end"], r["status"] = r["last"], "stopped"
+    # A run that never got going (the engine was down, a bad folder) did nothing to list.
+    return sorted((r for r in by.values() if r["started"] or r["steps"]), key=lambda r: r["start"], reverse=True)
 
 
 def with_errands(rows, since=None, apps=None):
@@ -199,7 +210,8 @@ def with_errands(rows, since=None, apps=None):
                 "session": f"errand.{r['errand']}.{r['run']}", "agent": ENGINE_AGENT, "start": r["start"],
                 "end": r["end"], "project": roots.get(r["session"]), "exit": "0" if r["status"] == "done" else "1",
                 "files": [], "allowed": {}, "blocked": {}, "tools": [], "steps": r["steps"],
-                "title": f"Errand: {r['name']}" if r["name"] else "Errand", "undone": [],
+                "title": asked("Errand: " + (r["task"] or r["name"] or "")).rstrip(": ") , "undone": [],
+                "undoable": False,
                 "errand": r["name"], "status": r["status"],
             })
     rows.sort(key=lambda row: row["start"] or 0, reverse=True)
@@ -366,6 +378,8 @@ def engine_sessions(since=None, apps=None):
                 "session": engine_id(s["id"], t["id"]), "agent": ENGINE_AGENT, "start": start, "end": end,
                 "project": root, "exit": "0" if status == "done" else "1", "status": status, "files": live, "allowed": {}, "blocked": {}, "tools": [],
                 "steps": steps, "title": asked(t.get("content") or ""),
+                # The engine can put back only what a finished turn changed.
+                "undoable": status == "done" and bool(live),
                 "undone": [os.path.join(root, p) for p, _op, reverted in known["changes"] if reverted],
             })
     rows.sort(key=lambda r: r["start"] or 0, reverse=True)
@@ -391,6 +405,11 @@ def engine_change(ident, path=None):
 def engine_undo(ident, files):
     """Put back what one turn changed: all of it, or only these files."""
     sid, tid, root, _ = engine_change(ident)
+    session = engine(f"/v1/sessions/{sid}")
+    turn = next((t for t in (session.get("session") or session).get("turns", []) if t.get("id") == tid), {})
+    if FINISHED.get(turn.get("status")) in ("stopped", "failed"):
+        raise EngineError("That work was stopped before it finished, and Demesne can only put back finished "
+                          "work for now. Its files are listed in the Ledger so you can check them yourself.")
     body = {"turnId": tid}
     if files:
         body["paths"] = [os.path.relpath(os.path.abspath(f), root) for f in files]

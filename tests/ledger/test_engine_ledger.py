@@ -163,8 +163,14 @@ class LedgerFromEngine(unittest.TestCase):
         self.assertNotIn("engine.s4.t6", rows)                  # stopped before it changed anything
         self.assertEqual(rows["engine.s1.t1"]["status"], "done")
         self.assertIn("(stopped)", self.ledger().stdout)
-        self.ledger("--engine-undo", "engine.s4.t4")
-        self.assertEqual(Engine.undone, [{"turnId": "t4"}])
+        # The engine can put back only finished work: no Undo is offered, and asking says why.
+        self.assertIs(stopped["undoable"], False)
+        self.assertIs(failed["undoable"], False)
+        self.assertIs(rows["engine.s1.t1"]["undoable"], True)
+        p = self.ledger("--engine-undo", "engine.s4.t4", ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("stopped before it finished", p.stderr)
+        self.assertEqual(Engine.undone, [])
 
     def test_title_is_what_was_asked(self):
         sys.path.insert(0, str(REPO / "tests" / "ledger"))

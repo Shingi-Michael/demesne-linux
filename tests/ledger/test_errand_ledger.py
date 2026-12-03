@@ -60,7 +60,8 @@ class LedgerWithErrands(unittest.TestCase):
             line(30, "Clicked Send", run="errand-r1", event="click", errand="weekly"),
         ]) + "\n")
         (fixture / "demesne-errand.jsonl").write_text("\n".join([
-            errand("r1", "Weekly report", "s3", -1, "start", "Errand Weekly report started"),
+            errand("r1", "Weekly report", "s3", -1, "start", "Errand Weekly report started",
+                   task="Write the weekly report and send it to the team"),
             errand("r1", "Weekly report", "s3", 5, "step", "write_file completed", tool="write_file",
                    args=json.dumps({"path": "report.md", "content": "x"})),
             errand("r1", "Weekly report", "s3", 6, "step", "run_command completed", tool="run_command",
@@ -68,7 +69,8 @@ class LedgerWithErrands(unittest.TestCase):
             errand("r1", "Weekly report", "s3", 7, "step", "read_file completed", tool="read_file",
                    args=json.dumps({"path": "report.md"})),
             errand("r1", "Weekly report", "s3", 8, "step", "run_command completed", tool="run_command",
-                   args=json.dumps({"argv": ["ls", "-la"]})),
+                   args=json.dumps(json.dumps({"argv": ["ls", "-la"]}))),     # encoded twice, as older errands wrote it
+            errand("r1", "Weekly report", "s3", 9, "step", "update_plan completed", tool="update_plan"),
             errand("r1", "Weekly report", "s3", 20, "waiting", "Waiting for you: send the report", tool="click"),
             errand("r1", "Weekly report", "s3", 41, "done", "Errand Weekly report done", summary="Sent it."),
             errand("r2", "Tidy downloads", "s9", 100, "start", "Errand Tidy downloads started"),
@@ -78,6 +80,10 @@ class LedgerWithErrands(unittest.TestCase):
                    args=json.dumps({"path": "old.zip"})),
             errand("r2", "Tidy downloads", "s9", 110, "failed", "Errand Tidy downloads failed", summary="No."),
             errand("r3", "Nightly", "", 200, "skipped", "Errand Nightly skipped: Pause all is on"),
+            errand("r4", "Never began", "", 210, "failed", "Errand Never began couldn't start: no engine"),
+            errand("r5", "Died quietly", "s9", 220, "start", "Errand Died quietly started", task="Count things"),
+            errand("r5", "Died quietly", "s9", 230, "step", "run_command completed", tool="run_command",
+                   args=json.dumps({"argv": ["wc", "-l", "x"]})),
         ]) + "\n")
 
     def rows(self):
@@ -105,10 +111,18 @@ class LedgerWithErrands(unittest.TestCase):
         rows = self.rows()
         r = rows["errand.tidy.r2"]
         self.assertEqual((r["agent"], r["title"], r["exit"], r["files"]), ("demesne", "Errand: Tidy downloads", "1", []))
+        self.assertIs(r["undoable"], False)
         self.assertEqual([s["what"] for s in r["steps"]], ["Ran a command (failed)", "Deleted old.zip (not allowed)"])
         self.assertEqual(r["end"] - r["start"], 10)
         self.assertFalse([k for k in rows if k.startswith("errand.nightly")])   # skipped runs are not entries
-        self.assertEqual(list(rows)[0], "errand.tidy.r2")                       # newest first
+        self.assertFalse([k for k in rows if k.startswith("errand.never")])     # nor is one that never began
+        self.assertEqual(list(rows)[:2], ["errand.died.r5", "errand.tidy.r2"])  # newest first
+
+    def test_a_run_whose_runner_died_is_not_running_forever(self):
+        r = self.rows()["errand.died.r5"]
+        self.assertEqual((r["status"], r["end"] - r["start"]), ("stopped", 10))
+        self.assertEqual(r["title"], "Errand: Count things")
+        self.assertEqual([s["what"] for s in r["steps"]], ["Ran wc -l x"])
 
     def test_one_entry_in_words(self):
         out = self.ledger("--session", "errand.tidy.r2").stdout

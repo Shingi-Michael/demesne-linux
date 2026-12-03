@@ -71,6 +71,8 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
 %changelog
 * Wed Dec 02 2026 Demesne Developers - 0.1-7
 - The journal says "You took over", not a fixed name.
+- Errands: an ask for permission no longer crashes the run, and steps keep
+  their detail (the engine sends arguments as text).
 
 * Tue Dec 01 2026 Demesne Developers - 0.1-6
 - Computer use is faster: every action (open, click, type, keys, scroll,

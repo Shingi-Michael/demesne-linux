@@ -138,6 +138,17 @@ You have your own screen for using apps (a window on Mike's desktop he can watch
 Every action ends with a fresh look. When an app doesn't list its buttons, look saves .demesne-screen.png: view_image it, then click by X,Y. Clicking something that sends, pays, deletes or installs waits for Mike. If a command says "taken over", Mike is using the screen: stop using it and finish what you can without it."""
 
 
+def arguments(raw):
+    """A tool call's arguments as a dict. The engine sends them as JSON text;
+    the errand's rules and the Ledger want the fields."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 class Runner:
     def __init__(self, errand):
         import demesne_engine as engine
@@ -242,7 +253,7 @@ class Runner:
         kind, p = ev.get("type", ""), ev.get("payload") or {}
         if kind == "tool.call_requested":
             name = p.get("name", "")
-            self.run["steps"].append({"id": p.get("toolCallId"), "tool": name, "args": p.get("arguments"),
+            self.run["steps"].append({"id": p.get("toolCallId"), "tool": name, "args": arguments(p.get("arguments")),
                                       "at": now_iso(), "result": None})
             self.save()
         elif kind in ("tool.call_completed", "tool.call_failed", "tool.call_denied"):
@@ -272,7 +283,7 @@ class Runner:
 
     def on_permission(self, p):
         name = p.get("name") or p.get("toolName") or ""
-        args = p.get("arguments") or p.get("input") or {}
+        args = arguments(p.get("arguments") or p.get("input"))
         summary = p.get("summary") or name
         pid = p.get("permissionId")
         if errands.decide(self.errand, name, args) == "allow":

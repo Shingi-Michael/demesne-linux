@@ -96,16 +96,18 @@ class Ledger(Adw.ApplicationWindow):
         home = GLib.get_home_dir()
         if project == home or project.startswith(home + "/"):
             project = "~" + project[len(home):]
-        first = f"“{s['title']}” in {project}" if s.get("title") else project
+        first = (f"“{s['title']}” in {project}" if project else f"“{s['title']}”") if s.get("title") else project
         row = Adw.ExpanderRow(title=title, subtitle=GLib.markup_escape_text(first) + "\n" + " · ".join(bits))
         row.add_prefix(ui.mark(36) if own else ui.badge(s["agent"] or "default", 36))
-        if files:
+        stuck = own and files and s.get("undoable") is False   # stopped or failed: the engine can't put it back
+        if files and not stuck:
             undo = Gtk.Button(label="Undo", valign=Gtk.Align.CENTER)
             undo.add_css_class("destructive-action")
             undo.connect("clicked", lambda *_: self.confirm_undo(s))
             row.add_suffix(undo)
         for f in files[:200]:
-            r = Adw.ActionRow(title=GLib.markup_escape_text(f), subtitle="changed")
+            r = Adw.ActionRow(title=GLib.markup_escape_text(f),
+                              subtitle="changed · can't be undone here, the work didn't finish" if stuck else "changed")
             r.add_css_class("demesne-mono")
             row.add_row(r)
         for f in undone[:200]:
