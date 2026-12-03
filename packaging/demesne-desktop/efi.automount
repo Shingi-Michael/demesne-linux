@@ -1,0 +1,7 @@
+[Unit]
+Description=EFI System Partition (on demand)
+ConditionPathExists=/dev/disk/by-partlabel/esp
+
+[Automount]
+Where=/efi
+TimeoutIdleSec=2min

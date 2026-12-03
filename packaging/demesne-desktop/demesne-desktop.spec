@@ -24,6 +24,8 @@ Source13:       kernel-install-demesne.conf
 Source14:       dracut-demesne.conf
 Source15:       05-demesne-esp.install
 Source16:       demesne-boot-image
+Source17:       efi.mount
+Source18:       efi.automount
 
 BuildRequires:  systemd-rpm-macros
 Requires:       cosmic-greeter
@@ -77,12 +79,22 @@ install -Dm0644 %{SOURCE13} %{buildroot}%{_prefix}/lib/kernel/install.conf.d/50-
 install -Dm0644 %{SOURCE14} %{buildroot}%{_prefix}/lib/dracut/dracut.conf.d/50-demesne.conf
 install -Dm0755 %{SOURCE15} %{buildroot}%{_prefix}/lib/kernel/install.d/05-demesne-esp.install
 install -Dm0755 %{SOURCE16} %{buildroot}%{_sbindir}/demesne-boot-image
+install -Dm0644 %{SOURCE17} %{buildroot}%{_unitdir}/efi.mount
+install -Dm0644 %{SOURCE18} %{buildroot}%{_unitdir}/efi.automount
+# Pulled in directly (not a preset) so machines that update get it too.
+install -d %{buildroot}%{_unitdir}/local-fs.target.wants
+ln -s ../efi.automount %{buildroot}%{_unitdir}/local-fs.target.wants/efi.automount
 
 %pre
 %sysusers_create_compat %{SOURCE3}
 
 %post
 %systemd_post demesne-shared-folder.service
+# Have /efi there without a restart (it is only mounted when used).
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || :
+    systemctl start efi.automount || :
+fi
 
 %preun
 %systemd_preun demesne-shared-folder.service
@@ -120,6 +132,9 @@ install -Dm0755 %{SOURCE16} %{buildroot}%{_sbindir}/demesne-boot-image
 %{_prefix}/lib/dracut/dracut.conf.d/50-demesne.conf
 %{_prefix}/lib/kernel/install.d/05-demesne-esp.install
 %{_sbindir}/demesne-boot-image
+%{_unitdir}/efi.mount
+%{_unitdir}/efi.automount
+%{_unitdir}/local-fs.target.wants/efi.automount
 
 %changelog
 * Thu Dec 03 2026 Demesne Developers - 0.1-7
@@ -127,6 +142,8 @@ install -Dm0755 %{SOURCE16} %{buildroot}%{_sbindir}/demesne-boot-image
   unified kernel image with dracut and ukify, boot splash in the initrd, and
   puts it in the EFI system partition. Before this a kernel update was never
   booted and the splash only reached machines made from a new disk image.
+- The EFI system partition is mounted at /efi on demand; it was not mounted
+  at all, so there was nowhere to put a boot image.
 - demesne-boot-image: rebuild the boot image and try it for one start before
   keeping it (build, try, keep, drop, status).
 
