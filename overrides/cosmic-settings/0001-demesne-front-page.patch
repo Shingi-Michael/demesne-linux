@@ -343,10 +343,10 @@ index c547dcf..13330ac 100644
      WindowManagement,
 diff --git a/cosmic-settings/src/pages/demesne/mod.rs b/cosmic-settings/src/pages/demesne/mod.rs
 new file mode 100644
-index 0000000..492055d
+index 0000000..77047f9
 --- /dev/null
 +++ b/cosmic-settings/src/pages/demesne/mod.rs
-@@ -0,0 +1,946 @@
+@@ -0,0 +1,953 @@
 +// Copyright 2026 Demesne Developers
 +// SPDX-License-Identifier: GPL-3.0-only
 +
@@ -777,7 +777,14 @@ index 0000000..492055d
 +    muted(line.as_str())
 +}
 +
-+fn not_installed<'a>() -> Element<'a, crate::pages::Message> {
++fn not_installed<'a>(info: Option<&Info>) -> Element<'a, crate::pages::Message> {
++    // Until the helper has answered, nothing is known yet: don't claim the
++    // shell is missing while it is only being asked.
++    if !info.is_some_and(|i| i.loaded) {
++        return settings::section()
++            .add(settings::item_row(vec![muted("Loading…")]))
++            .into();
++    }
 +    settings::section()
 +        .add(settings::item_row(vec![two_line(
 +            "Demesne's shell isn't installed".into(),
@@ -1018,7 +1025,7 @@ index 0000000..492055d
 +        .title("Model")
 +        .view::<Models>(move |binder, _page, section| {
 +            let Some(info) = info_of(binder).filter(|i| i.installed) else {
-+                return not_installed();
++                return not_installed(info_of(binder));
 +            };
 +            let model = if info.engine_running {
 +                settings::item_row(vec![
@@ -1117,7 +1124,7 @@ index 0000000..492055d
 +        .title("Composer")
 +        .view::<Composer>(move |binder, _page, section| {
 +            let Some(info) = info_of(binder) else {
-+                return not_installed();
++                return not_installed(info_of(binder));
 +            };
 +            let engine: Element<_> = if info.engine_running {
 +                muted("Running")
@@ -1176,7 +1183,7 @@ index 0000000..492055d
 +        .title("Sandbox")
 +        .view::<Trust>(move |binder, _page, _section| {
 +            let Some(info) = info_of(binder).filter(|i| i.installed) else {
-+                return not_installed();
++                return not_installed(info_of(binder));
 +            };
 +            column::with_capacity(2)
 +                .push(

@@ -53,6 +53,10 @@ The OS now wears the Demesne app's Milky Way look.
   opens the matching page. Before, Enter always opened some page, because
   the search matches loosely. `cosmic-settings demesne-trust` and
   `demesne-models` open those pages, so Super Shift A and quick search work.
+- **An ask from another app starts its own chat**: a sentence typed in
+  Settings, System Monitor, the editor or the terminal is no longer read as
+  the next line of whatever chat the composer had open. Demesne's Settings
+  pages say "Loading…" for the first moment instead of "isn't installed".
 - **One place to set Demesne up**: Settings > Agents & trust lists your agents,
   what each may reach, which is the default (Make default) and whether it may
   run. The Agents app left the dock and the app list, and Settings no longer
