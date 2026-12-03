@@ -57,7 +57,7 @@ index 47a9233..3c22b48 100644
 +// panel is 32 px applets plus 4 px padding above and below, and the side
 +// islands sit 18 px in from the screen edge.
 +pub const ISLAND_HEIGHT: f32 = 40.0;
-+pub const ISLAND_MARGIN: (i32, i32, i32, i32) = (8, 18, 0, 0); // top, right, bottom, left
++pub const ISLAND_MARGIN: (i32, i32, i32, i32) = (8, 22, 0, 0); // top, right, bottom, left
 +// Wide enough to cover the right island's status icons while it shows.
 +const ISLAND_WIDTH: f32 = 248.0;
 +const ISLAND_PAD: f32 = 14.0;
@@ -106,7 +106,7 @@ index 47a9233..3c22b48 100644
      let (future, timer_abort) = abortable(async {
 -        let duration = Duration::from_secs(3);
 +        // Demesne: a quick glance, then the island settles back.
-+        let duration = Duration::from_millis(1500);
++        let duration = Duration::from_millis(2500);
          tokio::time::sleep(duration).await;
      });
      let command = cosmic::task::future(async move {
@@ -175,7 +175,7 @@ index 47a9233..3c22b48 100644
 -            let osd_bar = if max_value > 100.0 {
 -                widget::determinate_linear(progress).markers([1.0 / 1.5])
 +        let row = if let Some(value) = self.params.value() {
-+            let progress = (value as f32 / self.max_value()).clamp(0.0, 1.0);
++            let progress = (value as f32 / 100.0).clamp(0.0, 1.0); // full at 100%
 +            let number = if muted {
 +                "Muted".to_string()
              } else {
