@@ -194,6 +194,7 @@ SHELLS = ("node", "python3", "python", "bash", "sh")
 OWN_NAMES = {"demesned": "Demesne engine"}
 # A background piece shows as its own row only while it is this busy.
 NOTABLE_CPU, NOTABLE_RSS = 5.0, 300 * 1024 * 1024
+HOLD_ORDER = 5.0    # seconds rows stay put after the pointer last moved
 
 
 def unescape(unit):
@@ -207,7 +208,11 @@ def app_key(p):
     if leaf.startswith("app-") and leaf.endswith("@autostart.service"):
         # Started at login: the name is the app's own, with no launcher prefix.
         return leaf[4:-len("@autostart.service")]
-    m = APP_SCOPE.match(leaf) or DBUS_UNIT.match(leaf)
+    m = APP_SCOPE.match(leaf)
+    if m:
+        _opened.add(m.group(1))
+        return m.group(1)
+    m = DBUS_UNIT.match(leaf)
     if m:
         return m.group(1)
     # Not started as an app: the program's full name, since the kernel's
@@ -231,6 +236,7 @@ def plain_name(key):
 
 
 _names = {}
+_opened = set()     # keys the launcher or dock started as an app
 
 
 def lookup(key):
@@ -239,7 +245,7 @@ def lookup(key):
         return _names[key]
     name, icon, listed = plain_name(key), None, False
     found = None
-    for c in dict.fromkeys((key, key.lower())):
+    for c in dict.fromkeys((key, key.lower(), key.replace("_", "-"))):
         try:
             found = Gio.DesktopAppInfo.new(c + ".desktop")
         except TypeError:
@@ -249,11 +255,13 @@ def lookup(key):
     if not found:
         for info in Gio.AppInfo.get_all():
             ex = (info.get_executable() or "").rsplit("/", 1)[-1]
-            if ex and ex == key:
+            if ex and ex in (key, key.replace("_", "-")):
                 found = info
                 break
     if found:
         name, icon, listed = found.get_name(), found.get_icon(), bool(found.should_show())
+    elif key in _opened:
+        listed = True       # opened as an app, even if nothing describes it
     _names[key] = (name, icon, listed)
     return _names[key]
 
@@ -309,6 +317,15 @@ class Sampler:
             self.hist[k] = (self.hist[k] + [v])[-HISTORY:]
         return dict(cpu=busy, mem=(used, total), disk=(dtotal - dfree, dtotal), disk_rate=disk_rate,
                     net=(down, up), procs=procs)
+
+
+def settle(apps, before, hold):
+    """Busiest first, but while the pointer is on the move rows keep their
+    places, so a click lands on the row that was aimed at."""
+    if not hold:
+        return apps
+    place = {k: i for i, k in enumerate(before)}
+    return sorted(apps, key=lambda a: place.get(a["key"], len(place)))
 
 
 def group(procs, sess):
@@ -545,6 +562,10 @@ class Monitor(Gtk.ApplicationWindow):
         self.find.connect("activate", self.on_ask)
         head.pack_end(self.find)
         self.set_titlebar(head)
+        self.pointer_at = 0.0
+        moved = Gtk.EventControllerMotion()
+        moved.connect("motion", lambda *_a: setattr(self, "pointer_at", time.monotonic()))
+        self.add_controller(moved)
 
         self.meters = Gtk.Box(homogeneous=True)
         self.meters.add_css_class("meters")
@@ -622,7 +643,9 @@ class Monitor(Gtk.ApplicationWindow):
 
     def tick(self):
         self.data = self.sampler.sample()
-        self.agents, self.apps, self.system = group(self.data["procs"], sessions())
+        self.agents, apps, self.system = group(self.data["procs"], sessions())
+        hold = time.monotonic() - self.pointer_at < HOLD_ORDER
+        self.apps = settle(apps, [a["key"] for a in getattr(self, "apps", [])], hold)
         self.render()
         return True
 

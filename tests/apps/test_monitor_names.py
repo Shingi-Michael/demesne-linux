@@ -89,6 +89,22 @@ class Folding(unittest.TestCase):
         self.assertEqual({a["key"] for a in apps}, {"cosmic-osd", "tracker"})
         self.assertEqual(system["n"], 0)
 
+    def test_rows_stay_put_while_the_pointer_moves(self):
+        apps = [dict(key="b"), dict(key="new"), dict(key="a")]
+        self.assertEqual([a["key"] for a in M.settle(apps, ["a", "b"], True)], ["a", "b", "new"])
+        self.assertEqual([a["key"] for a in M.settle(apps, ["a", "b"], False)], ["b", "new", "a"])
+
+
+class Opened(unittest.TestCase):
+    def test_an_app_opened_from_the_dock_is_listed_even_with_no_entry(self):
+        M.Gio.DesktopAppInfo.new = lambda _n: None
+        M.Gio.AppInfo.get_all = lambda: []
+        M._names.clear()
+        M.app_key(proc("app-some_tool@Zd9Iet8Y.service"))
+        M.app_key(proc("app-cosmic\\x2didle@autostart.service"))
+        self.assertTrue(M.lookup("some_tool")[2])
+        self.assertFalse(M.lookup("cosmic-idle")[2])
+
 
 if __name__ == "__main__":
     unittest.main()

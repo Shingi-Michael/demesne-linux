@@ -65,6 +65,8 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 - System Monitor: apps show their real names (no launch id tail, no cut-off
   15 letter names), and the desktop's own background pieces stay out of the
   Apps list unless one is busy.
+- System Monitor: rows keep their places while the pointer moves, so Quit
+  lands on the row that was aimed at.
 
 * Thu Dec 03 2026 Demesne Developers - 0.3-20
 - Ledger: a run still going says "running", not "0 files changed · running".
