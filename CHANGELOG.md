@@ -15,6 +15,10 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Welcome tour reads right**: the sheet stays against the bottom edge and
+  fits what it says at each step, the provider buttons are as wide as their
+  names, and if you are already signed in it says so instead of asking which
+  model you use. Model names read as names ("GPT-6.1 Sol").
 - **An installed Demesne keeps its own boot image**: when a kernel is
   installed the system builds the one file it boots from itself (kernel,
   initrd with the boot splash, command line). Before, only a fresh disk image

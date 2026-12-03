@@ -28,6 +28,7 @@ from common import C, Gdk, Gio, GLib, Gtk, Layer  # noqa: E402
 DONE = ui.CONFIG / "welcome-done"
 SHORTCUTS = "com.system76.CosmicSettings.Shortcuts/v1/custom"
 MAX_TALL = 380  # the conversation scrolls past this
+CHIPS_WIDE = 700  # room for a row of chips beside the d. mark
 
 # What each Demesne key opens, what to call it, and how to spot it starting
 # (a word in the new process's command line).
@@ -66,6 +67,19 @@ def bound_keys():
         if cmd in found:
             keys.append((found[cmd], title, what, token))
     return keys[:4]
+
+
+def chip_rows(chips, wide, gap=8):
+    """Chips packed into rows no wider than `wide`, each at its natural width."""
+    rows, used = [[]], 0
+    for c in chips:
+        w = c.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+        if rows[-1] and used + gap + w > wide:
+            rows.append([])
+            used = 0
+        used += (gap if rows[-1] else 0) + w
+        rows[-1].append(c)
+    return [r for r in rows if r]
 
 
 def pids():
@@ -125,6 +139,10 @@ class Tour(Gtk.Application):
         for side in ("start", "end", "bottom"):
             getattr(self.rim, f"set_margin_{side}")(18)
         halo.add_overlay(self.rim)
+        # Against the bottom edge whatever its height: a step with less to say
+        # must not leave the sheet hanging mid-screen.
+        halo.set_valign(Gtk.Align.END)
+        outer.set_valign(Gtk.Align.END)
         outer.append(halo)
 
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -171,6 +189,9 @@ class Tour(Gtk.Application):
         width = self.scroll.get_width() or 756
         _min, nat, _b, _b2 = self.convo.measure(Gtk.Orientation.VERTICAL, width)
         self.scroll.set_min_content_height(min(nat, MAX_TALL))
+        # A layer surface grows by itself but never shrinks; ask for the
+        # smallest, and it settles on what the sheet needs now.
+        self.window.set_default_size(796, 1)
 
     def _scroll_down(self):
         def go():
@@ -199,8 +220,9 @@ class Tour(Gtk.Application):
         hi = f"Welcome home, {first}." if first else "Welcome home."
         self.say(f"{hi} This is your desktop, and I'm on call from anywhere: press **Super** and I come up, "
                  "right here, over whatever you're doing.")
-        self.chips = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8,
-                                 homogeneous=False, max_children_per_line=6)
+        # Rows of chips, each as wide as its own words (a FlowBox lines them up
+        # in columns, which stretched short names to the longest one's width).
+        self.chips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.key_row = Gtk.Box(spacing=8, visible=False)
         self.key_entry = Gtk.PasswordEntry(show_peek_icon=True, hexpand=True)
         self.key_entry.set_property("placeholder-text", "Anthropic API key (sk-ant-…)")
@@ -217,9 +239,8 @@ class Tour(Gtk.Application):
         self.signin_address = ""
         for w in (self.key_row, self.model_line, self.link_row):
             w.connect("notify::visible", lambda *_: self._scroll_down())
-        self.say("To think with you I need a model. Which of these do you use?",
-                 self.chips, self.key_row, self.model_line, self.link_row)
-        self.footer("Sign-ins stay on this computer, in ~/.demesne.", "Next", self.trust_stage)
+        self.model_row = None       # said once the providers are known
+        self.footer("Sign-ins stay on this computer.", "Next", self.trust_stage)
         self.load_providers()
 
     def load_providers(self):
@@ -236,7 +257,17 @@ class Tour(Gtk.Application):
         ui.run_async(["demesne-providers", "list"], done)
 
     def fill_chips(self):
-        self.chips.remove_all()
+        if self.stage != "models":
+            return
+        signed = [p for p in self.providers if p.get("status") in ("signed-in", "local", "key")]
+        if self.model_row is None:
+            # Asked only now, when I know whether there is anything to ask.
+            ask = ("To think with you I need a model. You're already signed in, so we can go on; "
+                   "add another here if you use one." if signed
+                   else "To think with you I need a model. Which of these do you use?")
+            self.model_row = self.say(ask, self.chips, self.key_row, self.model_line, self.link_row)
+        ui.clear(self.chips)
+        chips = []
         for p in self.providers:
             on = p.get("status") in ("signed-in", "local", "key")
             key, kind = p.get("key", ""), p.get("kind", "")
@@ -247,9 +278,14 @@ class Tour(Gtk.Application):
             else:
                 c = ui.chip(p.get("label", key), lambda k=key, kd=kind: self.provider_click(k, kd))
             c.set_tooltip_text(p.get("detail") or None)
-            self.chips.append(c)
-        self.chips.append(ui.chip("More in the composer", lambda: ui.run_async(
+            chips.append(c)
+        chips.append(ui.chip("More in the composer", lambda: ui.run_async(
             ["demesne-composer", "--providers"], lambda *_: None)))
+        for line in chip_rows(chips, CHIPS_WIDE):
+            row = Gtk.Box(spacing=8)
+            for c in line:
+                row.append(c)
+            self.chips.append(row)
         self.update_model_line()
         self._scroll_down()
 
@@ -379,6 +415,7 @@ class Tour(Gtk.Application):
             return
         self.stage = "ask"
         self.rim.set_state("wait")
+        ui.clear(self.convo)
         self.say("When an agent wants to do something, a slim pill like the one at the top drops down and "
                  "waits for you. Here's a real one, and a safe one: **Allow** saves your choices, "
                  "**Deny** leaves things as they are.")
@@ -412,13 +449,14 @@ class Tour(Gtk.Application):
         self.key_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.key_box.add_css_class("box")
         self.key_rows = {}
+        caps_col = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         for i, (caps, title, what, token) in enumerate(self.keys):
             row = Gtk.Box(spacing=12)
             row.add_css_class("box-row")
             if i:
                 row.add_css_class("hair-top")
             capbox = ui.keycaps(caps)
-            capbox.set_size_request(196, -1)
+            caps_col.add_widget(capbox)
             row.append(capbox)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
             text.append(ui.label(title, "strong", "semibold", xalign=0))
