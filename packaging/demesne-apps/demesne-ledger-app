@@ -79,7 +79,10 @@ class Ledger(Adw.ApplicationWindow):
         title = f"{WHO.get(s['agent'], s['agent'] or 'An agent')} · {when(s['start'])}"
         n = len(files) + len(undone)
         steps = s.get("steps") or []
-        bits = [f"{n} file{'' if n == 1 else 's'} changed"] if n or not steps else []
+        # "0 files changed" only for finished work that did nothing else; a run
+        # still going has simply not done anything yet.
+        bits = ([f"{n} file{'' if n == 1 else 's'} changed"]
+                if n or (not steps and s.get("status") != "running") else [])
         if steps:
             bits.append(f"{len(steps)} step{'' if len(steps) == 1 else 's'}")
         if s.get("status") in ("failed", "stopped", "paused"):

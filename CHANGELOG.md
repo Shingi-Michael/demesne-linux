@@ -15,6 +15,10 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Errands say who they are**: when an errand has to ask first, the ask
+  names the errand (it said "Working"). An errand's instructions use your own
+  name, "tonight" said late at night reads "Tomorrow night", and a finished
+  errand no longer prints an error line in the terminal.
 - **Enter takes the screenshot**: in the screenshot Lens, Enter and Space take
   what is lit (or the whole screen). They used to switch to Area instead.
 - **Welcome tour reads right**: the sheet stays against the bottom edge and
