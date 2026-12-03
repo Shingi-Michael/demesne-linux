@@ -26,7 +26,7 @@ class Agents(Adw.ApplicationWindow):
         header.pack_start(stop_all)
         self.running = Adw.PreferencesGroup(title="Running now")
         self.available = Adw.PreferencesGroup(title="Agents", description="What each agent's charter allows. "
-                                              "Change it with “demesne charter edit <agent>”.")
+                                              "Change it with “demesne charter edit &lt;agent&gt;”.")
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                        margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
         page.append(self.running)

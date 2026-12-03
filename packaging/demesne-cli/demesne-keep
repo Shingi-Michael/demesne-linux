@@ -135,6 +135,13 @@ def engine_control(sid, action):
         engine(f"/v1/turns/{parts[2]}/cancel", {})
     except (OSError, ValueError) as e:
         die(f"could not stop it: {e}")
+    # Cancelling a turn leaves a command it started running: stop those too.
+    try:
+        for c in engine(f"/v1/sessions/{parts[1]}/commands").get("commands", []):
+            if c.get("status") == "running" and c.get("id"):
+                engine(f"/v1/sessions/{parts[1]}/commands/{c['id']}/stop", {})
+    except (OSError, ValueError):
+        pass
     print(f"Session {sid}: stop")
 
 

@@ -169,6 +169,14 @@ def processes():
 
 
 def sessions():
+    """What is running: agents in the Keep and Demesne's own turns in the engine,
+    as `demesne agent ps` lists them. Without the command, the Keep's own files."""
+    try:
+        out = subprocess.run(["demesne", "agent", "ps", "--json"], capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            return [s for s in json.loads(out.stdout) if isinstance(s, dict) and "session" in s]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
     out = []
     for f in sorted(SESSIONS.glob("*.json")) if SESSIONS.is_dir() else []:
         try:
@@ -279,7 +287,7 @@ def group(procs, sess):
     owner = {}
     agents = []
     for s in sess:
-        sid, root = s["session"], int(s["pid"])
+        sid, root = s["session"], int(s.get("pid") or 0)
         mine, todo = set(), [root]
         while todo:
             x = todo.pop()

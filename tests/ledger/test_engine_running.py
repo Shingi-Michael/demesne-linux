@@ -21,6 +21,7 @@ KEEP = REPO / "packaging" / "demesne-cli" / "demesne-keep"
 
 class Engine(http.server.BaseHTTPRequestHandler):
     cancelled = []
+    stopped = []     # commands
 
     def log_message(self, *a):
         pass
@@ -39,10 +40,15 @@ class Engine(http.server.BaseHTTPRequestHandler):
                  "turnStatus": "running", "createdAt": "2026-12-02T10:00:00.000Z", "updatedAt": "x"},
                 {"id": "s2", "title": "New session", "workspace": None, "turnId": "t2",
                  "turnStatus": "queued", "createdAt": "2026-12-02T10:01:00.000Z", "updatedAt": "x"}]})
+        if self.path == "/v1/sessions/s1/commands":
+            return self.reply({"commands": [{"id": "c1", "status": "running"}, {"id": "c0", "status": "exited"}]})
         self.reply({}, 404)
 
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.startswith("/v1/sessions/") and self.path.endswith("/stop"):
+            Engine.stopped.append(self.path.split("/")[5])
+            return self.reply({"stopping": True}, 202)
         if self.path.startswith("/v1/turns/") and self.path.endswith("/cancel"):
             Engine.cancelled.append(self.path.split("/")[3])
             return self.reply({})
@@ -86,6 +92,7 @@ class Running(unittest.TestCase):
     def test_stop_cancels_the_turn(self):
         p = self.keep("agent", "stop", "engine.s1.t1")
         self.assertEqual((p.returncode, Engine.cancelled), (0, ["t1"]))
+        self.assertEqual(Engine.stopped, ["c1"])     # the command it had started is stopped with it
 
     def test_pause_is_refused_in_words(self):
         p = self.keep("agent", "pause", "engine.s1.t1")
