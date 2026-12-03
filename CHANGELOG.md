@@ -21,6 +21,9 @@ The OS now wears the Demesne app's Milky Way look.
 - **"Sandboxed" only where it is true**: agents you add run in the sandbox,
   and Settings says so. Demesne itself runs as you and asks first, so Settings
   and the top bar now say that instead of "Sandboxed".
+- **The ask in the top bar fits**: Deny and Allow were cut off the right edge
+  of the pop-up. It is wide enough now, and a command shows as the command
+  itself rather than as raw JSON.
 - **The Ledger sees the composer**: anything you ask Demesne that changes
   files (from the composer, an errand or the top bar) is now an entry in the
   Ledger, named by what you asked, with the files and an Undo. Until now only
