@@ -11,6 +11,9 @@
 #   demesne-term open demesne-term:ACTION?id=ID&t=TOKEN   what a click on the line does
 # Snapshots use snapper's "home" config (people in wheel may use it without sudo).
 # Records live in ~/.local/state/demesne/term; the newest 10 are kept.
+# A command never waits long for a snapshot: if snapper does not answer within
+# DEMESNE_SNAPPER_WAIT seconds (default 3) the snapshot is skipped, and
+# snapshots stay off for five minutes so the next commands do not wait either.
 set -uo pipefail
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/demesne/term"
@@ -19,12 +22,35 @@ mkdir -p "$STATE"
 
 die() { echo "demesne-term: $*" >&2; exit 1; }
 
+WAIT="${DEMESNE_SNAPPER_WAIT:-3}"
+SLOW="$STATE/snapper-slow"
+
+# snapper, but never for longer than N seconds. A stuck snapperd used to hang
+# every command in every terminal, before it even ran.
+snap() {   # SECONDS ARGS...
+    local secs=$1; shift
+    timeout "$secs" snapper -c home "$@"
+    local rc=$?
+    (( rc == 124 || rc == 137 )) && : >"$SLOW"
+    return $rc
+}
+
+slow_lately() {   # snapper timed out in the last five minutes
+    [[ -f "$SLOW" ]] || return 1
+    local age=$(( $(date +%s) - $(stat -c %Y "$SLOW" 2>/dev/null || echo 0) ))
+    (( age < 300 )) && return 0
+    rm -f "$SLOW"; return 1
+}
+
 ok_snapper() {
     command -v snapper >/dev/null || return 1
     [[ -f "$STATE/no-snapper" ]] && return 1
+    slow_lately && return 1
     if [[ ! -f "$STATE/snapper-ok" ]]; then
-        if snapper -c home list --columns number >/dev/null 2>&1; then
+        if snap "$WAIT" list --columns number >/dev/null 2>&1; then
             : >"$STATE/snapper-ok"
+        elif [[ -f "$SLOW" ]]; then
+            return 1   # no answer in time: try again later, don't write it off
         else
             : >"$STATE/no-snapper"; return 1
         fi
@@ -44,7 +70,7 @@ fmt_secs() {
 # them did are left out; created or deleted folders stay (undo needs them).
 changed_files() {   # PRE POST CWD
     local pre=$1 post=$2 cwd=$3
-    snapper -c home status "$pre..$post" 2>/dev/null |
+    snap $(( WAIT * 3 )) status "$pre..$post" 2>/dev/null |
         awk -v home="$HOME/" -v cwd="$cwd/" '{
             st = substr($1, 1, 1); p = substr($0, index($0, " ") + 1)
             if (index(p, home) != 1) next
@@ -64,8 +90,9 @@ leaves() { awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (!(i < NR && i
 
 cmd_pre() {
     ok_snapper || exit 0
-    snapper -c home create --type pre --print-number --description "terminal command" \
+    snap "$WAIT" create --type pre --print-number --description "terminal command" \
         --userdata "demesne=term" 2>/dev/null
+    exit 0
 }
 
 prune() {
@@ -74,7 +101,7 @@ prune() {
     for (( i = 0; i < n - KEEP; i++ )); do
         local f="$STATE/${recs[i]}" pre post
         pre=$(sed -n 's/^pre=//p' "$f"); post=$(sed -n 's/^post=//p' "$f")
-        [[ -n "$pre" && -n "$post" ]] && snapper -c home delete "$pre" "$post" >/dev/null 2>&1
+        [[ -n "$pre" && -n "$post" ]] && snap "$WAIT" delete "$pre" "$post" >/dev/null 2>&1
         rm -f "$f" "$f.files"
     done
 }
@@ -82,12 +109,13 @@ prune() {
 cmd_post() {
     local pre=$1 code=$2 secs=$3 cwd=$4 cmd=$5
     [[ -n "$pre" ]] || exit 0
+    slow_lately && exit 0
     local post
-    post=$(snapper -c home create --type post --pre-number "$pre" --print-number \
+    post=$(snap "$WAIT" create --type post --pre-number "$pre" --print-number \
            --description "terminal command" --userdata "demesne=term" 2>/dev/null) || exit 0
     local files; files=$(changed_files "$pre" "$post" "$cwd")
     if [[ -z "$files" ]]; then
-        ( snapper -c home delete "$pre" "$post" >/dev/null 2>&1 & )
+        ( timeout 30 snapper -c home delete "$pre" "$post" >/dev/null 2>&1 & )
         exit 0
     fi
     local last id token count
@@ -147,11 +175,12 @@ cmd_undo() {
     pre=$(field "$f" pre); post=$(field "$f" post); cmd=$(field "$f" cmd)
     mapfile -t files <"$f.files"
     n=$(leaves <"$f.files")
-    if snapper -c home undochange "$pre..$post" "${files[@]}" >/dev/null 2>&1; then
+    if snap 60 undochange "$pre..$post" "${files[@]}" >/dev/null 2>&1; then
         : >"$f.undone"
         local what="file"; (( n == 1 )) || what="files"
         echo "Put back $n $what from before: $cmd"
     else
+        [[ -f "$SLOW" ]] && die "the snapshot service isn't answering, so nothing was put back. Try again in a minute, or restart it: sudo systemctl restart snapperd"
         die "couldn't put the files back (snapper undochange $pre..$post failed)"
     fi
 }
@@ -163,10 +192,10 @@ cmd_diff() {
     mapfile -t files <"$f.files"
     {
         printf '\e[1m%s\e[0m\n\n' "$cmd"
-        snapper -c home status "$pre..$post" "${files[@]}" 2>/dev/null |
+        snap 20 status "$pre..$post" "${files[@]}" 2>/dev/null |
             sed -e 's/^\(+[^ ]*\)/\x1b[32m\1\x1b[0m/' -e 's/^\(-[^ ]*\)/\x1b[31m\1\x1b[0m/'
         echo
-        snapper -c home diff "$pre..$post" "${files[@]}" 2>/dev/null |
+        snap 20 diff "$pre..$post" "${files[@]}" 2>/dev/null |
             sed -e 's/^\(+.*\)/\x1b[32m\1\x1b[0m/' -e 's/^\(-.*\)/\x1b[31m\1\x1b[0m/' -e 's/^\(@@.*\)/\x1b[36m\1\x1b[0m/'
     } | if [[ -t 1 ]]; then less -RFX; else cat; fi
 }

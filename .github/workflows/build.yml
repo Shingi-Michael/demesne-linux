@@ -93,6 +93,8 @@ jobs:
         run: python3 tests/ledger/test_engine_ledger.py
       - name: Run running-turns tests (agent ps and stop, from the engine)
         run: python3 tests/ledger/test_engine_running.py
+      - name: Terminal never waits on a stuck snapshot service
+        run: bash tests/term/test_snapper_timeout.sh
       - name: Run errand tests
         run: python3 tests/automation/test_errands.py
       - name: Run computer use test (headless sway)
