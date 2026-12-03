@@ -23,6 +23,8 @@ The OS now wears the Demesne app's Milky Way look.
 - **Quick settings is the machine only**: Wi-Fi, Bluetooth, Focus, look,
   sound, brightness and notifications. Its list of agents, Pause all and its
   own copy of the ask moved to Activity, so an ask shows in one place.
+  It also no longer piles up stuck Bluetooth checks on a machine without
+  Bluetooth, which ended in "Too many open files".
 - **The dock is apps only**: the agent planets left the dock. What the agent
   is doing is in the middle island, and the window it works in still carries
   its light.

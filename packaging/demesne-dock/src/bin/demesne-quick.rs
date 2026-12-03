@@ -76,12 +76,40 @@ fn ago(t: f64) -> String {
 
 // ---- the system ------------------------------------------------------------
 
+/// Runs a tool and returns what it printed. A tool that does not answer in
+/// three seconds is stopped: `bluetoothctl show` waits for ever on a machine
+/// without Bluetooth, and one stuck copy every few seconds used up the
+/// applet's open files.
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    use std::io::Read;
+    let mut child = Command::new(cmd)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    // Read on another thread, so a tool that prints a lot can't fill the pipe.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        text
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let text = reader.join().ok()?;
+    status.filter(|s| s.success()).map(|_| text)
 }
 
 fn spawn(cmd: &str, args: &[&str]) {
@@ -1136,6 +1164,20 @@ fn note_row<'a>(n: &Note, count: usize) -> Element<'a, Message> {
     .spacing(2)
     .width(Length::Fill);
     widget::row::with_children(vec![icon.into(), words.into()]).spacing(11).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_returns_output_and_gives_up_on_a_tool_that_hangs() {
+        assert_eq!(run("echo", &["hi"]).as_deref(), Some("hi\n"));
+        assert_eq!(run("false", &[]), None);
+        let started = std::time::Instant::now();
+        assert_eq!(run("sleep", &["30"]), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(6));
+    }
 }
 
 fn main() -> iced::Result {

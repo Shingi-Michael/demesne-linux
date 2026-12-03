@@ -80,6 +80,9 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 - Quick settings: the right island is the machine only (tiles, sliders,
   notifications). Its Agents rows, Pause all and its copy of the ask pill are
   gone; all of that is in the Activity sheet
+- Quick settings: a system tool that does not answer in three seconds is
+  stopped. On a machine without Bluetooth, bluetoothctl hung for ever, a new
+  copy every five seconds, until the applet ran out of open files
 
 * Wed Dec 02 2026 Demesne Developers - 0.1-11
 - demesne-pulse: the ask pop-up was capped narrower than its pill, which cut

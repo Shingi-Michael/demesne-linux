@@ -381,6 +381,17 @@ fn parse_later(errands: &serde_json::Value, max: usize) -> Vec<(String, String)>
         .collect()
 }
 
+/// What was typed for a turn: its first line, without the context the
+/// composer adds after it (`<pointed-at>`, `<asked-from>` and so on).
+fn asked_in(detail: &serde_json::Value, turn: &str) -> Option<String> {
+    let session = if detail["session"].is_object() { &detail["session"] } else { detail };
+    let turns = session["turns"].as_array().or(detail["turns"].as_array())?;
+    let content = turns.iter().find(|t| t["id"].as_str() == Some(turn))?["content"].as_str()?;
+    let typed = content.split("\n\n<").next().unwrap_or(content);
+    let line = typed.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.to_string())
+}
+
 fn pending_asks(detail: &serde_json::Value) -> Vec<Ask> {
     let Some(list) = detail["pendingPermissions"].as_array() else { return Vec::new() };
     list.iter()
@@ -398,11 +409,17 @@ fn load_activity() -> Activity {
     if std::env::var_os("DEMESNE_PULSE_DEMO").is_some() {
         return demo_activity();
     }
-    let working = run_json("demesne", &["agent", "ps", "--json"]).map(|v| parse_working(&v)).unwrap_or_default();
+    let mut working = run_json("demesne", &["agent", "ps", "--json"]).map(|v| parse_working(&v)).unwrap_or_default();
     let mut waiting = Vec::new();
-    for w in &working {
-        let Some(chat) = &w.chat else { continue };
+    for w in &mut working {
+        let Some(chat) = w.chat.clone() else { continue };
         if let Some(detail) = engine::get(&format!("/v1/sessions/{chat}")) {
+            // A chat without a name yet: say what was asked instead of "Working".
+            if w.title == "Working" {
+                if let Some(asked) = w.id.split('.').nth(2).and_then(|turn| asked_in(&detail, turn)) {
+                    w.title = asked;
+                }
+            }
             for ask in pending_asks(&detail) {
                 waiting.push(Waiting { session: chat.clone(), title: w.title.clone(), ask });
             }
@@ -1076,6 +1093,17 @@ mod tests {
             parse_later(&errands, 3),
             vec![("Back up Work".to_string(), "Every day at 9:00 PM".to_string()), ("sort invoices".to_string(), "Later".to_string())]
         );
+    }
+
+    #[test]
+    fn a_nameless_chat_is_named_by_what_was_asked() {
+        let detail = json!({"session": {"turns": [
+            {"id": "t1", "content": "earlier"},
+            {"id": "t2", "content": "\nRename these by date\nand place\n\n<asked-from>\nin Files\n</asked-from>"}
+        ]}});
+        assert_eq!(asked_in(&detail, "t2").as_deref(), Some("Rename these by date"));
+        assert_eq!(asked_in(&detail, "t9"), None);
+        assert_eq!(asked_in(&json!({"turns": [{"id": "t1", "content": "hello"}]}), "t1").as_deref(), Some("hello"));
     }
 
     #[test]
