@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer and its cards.
 Name:           demesne-shell
 Version:        0.1
-Release:        27
+Release:        28
 Summary:        The Demesne composer and cards, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -89,9 +89,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
-* Thu Dec 03 2026 Demesne Developers - 0.1-27
+* Thu Dec 03 2026 Demesne Developers - 0.1-28
 - Engine client: a chat can be made with a name; a stream that is stopped ends
   quietly (no "Exception in thread" on the terminal).
+
+* Thu Dec 03 2026 Demesne Developers - 0.1-27
 - An ask from another app (--ask with --from) starts its own chat instead of
   continuing the one that was open in the composer
 
