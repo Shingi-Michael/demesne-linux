@@ -24,6 +24,9 @@ The OS now wears the Demesne app's Milky Way look.
 - **The ask in the top bar fits**: Deny and Allow were cut off the right edge
   of the pop-up. It is wide enough now, and a command shows as the command
   itself rather than as raw JSON.
+- **No black screen in a VM**: Demesne in a virtual machine no longer goes to
+  sleep when idle, because a sleeping VM often cannot be woken. Real hardware
+  sleeps as before.
 - **The Ledger sees the composer**: anything you ask Demesne that changes
   files (from the composer, an errand or the top bar) is now an entry in the
   Ledger, named by what you asked, with the files and an Undo. Until now only
