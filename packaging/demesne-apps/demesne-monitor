@@ -643,9 +643,17 @@ class Monitor(Gtk.ApplicationWindow):
             s.append(Planet())
             t.append(lbl(f"Agents are using {agent_cpu:.0f}% of the processor", "t"))
             doing = what(top["procs"][0]) if top["procs"] else "working"
-            t.append(lbl(f"Most of it is {title(top['agent'])}, running {doing} · started {ago(top['started'])}", "s"))
+            if top["engine"]:   # Demesne's own turn: say what it was asked, not the engine's process name
+                doing = f"working on “{top['title']}”" if top["title"] else "working"
+                t.append(lbl(f"Most of it is Demesne, {doing} · started {ago(top['started'])}", "s"))
+            else:
+                t.append(lbl(f"Most of it is {title(top['agent'])}, running {doing} · started {ago(top['started'])}", "s"))
             s.append(t)
-            s.append(pill("Pause all", cb=lambda: [self.control(a["session"], "pause") for a in live]))
+            can_pause = [a for a in live if not a["engine"]]   # a turn in the engine stops, it doesn't pause
+            if can_pause:
+                s.append(pill("Pause all", cb=lambda: [self.control(a["session"], "pause") for a in can_pause]))
+            else:
+                s.append(pill("Stop", cb=lambda: [self.control(a["session"], "stop") for a in live]))
         else:
             s.add_css_class("paused")
             s.append(Planet(amber=True))
