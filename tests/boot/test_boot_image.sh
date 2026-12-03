@@ -29,6 +29,8 @@ S
 cat > "$t/bin/lsinitrd" <<'S'
 #!/bin/sh
 echo "-rwxr-xr-x 1 root root 1 usr/sbin/plymouthd"
+# A real listing goes on for thousands of lines after the match.
+i=0; while [ $i -lt 20000 ]; do echo "-rw-r--r-- 1 root root 1 usr/lib/modules/x/file$i.ko"; i=$((i+1)); done
 S
 cat > "$t/bin/ukify" <<'S'
 #!/bin/sh
