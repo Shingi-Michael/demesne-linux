@@ -1,7 +1,7 @@
 # Demesne desktop integration: first-boot account creation (Demesne's hello).
 Name:           demesne-desktop
 Version:        0.1
-Release:        7
+Release:        8
 Summary:        Demesne desktop defaults and first-boot setup
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -137,6 +137,10 @@ fi
 %{_unitdir}/local-fs.target.wants/efi.automount
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-8
+- demesne-boot-image no longer says the boot splash is missing when it is
+  there (the check stopped reading the listing too early).
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-7
 - An installed system builds its own boot image: kernel-install makes a
   unified kernel image with dracut and ukify, boot splash in the initrd, and

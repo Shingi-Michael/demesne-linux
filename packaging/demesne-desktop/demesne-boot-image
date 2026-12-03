@@ -45,7 +45,8 @@ build() {
     echo "$out"
 }
 
-has_splash() { lsinitrd "$1" 2>/dev/null | grep -q 'plymouthd$'; }
+# No -q: grep leaving early would kill lsinitrd, and pipefail then calls that a miss.
+has_splash() { lsinitrd "$1" 2>/dev/null | grep 'plymouthd$' >/dev/null; }
 
 case "${1:-status}" in
 build)
