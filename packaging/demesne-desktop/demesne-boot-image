@@ -1,0 +1,101 @@
+#!/bin/bash
+# demesne-boot-image: rebuild the file this machine boots from (kernel, initrd
+# with the boot splash, command line), and try it once before keeping it.
+#
+#   demesne-boot-image build DIR   build into DIR only; touches nothing else
+#   demesne-boot-image try         build, add it as a second entry and boot it
+#                                  on the NEXT start only; the start after
+#                                  that is the old one again
+#   demesne-boot-image keep        after a good try: make it the normal one
+#   demesne-boot-image drop        remove the try entry
+#   demesne-boot-image status      what is booted and what is in place
+set -euo pipefail
+
+say() { echo "demesne: $*"; }
+die() { echo "demesne: $*" >&2; exit 1; }
+# The DEMESNE_BOOT_* overrides are for the tests (tests/boot).
+is_root() { [ "$(id -u)" = 0 ] || [ -n "${DEMESNE_BOOT_AS_ROOT:-}" ]; }
+root() { is_root || die "this needs sudo."; }
+
+KVER=${DEMESNE_KERNEL:-$(uname -r)}
+VMLINUZ=${DEMESNE_BOOT_MODULES:-/usr/lib/modules}/$KVER/vmlinuz
+TRY=demesne-try.efi
+NOTE=${DEMESNE_BOOT_STATE:-/var/lib/demesne}/boot-try          # name the trial image takes when kept
+VAR=${DEMESNE_BOOT_SELECTED:-/sys/firmware/efi/efivars/LoaderEntrySelected-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f}
+
+# The entry systemd-boot started this time (the variable is 4 bytes + UTF-16).
+selected() { tail -c +5 "$VAR" 2>/dev/null | tr -d '\0' | tr -cd '[:print:]'; }
+
+esp() {
+    if [ -n "${DEMESNE_BOOT_ESP:-}" ]; then echo "$DEMESNE_BOOT_ESP"; return; fi
+    ls /efi/ >/dev/null 2>&1 || true          # wakes the automount
+    mountpoint -q /efi || die "the EFI system partition is not mounted at /efi."
+    echo /efi
+}
+
+build() {
+    local dir=$1
+    [ -e "$VMLINUZ" ] || die "no kernel at $VMLINUZ."
+    command -v ukify >/dev/null || [ -x /usr/lib/systemd/ukify ] || die "systemd-ukify is not installed."
+    mkdir -p "$dir/EFI/Linux" "$dir/loader/entries"
+    BOOT_ROOT=$dir kernel-install add "$KVER" "$VMLINUZ" >&2
+    local out
+    out=$(ls "$dir"/EFI/Linux/*-"$KVER".efi 2>/dev/null | head -1)
+    [ -s "$out" ] || die "nothing was built in $dir/EFI/Linux."
+    echo "$out"
+}
+
+has_splash() { lsinitrd "$1" 2>/dev/null | grep -q 'plymouthd$'; }
+
+case "${1:-status}" in
+build)
+    root; [ -n "${2:-}" ] || die "say where: demesne-boot-image build DIR"
+    out=$(build "$2")
+    say "built $out ($(du -h "$out" | cut -f1))"
+    has_splash "$out" && say "the boot splash is in it." || say "the boot splash is NOT in it."
+    ;;
+try)
+    root; e=$(esp)
+    tmp=$(mktemp -d /var/tmp/demesne-boot.XXXXXX); trap 'rm -rf "$tmp"' EXIT
+    out=$(build "$tmp")
+    has_splash "$out" || say "note: the boot splash is not in this image."
+    need=$(( $(stat -c %s "$out") / 1024 + 4096 ))
+    free=$(df -k --output=avail "$e" | tail -1)
+    [ "$free" -gt "$need" ] || die "not enough room in the EFI system partition ($((free/1024)) MB free, $((need/1024)) MB needed)."
+    install -m0644 "$out" "$e/EFI/Linux/$TRY.new" && mv -f "$e/EFI/Linux/$TRY.new" "$e/EFI/Linux/$TRY"
+    install -d "$(dirname "$NOTE")" && basename "$out" > "$NOTE"
+    bootctl set-oneshot "$TRY"
+    say "the next start uses the new boot image once. If it comes up, run: sudo demesne-boot-image keep"
+    say "if it does not, start again: the old one is still the normal one."
+    ;;
+keep)
+    root; e=$(esp)
+    [ -e "$e/EFI/Linux/$TRY" ] && [ -s "$NOTE" ] || die "there is no boot image on trial."
+    [ "$(selected)" = "$TRY" ] \
+        || die "this start did not use the trial image, so it is not proven yet. Restart, then run this again."
+    main=$(cat "$NOTE")
+    mv -f "$e/EFI/Linux/$TRY" "$e/EFI/Linux/$main"
+    rm -f "$NOTE"
+    say "kept: $main is now the boot image."
+    ;;
+drop)
+    root; e=$(esp)
+    rm -f "$e/EFI/Linux/$TRY" "$NOTE"
+    bootctl set-oneshot "" 2>/dev/null || true
+    say "the trial boot image is removed."
+    ;;
+status)
+    say "started from: $(selected || true)"
+    if is_root; then
+        e=$(esp)
+        for f in "$e"/EFI/Linux/*.efi; do
+            [ -e "$f" ] || continue
+            has_splash "$f" && what="boot splash in it" || what="no boot splash in it"
+            say "$(basename "$f"): $(du -h "$f" | cut -f1), $what"
+        done
+    else
+        say "run with sudo to see the boot images in place."
+    fi
+    ;;
+*) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

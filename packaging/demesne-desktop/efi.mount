@@ -1,0 +1,13 @@
+# The EFI system partition, where the boot image lives. systemd would normally
+# find and mount it by itself; on Demesne's btrfs layout it does not, and then
+# a new boot image has nowhere to go. Mounted only while something uses it.
+[Unit]
+Description=EFI System Partition
+Documentation=man:demesne-boot-image
+ConditionPathExists=/dev/disk/by-partlabel/esp
+
+[Mount]
+What=/dev/disk/by-partlabel/esp
+Where=/efi
+Type=vfat
+Options=umask=0077,noauto,rw,nosuid,nodev,noexec

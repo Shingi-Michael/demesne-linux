@@ -1,0 +1,14 @@
+#!/bin/sh
+# kernel-install plugin: refuse to "install" a boot image into /efi when the
+# EFI system partition is not mounted there. Without this the image lands in a
+# plain folder on the root file system, nothing changes at boot, and nobody is
+# told.
+[ "$1" = add ] || exit 0
+[ "${KERNEL_INSTALL_LAYOUT:-}" = uki ] || exit 0
+[ "${KERNEL_INSTALL_BOOT_ROOT:-}" = /efi ] || exit 0
+ls /efi/ >/dev/null 2>&1          # wakes the automount
+if ! mountpoint -q /efi; then
+    echo "demesne: the EFI system partition is not mounted at /efi, so the new boot image cannot be put in place." >&2
+    exit 1
+fi
+exit 0

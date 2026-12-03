@@ -15,6 +15,13 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **An installed Demesne keeps its own boot image**: when a kernel is
+  installed the system builds the one file it boots from itself (kernel,
+  initrd with the boot splash, command line). Before, only a fresh disk image
+  had a current one, so kernel updates were never booted and the splash never
+  reached machines already installed. `sudo demesne-boot-image try` rebuilds
+  it and uses it for one start; `keep` makes it the normal one once that start
+  worked.
 - **Activity**: click the middle island of the top bar for one sheet with
   everything about the agent: what is waiting for you (Deny, Allow), what is
   working (Stop), what was done today (Undo) and what is planned for later.
