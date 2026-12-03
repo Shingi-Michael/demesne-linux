@@ -1,7 +1,7 @@
 # Demesne desktop integration: first-boot account creation (Demesne's hello).
 Name:           demesne-desktop
 Version:        0.1
-Release:        5
+Release:        6
 Summary:        Demesne desktop defaults and first-boot setup
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -19,6 +19,7 @@ Source8:        80-demesne-desktop.preset
 Source9:        recovery-shell.conf
 Source10:       demesne-first-boot
 Source11:       50-demesne-first-boot.rules
+Source12:       no-sleep-in-vm.conf
 
 BuildRequires:  systemd-rpm-macros
 Requires:       cosmic-greeter
@@ -54,6 +55,9 @@ install -Dm0644 %{SOURCE2} %{buildroot}%{_unitdir}/cosmic-greeter.service.d/50-d
 for u in emergency rescue; do
     install -Dm0644 %{SOURCE9} %{buildroot}%{_unitdir}/$u.service.d/50-demesne-recovery.conf
 done
+for u in suspend hibernate hybrid-sleep suspend-then-hibernate; do
+    install -Dm0644 %{SOURCE12} %{buildroot}%{_unitdir}/systemd-$u.service.d/50-demesne-vm.conf
+done
 install -Dm0644 %{SOURCE3} %{buildroot}%{_sysusersdir}/demesne-initial-setup.conf
 install -Dm0644 %{SOURCE4} %{buildroot}%{_tmpfilesdir}/demesne-initial-setup.conf
 install -Dm0755 %{SOURCE5} %{buildroot}%{_libexecdir}/demesne-shared-folder
@@ -84,6 +88,14 @@ install -Dm0644 %{SOURCE8} %{buildroot}%{_presetdir}/80-demesne-desktop.preset
 %{_unitdir}/emergency.service.d/50-demesne-recovery.conf
 %dir %{_unitdir}/rescue.service.d
 %{_unitdir}/rescue.service.d/50-demesne-recovery.conf
+%dir %{_unitdir}/systemd-suspend.service.d
+%{_unitdir}/systemd-suspend.service.d/50-demesne-vm.conf
+%dir %{_unitdir}/systemd-hibernate.service.d
+%{_unitdir}/systemd-hibernate.service.d/50-demesne-vm.conf
+%dir %{_unitdir}/systemd-hybrid-sleep.service.d
+%{_unitdir}/systemd-hybrid-sleep.service.d/50-demesne-vm.conf
+%dir %{_unitdir}/systemd-suspend-then-hibernate.service.d
+%{_unitdir}/systemd-suspend-then-hibernate.service.d/50-demesne-vm.conf
 %{_sysusersdir}/demesne-initial-setup.conf
 %{_tmpfilesdir}/demesne-initial-setup.conf
 %{_libexecdir}/demesne-shared-folder
@@ -92,6 +104,11 @@ install -Dm0644 %{SOURCE8} %{buildroot}%{_presetdir}/80-demesne-desktop.preset
 %{_presetdir}/80-demesne-desktop.preset
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.1-6
+- In a virtual machine, sleep does nothing: a VM that suspends when idle often
+  cannot wake (black screen under UTM until restarted). Real hardware sleeps
+  as before.
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-5
 - First boot runs Demesne's hello (demesne-hello, from demesne-apps): the
   composer asks your name, a password and checks the language, keyboard, time
