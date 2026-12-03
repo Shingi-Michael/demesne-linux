@@ -32,7 +32,7 @@ More in [docs/agents.md](docs/agents.md). The look and voice are in [docs/design
 | **Super** | The composer: a glass bar over whatever is open. Say what to do, pick the model and folder. |
 | **Super Space** | Quick search: apps, files, Settings, Ledger, sums, or Ask Demesne. |
 | **Super+.** | Point at anything on screen and ask about it. |
-| **Super+A** | The app library. |
+| **Super+A** | Every app, in quick search. |
 | **Super+Shift+D** | Start your default agent in `~/Work`. |
 | **Super+Shift+A** / **Super+Shift+L** | Agents (what's running, with *Stop all*) and Ledger (what agents did, with Undo). |
 | **Print**, **Super+Shift+S** / **Super+Shift+R** | Screenshot / record the screen (press again to stop). |

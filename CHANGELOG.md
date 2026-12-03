@@ -42,6 +42,10 @@ The OS now wears the Demesne app's Milky Way look.
   the lock screen's middle island says what the agent is doing in one line
   ("3 tasks working", or who asks and "Unlock to answer"), and the power menu
   keeps only its question about restarting while work is running.
+- **One place to find things**: Super A opens quick search on the list of
+  every app instead of a second launcher. It is the same box as Super Space,
+  so typing finds files, settings and the Ledger too, and a sentence asks
+  Demesne. Settings' ask field now tells the composer it came from Settings.
 - **The dock is apps only**: the agent planets left the dock. What the agent
   is doing is in the middle island, and the window it works in still carries
   its light.

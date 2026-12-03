@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        15
+Release:        16
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -61,6 +61,10 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.3-16
+- Super A opens quick search on its list of apps (demesne-search --apps)
+  instead of the separate app library; the welcome no longer lists it
+
 * Wed Dec 02 2026 Demesne Developers - 0.3-15
 - Ledger: entries show their steps (commands run, clicks and typing in apps),
   errands that changed no files appear, and stopped or failed work is marked.

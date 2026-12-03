@@ -33,9 +33,8 @@ MAX_TALL = 380  # the conversation scrolls past this
 # (a word in the new process's command line).
 KNOWN = [
     ("demesne-composer", "Composer", "Ask anything, pick a model, see what's in context.", "composer.py"),
-    ("demesne-search", "Quick search", "Apps, files, settings and windows.", "search.py"),
+    ("demesne-search", "Quick search", "Apps, files, settings and what the agent did.", "search.py"),
     ("demesne-point", "Point at anything", "Aim Demesne at a window, a panel or a button.", "point.py"),
-    ("cosmic-app-library", "Apps", "Open an app, or type a sentence to ask.", "cosmic-app-library"),
     ("demesne-agents", "Agents", "What's running, and what each agent may do.", "demesne-agents"),
     ("demesne-ledger-app", "Ledger", "Everything you and your agents did, with Undo.", "demesne-ledger-app"),
 ]

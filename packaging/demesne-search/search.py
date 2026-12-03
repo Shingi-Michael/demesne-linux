@@ -8,7 +8,8 @@ hands it to the composer; nothing happens until you press Enter.
 
 Runs as one background process per session (started at login with
 --background) so it opens at once; Super Space runs `demesne-search`, which
-toggles it.
+toggles it. Super A runs `demesne-search --apps`: the same box, opened on the
+list of every app (the app library is this view, not a second launcher).
 """
 import ast
 import json
@@ -44,6 +45,7 @@ PAPER, STRONG, SEC, MUTED = "#DCDEE2", "#E8EBF4", "#B3B7BD", "#80858C"
 BLUE, BRIGHT = "#8FB0FB", "#A9C4FF"
 HAIR = "rgba(255,255,255,0.07)"
 WIDTH = 680
+MAX_LIST = 540  # the results scroll past this (the list of every app does)
 
 P = dict(
     search="M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM16 16l4.5 4.5",
@@ -377,6 +379,7 @@ class Search(Gtk.Application):
         self.sel = 0
         self.rows = []
         self.armed = None  # a Ledger Undo waiting for its second press
+        self.apps = False  # opened with --apps: an empty box lists every app
         self.state = self._load_state()
 
     # ---- lifecycle -------------------------------------------------------
@@ -393,6 +396,12 @@ class Search(Gtk.Application):
                 self.show()
         elif "--hide" in args:
             self.hide()
+        elif "--apps" in args:
+            # Super A on the apps view closes it; on the plain box it switches.
+            if self.window.get_visible() and self.apps:
+                self.hide()
+            else:
+                self.show(apps=True)
         else:
             self.toggle()
         return 0
@@ -403,7 +412,10 @@ class Search(Gtk.Application):
         else:
             self.show()
 
-    def show(self):
+    def show(self, apps=False):
+        self.apps = apps
+        self.entry.set_placeholder_text("Open an app, or ask" if apps else "Find anything, or ask")
+        self.keyhint.set_label("Super A" if apps else "Super Space")
         self.entry.set_text("")
         self.armed = None
         self._place()
@@ -514,7 +526,11 @@ class Search(Gtk.Application):
         self.drop.add_css_class("glass")
         self.drop.add_css_class("drop")
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.drop.append(self.list)
+        # The list of every app is longer than the screen: it scrolls here.
+        self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                         propagate_natural_height=True, max_content_height=MAX_LIST)
+        self.scroll.set_child(self.list)
+        self.drop.append(self.scroll)
         outer.append(self.drop)
 
         keys = Gtk.EventControllerKey()
@@ -615,6 +631,16 @@ class Search(Gtk.Application):
                                   key="app:" + (info.get_id() or ""), run=lambda i=info: self._launch(i)))
         return out
 
+    def _all_apps(self):
+        """Every app, by name: what Super A opens on."""
+        out = []
+        for info in Gio.AppInfo.get_all():
+            if info.should_show():
+                out.append(Result("app", info.get_display_name(), "", "app", gicon=info.get_icon(),
+                                  key="app:" + (info.get_id() or ""), run=lambda i=info: self._launch(i)))
+        out.sort(key=lambda r: r.title.casefold())
+        return out
+
     def _file_result(self, path, is_dir, sc):
         p = pathlib.Path(path)
         if is_dir:
@@ -661,7 +687,7 @@ class Search(Gtk.Application):
         self.keyhint.set_visible(not q)
         results = []
         if not q:
-            results = self._recent()
+            results = self._all_apps() if self.apps else self._recent()
         else:
             v = calc(q)
             if v is not None:
@@ -754,6 +780,7 @@ class Search(Gtk.Application):
             box.append(label("Nothing recent yet. Type to find an app, a file, a setting, or ask Demesne.", "empty"))
             self._hints(box)
             self.list.append(box)
+            self.scroll.set_min_content_height(min(self.list.measure(Gtk.Orientation.VERTICAL, -1)[1], MAX_LIST))
             return
         box = None
         last_group = None
@@ -785,8 +812,32 @@ class Search(Gtk.Application):
                 row.add_css_class("tall")
             last_group = group if group else last_group
             box.append(row)
-        if box is not None and not q:
+        if box is not None and not q and not self.apps:
             self._hints(box)
+        # The window is as tall as its results, up to where the list scrolls.
+        tall = self.list.measure(Gtk.Orientation.VERTICAL, -1)[1]
+        self.scroll.set_min_content_height(min(tall, MAX_LIST))
+        GLib.idle_add(self._reveal_sel)
+
+    def _reveal_sel(self):
+        """Keep the chosen row in view when the list scrolls."""
+        if not self.results:
+            return False
+        adj = self.scroll.get_vadjustment()
+        if self.sel == 0:
+            adj.set_value(0)
+            return False
+        if self.sel >= len(self.rows):
+            return False
+        row = self.rows[self.sel]
+        ok, rect = row.compute_bounds(self.list)
+        if ok:
+            top, bottom = rect.get_y(), rect.get_y() + rect.get_height()
+            if top < adj.get_value():
+                adj.set_value(top)
+            elif bottom > adj.get_value() + adj.get_page_size():
+                adj.set_value(bottom - adj.get_page_size())
+        return False
 
     def _res_box(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
