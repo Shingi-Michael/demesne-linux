@@ -17,10 +17,10 @@ Data comes from the Demesne tools, read every 4 seconds off the UI thread:
 plain COSMIC Files. Written against COSMIC epoch-1.12.0.
 ---
 diff --git a/src/app.rs b/src/app.rs
-index 375c1d9..feaeb36 100644
+index 375c1d9..fdbb994 100644
 --- a/src/app.rs
 +++ b/src/app.rs
-@@ -480,6 +480,15 @@ pub enum Message {
+@@ -480,6 +480,16 @@ pub enum Message {
      #[cfg(all(feature = "wayland", feature = "desktop-applet"))]
      OutputEvent(OutputEvent, WlOutput),
      Cosmic(app::Action),
@@ -32,11 +32,12 @@ index 375c1d9..feaeb36 100644
 +    DemesneUndoAll(String),
 +    DemesnePause(String),
 +    DemesneResume(String),
++    DemesneStop(String),
 +    DemesneReview,
      None,
      Surface(surface::Action<Message>),
      CutPaths(Vec<PathBuf>),
-@@ -1703,6 +1712,50 @@ impl App {
+@@ -1703,6 +1713,50 @@ impl App {
          Task::batch(commands)
      }
  
@@ -87,7 +88,7 @@ index 375c1d9..feaeb36 100644
      fn activate_nav_model_location(&mut self, location: &Location) {
          let nav_bar_id = self.nav_model.iter().find(|&id| {
              self.nav_model
-@@ -2328,6 +2381,10 @@ impl Application for App {
+@@ -2328,6 +2382,10 @@ impl Application for App {
          match flags.mode {
              Mode::App => {
                  core.window.show_context = flags.config.show_details;
@@ -98,7 +99,7 @@ index 375c1d9..feaeb36 100644
              }
              Mode::Desktop => {
                  core.window.content_container = false;
-@@ -4763,9 +4820,10 @@ impl Application for App {
+@@ -4763,9 +4821,10 @@ impl Application for App {
                              for path in &*recently_trashed {
                                  for item in &items {
                                      if let ItemMetadata::Trash { ref entry, .. } = item.metadata
@@ -112,7 +113,7 @@ index 375c1d9..feaeb36 100644
                                  }
                              }
                          }
-@@ -5286,6 +5344,28 @@ impl Application for App {
+@@ -5286,6 +5345,31 @@ impl Application for App {
                  // Forward cosmic messages
                  return Task::perform(async move { cosmic }, cosmic::action::cosmic);
              }
@@ -135,13 +136,16 @@ index 375c1d9..feaeb36 100644
 +            Message::DemesneResume(session) => {
 +                crate::demesne::resume(&session);
 +            }
++            Message::DemesneStop(session) => {
++                crate::demesne::stop(&session);
++            }
 +            Message::DemesneReview => {
 +                crate::demesne::review();
 +            }
              Message::None => {}
              #[cfg(all(feature = "wayland", feature = "desktop-applet"))]
              Message::Overlap(w_id, overlap_notify_event) => match overlap_notify_event {
-@@ -6493,6 +6573,16 @@ impl Application for App {
+@@ -6493,6 +6577,16 @@ impl Application for App {
          }
  
          let entity = self.tab_model.active();
@@ -158,7 +162,7 @@ index 375c1d9..feaeb36 100644
          if let Some(tab) = self.tab_model.data::<Tab>(entity) {
              let tab_view = tab
                  .view(
-@@ -6850,6 +6940,11 @@ impl Application for App {
+@@ -6850,6 +6944,11 @@ impl Application for App {
              }),
          ];
  
@@ -170,7 +174,7 @@ index 375c1d9..feaeb36 100644
          if let Some(scroll_speed) = self.auto_scroll_speed {
              subscriptions.push(
                  iced::time::every(time::Duration::from_millis(10))
-@@ -7247,3 +7342,157 @@ pub(crate) mod test_utils {
+@@ -7247,3 +7346,164 @@ pub(crate) mod test_utils {
          );
      }
  }
@@ -205,7 +209,14 @@ index 375c1d9..feaeb36 100644
 +                        ago(since)
 +                    ),
 +                    !paused,
-+                    vec![if paused {
++                    // Demesne's own work is one turn in the engine: it can be
++                    // stopped, not paused. Agents in the Keep can pause.
++                    vec![if session.starts_with("engine.") {
++                        widget::button::standard("Stop")
++                            .leading_icon(icon::from_name("media-playback-stop-symbolic"))
++                            .on_press(Message::DemesneStop(session))
++                            .into()
++                    } else if paused {
 +                        widget::button::standard("Resume")
 +                            .leading_icon(icon::from_name("media-playback-start-symbolic"))
 +                            .on_press(Message::DemesneResume(session))
@@ -330,10 +341,10 @@ index 375c1d9..feaeb36 100644
 +}
 diff --git a/src/demesne.rs b/src/demesne.rs
 new file mode 100644
-index 0000000..324025a
+index 0000000..4cce0f7
 --- /dev/null
 +++ b/src/demesne.rs
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,327 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +//! Demesne: who touched a file.
 +//!
@@ -642,6 +653,10 @@ index 0000000..324025a
 +        l.paused.insert(session.to_string());
 +    }
 +    spawn(&["agent", "pause", session]);
++}
++
++pub fn stop(session: &str) {
++    spawn(&["agent", "stop", session]);
 +}
 +
 +pub fn resume(session: &str) {

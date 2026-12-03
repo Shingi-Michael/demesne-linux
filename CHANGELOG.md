@@ -28,6 +28,9 @@ The OS now wears the Demesne app's Milky Way look.
 - **The workspaces overview shows places only**: its agents shelf and its own
   ask pill are gone. The middle island stays on screen there and is where the
   agent's work and asks are.
+- **Files says Stop, not Pause, for Demesne's own work**: that work can be
+  stopped but not paused, so the old Pause button did nothing. Agents in the
+  Keep keep Pause and Resume.
 - **The dock is apps only**: the agent planets left the dock. What the agent
   is doing is in the middle island, and the window it works in still carries
   its light.
