@@ -587,7 +587,10 @@ class Search(Gtk.Application):
         files = s.get("files") or []
         what = f"{len(files)} file{'s' if len(files) != 1 else ''} changed"
         project = s.get("project") or ""
-        title = f"{(s.get('agent') or 'Agent').capitalize()} in {tilde(project) if project else 'the Keep'}"
+        title = (s.get("title") or
+                 f"{(s.get('agent') or 'Agent').capitalize()} in {tilde(project) if project else 'the Keep'}")
+        if s.get("title") and project:
+            what += f" in {tilde(project)}"
         sub = f"{what} · {when(s.get('start'))}"
         undo = files and s.get("end")
         return Result("ledger", title, sub, "undo", sc, key="ledger:" + str(s.get("session")),

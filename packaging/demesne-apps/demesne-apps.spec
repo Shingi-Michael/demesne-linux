@@ -1,7 +1,7 @@
 # Demesne's desktop apps (GTK 4 / libadwaita, Python): Welcome, Ledger, Agents.
 Name:           demesne-apps
 Version:        0.3
-Release:        11
+Release:        12
 Summary:        Demesne desktop apps: Welcome, Ledger, Agents and System Monitor
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -10,7 +10,7 @@ BuildArch:      noarch
 Requires:       python3-gobject
 Requires:       gtk4
 Requires:       libadwaita
-Requires:       demesne-cli
+Requires:       demesne-cli >= 0.1-10
 Requires:       demesne-logos
 Requires:       demesne-shell >= 0.1-22
 Requires:       gtk4-layer-shell
@@ -61,6 +61,11 @@ install -m0644 $S/branding/badges/*.svg %{buildroot}%{_datadir}/demesne/badges/
 %{_libexecdir}/demesne-apply-cosmic-panel
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.3-12
+- Ledger: Demesne's own work appears, with what you asked as the title, the
+  files it changed and an Undo for each ask. "Everyone" or one of Demesne and
+  your agents in the filter; files that were put back are listed as such
+
 * Wed Dec 02 2026 Demesne Developers - 0.3-11
 - Welcome: the provider buttons (ChatGPT, Codex, OpenRouter, Anthropic) were
   clipped to a sliver under the footer, because they arrive after the sheet

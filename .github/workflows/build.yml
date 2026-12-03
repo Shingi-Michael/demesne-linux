@@ -48,6 +48,11 @@ jobs:
             registry.fedoraproject.org/fedora:45 \
             bash -c 'dnf install -y -q rpm-build systemd-rpm-macros && bash /src/scripts/build-packages.sh'
 
+      # The mkosi action installs its tools with apt; a runner image whose package
+      # lists are a few days old asks the mirror for versions it no longer has (404).
+      - name: Refresh the runner's package lists
+        run: sudo apt-get update
+
       - uses: systemd/mkosi@v26
 
       # The runner is Ubuntu; build everything with a Fedora tools tree so the
@@ -84,6 +89,8 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run Keep tests
         run: tests/keep-ci.sh
+      - name: Run Ledger tests (Demesne's own work, from the engine)
+        run: python3 tests/ledger/test_engine_ledger.py
       - name: Run errand tests
         run: python3 tests/automation/test_errands.py
       - name: Run computer use test (headless sway)
