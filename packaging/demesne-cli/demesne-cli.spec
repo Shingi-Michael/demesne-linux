@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        13
+Release:        14
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,13 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Wed Dec 02 2026 Demesne Developers - 0.1-14
+- demesne ledger: errand runs and what Demesne did in apps are entries too,
+  each with its steps ("Ran ls -la", "Clicked Send"); an errand or a turn
+  that changed no file is listed with its steps instead of being left out.
+- demesne ledger: a turn that was stopped or failed after changing files is
+  an entry too, so its Undo is not lost.
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-13
 - demesne-term: a snapshot that does not come within 3 seconds is skipped
   (and snapshots pause for five minutes). A stuck snapperd used to hang every

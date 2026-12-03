@@ -63,8 +63,9 @@ class Ledger(Adw.ApplicationWindow):
             sessions = []
         if not sessions:
             status = Adw.StatusPage(icon_name="document-open-recent-symbolic", title="Nothing yet",
-                                    description="When Demesne or one of your agents changes files, it appears "
-                                                "here: what was asked, the files it changed, and an Undo for each.")
+                                    description="When Demesne or one of your agents changes files, runs an "
+                                                "errand or uses an app, it appears here: what was asked, what "
+                                                "it did, and an Undo for the files it changed.")
             self.list.append(status)
             return
         group = Adw.PreferencesGroup(title="What was done", description="Last 30 days, newest first")
@@ -77,7 +78,12 @@ class Ledger(Adw.ApplicationWindow):
         undone, own = s.get("undone") or [], s["agent"] == "demesne"
         title = f"{WHO.get(s['agent'], s['agent'] or 'An agent')} · {when(s['start'])}"
         n = len(files) + len(undone)
-        bits = [f"{n} file{'' if n == 1 else 's'} changed"]
+        steps = s.get("steps") or []
+        bits = [f"{n} file{'' if n == 1 else 's'} changed"] if n or not steps else []
+        if steps:
+            bits.append(f"{len(steps)} step{'' if len(steps) == 1 else 's'}")
+        if s.get("status") in ("failed", "stopped", "paused"):
+            bits.append(s["status"])
         if undone:
             bits.append("undone" if not files else f"{len(undone)} put back")
         if not own:
@@ -106,6 +112,13 @@ class Ledger(Adw.ApplicationWindow):
             r = Adw.ActionRow(title=GLib.markup_escape_text(f), subtitle="put back")
             r.add_css_class("demesne-mono")
             r.add_css_class("demesne-muted")
+            row.add_row(r)
+        for st in steps[:200]:
+            icon = {"app": "input-mouse-symbolic", "ask": "dialog-question-symbolic"}.get(
+                st.get("kind"), "utilities-terminal-symbolic")
+            r = Adw.ActionRow(title=GLib.markup_escape_text(st.get("what") or ""),
+                              subtitle=GLib.DateTime.new_from_unix_local(st.get("time") or 0).format("%H:%M"))
+            r.add_prefix(Gtk.Image(icon_name=icon, css_classes=["demesne-muted"]))
             row.add_row(r)
         for h, n in sorted(allowed.items()):
             r = Adw.ActionRow(title=h, subtitle=f"reached ({n} connections)")

@@ -93,6 +93,8 @@ jobs:
         run: python3 tests/ledger/test_engine_ledger.py
       - name: Run running-turns tests (agent ps and stop, from the engine)
         run: python3 tests/ledger/test_engine_running.py
+      - name: Run Ledger tests (errands and app use)
+        run: python3 tests/ledger/test_errand_ledger.py
       - name: Run composer tests (the asked-from chip)
         run: python3 tests/shell/test_origin.py
       - name: Terminal never waits on a stuck snapshot service

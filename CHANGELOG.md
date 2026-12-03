@@ -35,6 +35,10 @@ The OS now wears the Demesne app's Milky Way look.
 - **The terminal cannot freeze on Undo**: if the snapshot service does not
   answer within 3 seconds, the command runs without a snapshot instead of
   waiting forever.
+- **The Ledger shows what was done, not only files**: errand runs and what
+  Demesne did in apps appear with their steps ("Ran ls -la", "Clicked Send"),
+  even when no file changed. Work you stopped, or that failed, is listed too
+  when it changed files, so its Undo is not lost.
 - **The Ledger sees the composer**: anything you ask Demesne that changes
   files (from the composer, an errand or the top bar) is now an entry in the
   Ledger, named by what you asked, with the files and an Undo. Until now only

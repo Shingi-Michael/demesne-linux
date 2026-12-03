@@ -32,14 +32,17 @@ class Engine(http.server.BaseHTTPRequestHandler):
         "t1": [("notes/list.txt", "M", ["- milk", "+ oat milk", "+ bread"]), ("new.txt", "A", ["+ hello"])],
         "t2": [],
         "t3": [("report.md", "M", ["+ line"])],
+        "t4": [("half.txt", "A", ["+ started"])],
+        "t5": [("broken.txt", "M", ["+ x"])],
+        "t6": [],
     }
 
     @classmethod
     def sessions(cls):
         def turn(tid, sid, text, status="completed", done="2026-12-02T10:00:40.000Z", **more):
             return {"id": tid, "sessionId": sid, "content": text, "responseText": "", "status": status,
-                    "createdAt": "2026-12-02T10:00:00.000Z", "completedAt": done, "permissionMode": "ask",
-                    "thinkingEnabled": None, **more}
+                    "permissionMode": "ask", "thinkingEnabled": None,
+                    **{"createdAt": "2026-12-02T10:00:00.000Z", "completedAt": done, **more}}
         return [
             {"id": "s1", "title": "Shopping", "workspace": {"id": "w1", "root": cls.root}, "turns": [
                 turn("t1", "s1", "add oat milk and bread\nto my list"),
@@ -49,6 +52,13 @@ class Engine(http.server.BaseHTTPRequestHandler):
             {"id": "s2", "title": "No folder", "workspace": None, "turns": [turn("t9", "s2", "hi")]},
             {"id": "s3", "title": "Report", "workspace": {"id": "w1", "root": cls.root}, "turns": [
                 turn("t3", "s3", "add a line to the report")]},
+            {"id": "s4", "title": "Stopped", "workspace": {"id": "w1", "root": cls.root}, "turns": [
+                turn("t4", "s4", "write a long file", status="cancelled", done=None,
+                     createdAt="2026-12-02T09:00:00.000Z"),
+                turn("t5", "s4", "fix it", status="failed", done="2026-12-02T09:10:30.000Z",
+                     createdAt="2026-12-02T09:10:00.000Z"),
+                turn("t6", "s4", "never mind", status="cancelled", done=None,
+                     createdAt="2026-12-02T09:20:00.000Z")]},
         ]
 
     def log_message(self, *a):
@@ -134,13 +144,27 @@ class LedgerFromEngine(unittest.TestCase):
 
     def test_turns_that_changed_files_are_entries(self):
         rows = json.loads(self.ledger("--json").stdout)
-        self.assertEqual([r["session"] for r in rows], ["engine.s1.t1", "engine.s3.t3"])
+        self.assertEqual([r["session"] for r in rows],
+                         ["engine.s1.t1", "engine.s3.t3", "engine.s4.t5", "engine.s4.t4"])
         r = rows[0]
         self.assertEqual(r["agent"], "demesne")
         self.assertEqual(r["title"], "add oat milk and bread to my list")
         self.assertEqual(r["project"], str(self.work))
         self.assertEqual(r["files"], [str(self.work / "notes/list.txt"), str(self.work / "new.txt")])
         self.assertEqual(r["end"] - r["start"], 40)
+
+    def test_stopped_and_failed_turns_that_changed_files_are_entries(self):
+        rows = {r["session"]: r for r in json.loads(self.ledger("--json").stdout)}
+        stopped, failed = rows["engine.s4.t4"], rows["engine.s4.t5"]
+        self.assertEqual((stopped["status"], stopped["exit"], stopped["files"]),
+                         ("stopped", "1", [str(self.work / "half.txt")]))
+        self.assertEqual(stopped["end"], stopped["start"])      # no end time from the engine
+        self.assertEqual((failed["status"], failed["end"] - failed["start"]), ("failed", 30))
+        self.assertNotIn("engine.s4.t6", rows)                  # stopped before it changed anything
+        self.assertEqual(rows["engine.s1.t1"]["status"], "done")
+        self.assertIn("(stopped)", self.ledger().stdout)
+        self.ledger("--engine-undo", "engine.s4.t4")
+        self.assertEqual(Engine.undone, [{"turnId": "t4"}])
 
     def test_title_is_what_was_asked(self):
         sys.path.insert(0, str(REPO / "tests" / "ledger"))
@@ -158,16 +182,16 @@ class LedgerFromEngine(unittest.TestCase):
         self.assertTrue(long.endswith("word…") and len(long) <= 101)
 
     def test_agent_filter(self):
-        self.assertEqual(len(json.loads(self.ledger("--json", "--agent", "demesne").stdout)), 2)
+        self.assertEqual(len(json.loads(self.ledger("--json", "--agent", "demesne").stdout)), 4)
         self.assertEqual(json.loads(self.ledger("--json", "--agent", "claude").stdout), [])
 
     def test_since(self):
         self.assertEqual(json.loads(self.ledger("--json", "--since", "2026-12-02 12:00:00 UTC").stdout), [])
-        self.assertEqual(len(json.loads(self.ledger("--json", "--since", "2026-12-01").stdout)), 2)
+        self.assertEqual(len(json.loads(self.ledger("--json", "--since", "2026-12-01").stdout)), 4)
 
     def test_tsv_for_files(self):
         lines = self.ledger("--tsv").stdout.splitlines()
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 5)
         end, agent, session, path = lines[0].split("\t")
         self.assertEqual((agent, session, path), ("demesne", "engine.s1.t1", str(self.work / "notes/list.txt")))
         self.assertTrue(end.isdigit())

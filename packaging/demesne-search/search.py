@@ -586,6 +586,9 @@ class Search(Gtk.Application):
     def _ledger_result(self, s, sc):
         files = s.get("files") or []
         what = f"{len(files)} file{'s' if len(files) != 1 else ''} changed"
+        steps = s.get("steps") or []
+        if steps and not files:
+            what = f"{len(steps)} step{'s' if len(steps) != 1 else ''}"
         project = s.get("project") or ""
         title = (s.get("title") or
                  f"{(s.get('agent') or 'Agent').capitalize()} in {tilde(project) if project else 'the Keep'}")
