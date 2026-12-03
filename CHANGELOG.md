@@ -15,6 +15,13 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **The Ledger sees the composer**: anything you ask Demesne that changes
+  files (from the composer, an errand or the top bar) is now an entry in the
+  Ledger, named by what you asked, with the files and an Undo. Until now only
+  agents started with `demesne agent run` were listed, so the composer's work
+  was invisible. Files' "Changed by", the Text Editor's agent lines, the
+  Ledger count in Settings and Ledger results in search read the same list,
+  so they now show the composer's work too.
 - **Settings**: a front page instead of a side panel. An ask field at the top
   (type a setting's name to open it, or a sentence and Enter hands it to the
   composer), a Demesne card (release, model, agents running, sandbox), then

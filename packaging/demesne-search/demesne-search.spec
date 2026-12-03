@@ -1,7 +1,7 @@
 # Demesne quick search: Super Space from anywhere, find anything or ask.
 Name:           demesne-search
 Version:        0.1
-Release:        1
+Release:        2
 Summary:        Demesne quick search on Super Space
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -39,6 +39,9 @@ install -Dm0644 $S/demesne-search-autostart.desktop %{buildroot}%{_sysconfdir}/x
 %{_sysconfdir}/xdg/autostart/demesne-search.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-2
+- Ledger results for Demesne's own work are named by what you asked
+
 * Tue Dec 01 2026 Demesne Developers - 0.1-1
 - Quick search on Super Space ("Beam"): a glass pill with the results in a
   card under it. Apps, files and folders in ~, Settings pages with Dark style

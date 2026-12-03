@@ -5,6 +5,8 @@
 #   demesne undo <id>              undo it: an update number rolls the system back
 #                                  (takes effect after a restart); an agent session
 #                                  id restores the files it changed in /home
+#                                  (or, for one of Demesne's own turns from the
+#                                  ledger, what that turn changed)
 #   demesne undo <session> FILE... restore only these files from that session
 #   demesne undo <session> --diff FILE  how FILE differs from before that session
 #   demesne agent run <agent> [dir] run an AI agent sandboxed in the Keep (agent list)
@@ -81,6 +83,13 @@ cmd_undo() {
         ""|--list|-l) undo_list; return ;;
     esac
     local id="$1"; shift
+    if [[ "$id" == engine.* ]]; then   # one of Demesne's own turns: the engine kept what it changed
+        if [[ "${1:-}" == --diff ]]; then
+            [[ $# -eq 2 ]] || die "usage: demesne undo <session> --diff FILE"
+            exec /usr/libexec/demesne-ledger --engine-diff "$id" "$2"
+        fi
+        exec /usr/libexec/demesne-ledger --engine-undo "$id" "$@"
+    fi
     if have_snapper home && [[ -n "$(session_pair "$id")" ]]; then
         read -r pre post <<<"$(session_pair "$id")"
         if [[ "${1:-}" == --diff ]]; then   # for the Text Editor's agent lines
@@ -147,6 +156,6 @@ case "${1:-help}" in
     model)     shift; exec /usr/libexec/demesne-model "$@" ;;
     version)   cmd_version ;;
     help|-h|--help)
-        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$1' (try: demesne help)" ;;
 esac

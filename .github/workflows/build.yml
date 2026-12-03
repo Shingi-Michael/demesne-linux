@@ -84,6 +84,8 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run Keep tests
         run: tests/keep-ci.sh
+      - name: Run Ledger tests (Demesne's own work, from the engine)
+        run: python3 tests/ledger/test_engine_ledger.py
       - name: Run errand tests
         run: python3 tests/automation/test_errands.py
       - name: Run computer use test (headless sway)

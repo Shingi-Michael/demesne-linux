@@ -1,5 +1,10 @@
 #!/usr/bin/python3
-"""demesne ledger: what agents did, from the journal.
+"""demesne ledger: what agents did.
+
+Two sources, one list. Agents run in the Keep (`demesne agent run`) write to the
+journal. Demesne itself (the composer, errands, anything else that asks the
+engine on 127.0.0.1:7337) keeps its turns in the engine, which is asked for
+them here: every turn that changed files is one entry, agent "demesne".
 
     demesne ledger [--agent NAME] [--since WHEN] [--json]
     demesne ledger --session ID [--json]
@@ -7,12 +12,28 @@
                                     <end>\t<agent>\t<session>\t<path>
 
 WHEN is anything journalctl --since accepts ("today", "2 days ago", "2026-11-29").
+
+Internal, for `demesne undo` (an engine entry's id starts with "engine."):
+    demesne-ledger --engine-undo ID [FILE...]
+    demesne-ledger --engine-diff ID FILE
 """
 import argparse
+import datetime
 import json
 import os
+import pathlib
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HOME = pathlib.Path.home()
+ENGINE = os.environ.get("DEMESNE_SERVER", "http://127.0.0.1:7337")
+ENGINE_DATA = pathlib.Path(os.environ.get("DEMESNE_DATA_DIR", HOME / ".demesne"))
+CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "demesne" / "ledger-engine.json"
+ENGINE_AGENT = "demesne"
 
 
 def entries(since=None, agent=None, session=None):
@@ -75,6 +96,235 @@ def sessions(es):
     return sorted(by.values(), key=lambda s: s["start"] or 0, reverse=True)
 
 
+# ---------------------------------------------------------------- the engine
+class EngineError(Exception):
+    pass
+
+
+def engine(path, body=None, timeout=4):
+    """One request to the engine. Raises EngineError with a sentence for people."""
+    try:
+        token = (ENGINE_DATA / "daemon.token").read_text().strip()
+    except OSError:
+        raise EngineError("The Demesne engine has not run on this account yet.") from None
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(ENGINE + path, data=data, method="GET" if body is None else "POST")
+    req.add_header("Authorization", f"Bearer {token}")
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        try:
+            message = json.loads(e.read()).get("error", {}).get("message")
+        except (ValueError, OSError):
+            message = None
+        raise EngineError(message or f"The Demesne engine said {e.code}.") from None
+    except (urllib.error.URLError, OSError, ValueError):
+        raise EngineError("The Demesne engine isn't running.") from None
+
+
+def stamp(text):
+    """Seconds since the epoch of the engine's "2026-11-30T07:26:23.020Z"."""
+    if not text:
+        return None
+    try:
+        return int(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def since_seconds(when):
+    """`--since` as seconds since the epoch, read the way journalctl reads it."""
+    if not when:
+        return 0
+    try:
+        out = subprocess.run(["systemd-analyze", "timestamp", when], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return 0
+    for line in out.splitlines():
+        if "UNIX seconds" in line:
+            try:
+                return int(float(line.split("@", 1)[1]))
+            except (ValueError, IndexError):
+                pass
+    for line in out.splitlines():
+        if "(in UTC)" in line:
+            try:
+                d = datetime.datetime.strptime(" ".join(line.split(":", 1)[1].split()[1:3]), "%Y-%m-%d %H:%M:%S")
+                return int(d.replace(tzinfo=datetime.timezone.utc).timestamp())
+            except (ValueError, IndexError):
+                return 0
+    return 0
+
+
+def engine_id(session, turn):
+    return f"engine.{session}.{turn}"
+
+
+def split_engine_id(ident):
+    parts = ident.split(".")
+    if len(parts) != 3 or parts[0] != "engine" or not parts[1] or not parts[2]:
+        raise EngineError(f"'{ident}' is not one of Demesne's turns.")
+    return parts[1], parts[2]
+
+
+def load_cache():
+    try:
+        c = json.loads(CACHE.read_text())
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(c):
+    try:
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(c))
+        tmp.replace(CACHE)
+    except OSError:
+        pass
+
+
+def engine_sessions(since=None):
+    """Demesne's own turns that changed files, in the shape sessions() returns.
+
+    Files and the Text Editor ask every few seconds, so answers are kept a
+    moment: the whole list for 5 s, a turn's files for 15 s while it is fresh
+    (an Undo elsewhere can still change them) and 10 minutes once it is an
+    hour old. Undoing from here forgets the lot.
+    """
+    now = time.time()
+    floor = since_seconds(since)
+    cache = load_cache()
+    if cache.get("floor") == floor and now - cache.get("at", 0) < 5:
+        return cache.get("rows", [])
+    try:
+        listed = engine("/v1/sessions").get("sessions", [])
+    except EngineError:
+        return []
+    turns = cache.get("turns", {})
+    kept, rows = {}, []
+    for s in listed:
+        root = (s.get("workspace") or {}).get("root")
+        if not root:
+            continue
+        for t in s.get("turns", []):
+            start, end = stamp(t.get("createdAt")), stamp(t.get("completedAt"))
+            if t.get("kind") or t.get("status") != "completed" or not end or end < floor:
+                continue
+            known = turns.get(t["id"])
+            if known and now - known["at"] < (15 if now - end < 3600 else 600):
+                kept[t["id"]] = known
+            else:
+                try:
+                    changes = engine(f"/v1/sessions/{s['id']}/changes?turn={urllib.parse.quote(t['id'])}")
+                except EngineError:
+                    continue
+                known = kept[t["id"]] = {"at": now, "changes": [
+                    [c.get("path", ""), c.get("operation", "M"), bool(c.get("reverted"))]
+                    for c in changes.get("changes", [])]}
+            if not known["changes"]:
+                continue
+            live = [os.path.join(root, p) for p, _op, reverted in known["changes"] if not reverted]
+            rows.append({
+                "session": engine_id(s["id"], t["id"]), "agent": ENGINE_AGENT, "start": start, "end": end,
+                "project": root, "exit": "0", "files": live, "allowed": {}, "blocked": {}, "tools": [],
+                "title": " ".join((t.get("content") or "").split())[:120],
+                "undone": [os.path.join(root, p) for p, _op, reverted in known["changes"] if reverted],
+            })
+    rows.sort(key=lambda r: r["start"] or 0, reverse=True)
+    save_cache({"at": now, "floor": floor, "rows": rows, "turns": kept})
+    return rows
+
+
+def engine_change(ident, path=None):
+    """(session, turn, root, changes) of an engine entry; changes for one file if given."""
+    sid, tid = split_engine_id(ident)
+    root = (engine(f"/v1/sessions/{sid}").get("workspace") or {}).get("root")
+    if not root:
+        raise EngineError("That turn has no folder.")
+    changes = engine(f"/v1/sessions/{sid}/changes?turn={urllib.parse.quote(tid)}").get("changes", [])
+    if path is not None:
+        rel = os.path.relpath(os.path.abspath(path), root)
+        changes = [c for c in changes if c.get("path") == rel]
+    return sid, tid, root, changes
+
+
+def engine_undo(ident, files):
+    """Put back what one turn changed: all of it, or only these files."""
+    sid, tid, root, _ = engine_change(ident)
+    body = {"turnId": tid}
+    if files:
+        body["paths"] = [os.path.relpath(os.path.abspath(f), root) for f in files]
+    try:
+        engine(f"/v1/sessions/{sid}/undo", body, timeout=30)
+    finally:
+        try:
+            CACHE.unlink()
+        except OSError:
+            pass
+    print(f"Put back {len(files)} file(s)." if files else "Put back what that turn changed.")
+
+
+def engine_diff(ident, path):
+    """A unified diff of what the turn changed in FILE, as `snapper diff` would print.
+
+    The engine gives the changed block without line numbers (the lines before
+    and after it are the same on both sides), so the block is found in the file
+    as it is now.
+    """
+    _sid, _tid, _root, changes = engine_change(ident, path)
+    if not changes or changes[0].get("reverted") or changes[0].get("binary"):
+        return
+    lines = changes[0].get("diff", [])
+    removed = [l[2:] for l in lines if l.startswith("- ")]
+    added = [l[2:] for l in lines if l.startswith("+ ")]
+    if any(l.startswith("… ") for l in lines):
+        # A long change is cut in the middle: its first and last lines are still right.
+        head = []
+        for l in lines:
+            if l.startswith("… "):
+                break
+            if l.startswith("+ "):
+                head.append(l[2:])
+        added_head, cut = head, True
+    else:
+        added_head, cut = added, False
+    try:
+        current = pathlib.Path(path).read_text(errors="replace").split("\n")
+    except OSError:
+        return
+    start = 0
+    if added_head:
+        n = len(added_head)
+        start = next((i for i in range(len(current) - n + 1) if current[i:i + n] == added_head), None)
+        if start is None:
+            return
+    elif not removed:
+        return
+    count = len(added)
+    if cut:
+        tail = []
+        for l in reversed(lines):
+            if not l.startswith("+ "):
+                break
+            tail.insert(0, l[2:])
+        end = next((i + len(tail) for i in range(start, len(current) - len(tail) + 1)
+                    if tail and current[i:i + len(tail)] == tail), start + len(added_head))
+        added = current[start:end]
+        count = len(added)
+    print(f"--- {path}\n+++ {path}")
+    print(f"@@ -{start + 1},{len(removed)} +{start + 1},{count} @@")
+    for l in removed:
+        print("-" + l)
+    for l in added:
+        print("+" + l)
+
+
 def human(s):
     import datetime
     start = datetime.datetime.fromtimestamp(s["start"]).strftime("%Y-%m-%d %H:%M") if s["start"] else "?"
@@ -97,8 +347,24 @@ def main():
     ap.add_argument("--session")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--tsv", action="store_true")
+    ap.add_argument("--engine-undo", nargs="+", metavar=("ID", "FILE"), help=argparse.SUPPRESS)
+    ap.add_argument("--engine-diff", nargs=2, metavar=("ID", "FILE"), help=argparse.SUPPRESS)
     a = ap.parse_args()
-    ss = sessions(entries(a.since, a.agent, a.session))
+    if a.engine_undo or a.engine_diff:
+        try:
+            if a.engine_undo:
+                engine_undo(a.engine_undo[0], a.engine_undo[1:])
+            else:
+                engine_diff(*a.engine_diff)
+        except EngineError as e:
+            sys.exit(f"demesne: {e}")
+        return
+    if a.session and a.session.startswith("engine."):
+        ss = [s for s in engine_sessions() if s["session"] == a.session]
+    else:
+        ss = sessions(entries(a.since, a.agent, a.session))
+        if not a.session and a.agent in (None, ENGINE_AGENT):
+            ss = sorted(ss + engine_sessions(a.since), key=lambda s: s["start"] or 0, reverse=True)
     if a.tsv:
         for s in ss:
             if not s["end"]:
@@ -116,9 +382,15 @@ def main():
     if a.session:
         s = ss[0]
         print(human(s))
+        if s.get("title"):
+            print(f"\nAsked: {s['title']}")
         print("\nFiles changed:" if s["files"] else "\nNo files changed.")
         for f in s["files"]:
             print(f"  {f}")
+        if s.get("undone"):
+            print("\nPut back (undone):")
+            for f in s["undone"]:
+                print(f"  {f}")
         for label, d in (("Sites reached", s["allowed"]), ("Sites blocked", s["blocked"])):
             if d:
                 print(f"\n{label}:")
