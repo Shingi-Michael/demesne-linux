@@ -48,6 +48,11 @@ The OS now wears the Demesne app's Milky Way look.
   the lock screen's middle island says what the agent is doing in one line
   ("3 tasks working", or who asks and "Unlock to answer"), and the power menu
   keeps only its question about restarting while work is running.
+- **Settings' ask field asks**: a sentence (three words or more, or ending
+  in "?") goes to the composer with the "in Settings" chip; a word or two
+  opens the matching page. Before, Enter always opened some page, because
+  the search matches loosely. `cosmic-settings demesne-trust` and
+  `demesne-models` open those pages, so Super Shift A and quick search work.
 - **One place to set Demesne up**: Settings > Agents & trust lists your agents,
   what each may reach, which is the default (Make default) and whether it may
   run. The Agents app left the dock and the app list, and Settings no longer
