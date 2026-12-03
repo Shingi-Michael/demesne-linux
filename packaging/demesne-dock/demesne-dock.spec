@@ -4,7 +4,7 @@
 
 Name:           demesne-dock
 Version:        0.1
-Release:        13
+Release:        14
 Summary:        Demesne's agents in the COSMIC dock and top bar, quick settings and demesne-look
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,10 @@ install -Dm0644 %{_sourcedir}/org.demesne.AgentPlanets.desktop %{buildroot}%{_da
 %{_datadir}/applications/org.demesne.AgentPlanets.desktop
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-14
+- Quick settings: no Bluetooth check on a machine without Bluetooth, so the
+  volume and the rest are read at once instead of 3 s late.
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-13
 - Activity: work without a name reads "claude task", not "claude session"
 

@@ -223,7 +223,10 @@ fn load_sys(with_networks: bool) -> Sys {
     if let Some(out) = run("nmcli", &["-t", "-f", "TYPE,STATE", "dev"]) {
         s.wired = out.lines().any(|l| l.starts_with("ethernet:connected"));
     }
-    if let Some(out) = run("bluetoothctl", &["show"]) {
+    // Only where there is a Bluetooth radio: without one bluetoothctl waits
+    // until run() gives up, and every refresh (volume included) came 3 s late.
+    let has_bt = std::path::Path::new("/sys/class/bluetooth").exists();
+    if let Some(out) = has_bt.then(|| run("bluetoothctl", &["show"])).flatten() {
         s.bt = Some(out.contains("Powered: yes"));
         if s.bt == Some(true) {
             s.bt_device = run("bluetoothctl", &["devices", "Connected"]).and_then(|o| {
