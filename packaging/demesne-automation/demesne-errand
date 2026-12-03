@@ -118,16 +118,16 @@ def get(errand_id):
 
 # ---- running -------------------------------------------------------------------
 
-PROMPT = """This is an errand: Mike set it up to run on its own, maybe while he is away from the computer.
+PROMPT = """This is an errand: {who} set it up to run on its own, maybe while away from the computer.
 
 Errand: {task}
 It runs: {when}.
 
-Do it start to finish without asking questions; choose sensible defaults and say what you chose. Anything that sends, deletes, pays or installs will wait for Mike's approval: prepare it fully, ask once, and carry on with the rest. End with two or three short lines saying what you did and what, if anything, waits for him."""
+Do it start to finish without asking questions; choose sensible defaults and say what you chose. Anything that sends, deletes, pays or installs will wait for {who}'s approval: prepare it fully, ask once, and carry on with the rest. End with two or three short lines saying what you did and what, if anything, waits for them."""
 
 COMPUTER = """
 
-You have your own screen for using apps (a window on Mike's desktop he can watch). Use it when the job needs an app rather than files or commands:
+You have your own screen for using apps (a window on {who}'s desktop they can watch). Use it when the job needs an app rather than files or commands:
   demesne-computer open APP --session {s}        (Firefox, Notes, Files, Mail, Terminal, or a .desktop id)
   demesne-computer look --session {s}            windows and numbered things you can click or type in
   demesne-computer click N --session {s}         click thing N from the last look (or X,Y from a screenshot)
@@ -135,7 +135,17 @@ You have your own screen for using apps (a window on Mike's desktop he can watch
   demesne-computer keys ctrl+s --session {s}     key presses: enter, tab, ctrl+l, ctrl+a ...
   demesne-computer scroll down 3 --session {s} / focus wN --session {s}
   demesne-computer do "click 4; type 'Hi'; keys Return" --session {s}   several steps in one go
-Every action ends with a fresh look. When an app doesn't list its buttons, look saves .demesne-screen.png: view_image it, then click by X,Y. Clicking something that sends, pays, deletes or installs waits for Mike. If a command says "taken over", Mike is using the screen: stop using it and finish what you can without it."""
+Every action ends with a fresh look. When an app doesn't list its buttons, look saves .demesne-screen.png: view_image it, then click by X,Y. Clicking something that sends, pays, deletes or installs waits for {who}. If a command says "taken over", {who} is using the screen: stop using it and finish what you can without it."""
+
+
+def who():
+    """The person's first name for the errand's prompt, or a plain stand-in."""
+    try:
+        import pwd
+        full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+    except (KeyError, ImportError):
+        full = ""
+    return (full.split() or ["the person"])[0]
 
 
 def arguments(raw):
@@ -183,14 +193,15 @@ class Runner:
                     break
                 except self.engine.EngineError:
                     time.sleep(2)
-            sess = self.engine.create_session(self.errand.get("workspace") or errands.HOME)
+            sess = self.engine.create_session(self.errand.get("workspace") or errands.HOME,
+                                              title=self.errand["name"])
             self.run["session"] = sess["id"]
             stream = self.engine.EventStream(sess["id"], 0, self.on_event)
             stream.start()
             when = self.errand["when"]["label"].lower()
             if self.errand["when"]["kind"] == "path":
                 when += " (a file just changed there; look for new files)"
-            prompt = PROMPT.format(task=self.errand["task"], when=when) + self.start_computer()
+            prompt = PROMPT.format(task=self.errand["task"], when=when, who=who()) + self.start_computer()
             turn = self.engine.submit(sess["id"], prompt, "ask")
             self.run["turn"] = turn["id"]
             self.run["status"] = "running"
@@ -226,7 +237,7 @@ class Runner:
             self.log("screen", f"No screen for apps: {(r.stderr or r.stdout).strip()}")
             return ""
         self.run["screen"] = session
-        return COMPUTER.format(s=session)
+        return COMPUTER.format(s=session, who=who())
 
     def stop_computer(self):
         if self.run.get("screen"):

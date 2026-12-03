@@ -67,8 +67,11 @@ def set_model(model, reasoning=None):
     return request("/v1/model", body)
 
 
-def create_session(workspace):
-    return request("/v1/sessions", {"workspacePath": str(workspace), "trustWorkspace": True})["session"]
+def create_session(workspace, title=None):
+    body = {"workspacePath": str(workspace), "trustWorkspace": True}
+    if title:
+        body["title"] = title[:200]
+    return request("/v1/sessions", body)["session"]
 
 
 def session(session_id):
@@ -166,7 +169,9 @@ class EventStream(threading.Thread):
                         if event:
                             self.after = max(self.after, int(event.get("eventId", 0)))
                             self.on_event(event)
-            except (OSError, http.client.HTTPException):
+            except (OSError, http.client.HTTPException, ValueError, AttributeError):
+                # ValueError and AttributeError: stop() closed the connection
+                # under a read, which is how a stream is meant to end.
                 pass
             if self._stop.is_set():
                 break

@@ -113,6 +113,12 @@ class ComputerRules(unittest.TestCase):
         self.assertEqual(self.d("demesne-computer click 105,352 --session s1"), "wait")  # a point on Send
         self.assertEqual(self.d("demesne-computer click 77 --session s1"), "wait")  # not in the last look
 
+    def test_tonight_said_late_is_tomorrow_night(self):
+        late = NOW.replace(hour=23, minute=14)
+        when = errands.preview("tonight, tidy the desktop", late)["when"]
+        self.assertEqual(when["label"], "Tomorrow night at 22:00")
+        self.assertEqual(when["at"][:10], (late.date() + dt.timedelta(days=1)).isoformat())
+
     def test_the_engines_own_shape(self):
         # run_command carries "argv", and a permission's arguments arrive as JSON text.
         look = {"argv": ["demesne-computer", "look", "--session", "s1"]}

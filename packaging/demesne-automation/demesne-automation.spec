@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        7
+Release:        8
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -13,7 +13,7 @@ Requires:       util-linux
 Requires:       libnotify
 Requires:       demesne-engine >= 0.1-2
 # The runner talks to the engine through the shell's client (demesne_engine.py).
-Requires:       demesne-shell >= 0.1-13
+Requires:       demesne-shell >= 0.1-28
 # Computer use: the errand's own screen (nested sway), its keyboard (wtype),
 # pictures (grim) and what is on screen (AT-SPI).
 Requires:       sway
@@ -69,6 +69,12 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
 %{_datadir}/dnf5/libdnf.conf.d/80-demesne-automation.conf
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-8
+- Errands: the chat an errand runs in carries the errand's name, so an ask
+  says which errand wants something (it said "Working"). The errand's
+  instructions use your own name. "tonight" said after that time reads
+  "Tomorrow night".
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-7
 - The journal says "You took over", not a fixed name.
 - Errands: an ask for permission no longer crashes the run, and steps keep

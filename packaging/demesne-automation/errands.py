@@ -146,8 +146,10 @@ def _once(day, h, mi, label):
 @rule(r"\btonight(?:\s+" + TIME + r")?")
 def _tonight(m, now):
     h, mi = _clock(m.group("t"), (22, 0), "night")
-    day = now.date() if (h, mi) > (now.hour, now.minute) else now.date() + dt.timedelta(days=1)
-    return _once(day, h, mi, f"Tonight at {_hm(h, mi)}")
+    if (h, mi) > (now.hour, now.minute):
+        return _once(now.date(), h, mi, f"Tonight at {_hm(h, mi)}")
+    # Said after that time has passed: it is tomorrow night, so say so.
+    return _once(now.date() + dt.timedelta(days=1), h, mi, f"Tomorrow night at {_hm(h, mi)}")
 
 
 @rule(r"\btomorrow(?:\s+(?P<part>morning|afternoon|evening|night))?(?:\s+" + TIME + r")?")
