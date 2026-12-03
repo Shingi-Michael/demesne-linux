@@ -66,8 +66,8 @@ class Names(unittest.TestCase):
 
 
 class Folding(unittest.TestCase):
-    def group(self, procs, listed):
-        with mock.patch.object(M, "lookup", lambda k: (k, None, k in listed)), \
+    def group(self, procs, listed, entries={}):
+        with mock.patch.object(M, "lookup", lambda k: (k, None, k in listed, entries.get(k))), \
                 mock.patch.object(M.os, "getpid", lambda: 1):
             return M.group(procs, [])
 
@@ -88,6 +88,14 @@ class Folding(unittest.TestCase):
         _agents, apps, system = self.group(procs, set())
         self.assertEqual({a["key"] for a in apps}, {"cosmic-osd", "tracker"})
         self.assertEqual(system["n"], 0)
+
+    def test_a_starter_and_its_app_are_one_row(self):
+        procs = {30: proc("app-claude_desktop@Zd9I.service"), 31: proc("app-com.example.Claude-268.scope")}
+        both = {"claude_desktop": "claude.desktop", "com.example.Claude": "claude.desktop"}
+        _agents, apps, _system = self.group(procs, set(both), both)
+        self.assertEqual(len(apps), 1)
+        self.assertEqual(sorted(apps[0]["pids"]), [30, 31])
+        self.assertEqual(len(apps[0]["units"]), 2)
 
     def test_rows_stay_put_while_the_pointer_moves(self):
         apps = [dict(key="b"), dict(key="new"), dict(key="a")]

@@ -240,10 +240,11 @@ _opened = set()     # keys the launcher or dock started as an app
 
 
 def lookup(key):
-    """(name, icon, listed): listed when it is an app the person can open."""
+    """(name, icon, listed, entry): listed when it is an app the person can
+    open; entry is the app list entry it belongs to, if any."""
     if key in _names:
         return _names[key]
-    name, icon, listed = plain_name(key), None, False
+    name, icon, listed, entry = plain_name(key), None, False, None
     found = None
     for c in dict.fromkeys((key, key.lower(), key.replace("_", "-"))):
         try:
@@ -255,14 +256,16 @@ def lookup(key):
     if not found:
         for info in Gio.AppInfo.get_all():
             ex = (info.get_executable() or "").rsplit("/", 1)[-1]
-            if ex and ex in (key, key.replace("_", "-")):
+            wm = info.get_startup_wm_class() if hasattr(info, "get_startup_wm_class") else None
+            if (ex and ex in (key, key.replace("_", "-"))) or (wm and wm == key):
                 found = info
                 break
     if found:
         name, icon, listed = found.get_name(), found.get_icon(), bool(found.should_show())
+        entry = found.get_id()
     elif key in _opened:
         listed = True       # opened as an app, even if nothing describes it
-    _names[key] = (name, icon, listed)
+    _names[key] = (name, icon, listed, entry)
     return _names[key]
 
 
@@ -366,12 +369,23 @@ def group(procs, sess):
             system["n"] += 1
             continue
         k = app_key(p)
-        a = apps.setdefault(k, dict(key=k, cpu=0.0, rss=0, pids=[], unit=cg.rsplit("/", 1)[-1]))
+        a = apps.setdefault(k, dict(key=k, cpu=0.0, rss=0, pids=[], units=[cg.rsplit("/", 1)[-1]]))
         a["cpu"] += p["cpu"]
         a["rss"] += p["rss"]
         a["pids"].append(pid)
     # The desktop's own pieces (portals, pop-ups, the idle watcher) are not
     # apps anyone opened. They count as background unless one is busy.
+    # One app can run as two units (a starter script and the app itself).
+    by_entry = {}
+    for k in list(apps):
+        entry = lookup(k)[3]
+        first = by_entry.setdefault(entry, k) if entry else k
+        if first != k:
+            a, b = apps[first], apps.pop(k)
+            a["cpu"] += b["cpu"]
+            a["rss"] += b["rss"]
+            a["pids"] += b["pids"]
+            a["units"] += b["units"]
     for k in list(apps):
         a = apps[k]
         if lookup(k)[2] or a["cpu"] >= NOTABLE_CPU or a["rss"] >= NOTABLE_RSS:
@@ -622,9 +636,9 @@ class Monitor(Gtk.ApplicationWindow):
         GLib.timeout_add(600, self.tick_once)
 
     def quit_app(self, a):
-        unit = a["unit"]
-        if unit.endswith((".scope", ".service")) and shutil.which("systemctl"):
-            subprocess.Popen(["systemctl", "--user", "stop", unit])
+        units = [u for u in a["units"] if u.endswith((".scope", ".service"))]
+        if units and shutil.which("systemctl"):
+            subprocess.Popen(["systemctl", "--user", "stop", *units])
         else:
             for pid in a["pids"]:
                 try:
