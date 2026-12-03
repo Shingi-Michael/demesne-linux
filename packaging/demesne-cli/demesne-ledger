@@ -159,6 +159,15 @@ def plain_step(tool, args, result):
     return what + {"failed": " (failed)", "denied": " (not allowed)"}.get(result, "")
 
 
+def asked_step(message):
+    """The errand's "Waiting for you: host command: "uname" "-a"" as a step."""
+    what = message.split(": ", 1)[1] if message.startswith("Waiting for you: ") else message
+    for lead in ("host command: ", "sandboxed command: ", "command: "):
+        if what.startswith(lead):
+            what = what[len(lead):].replace('"', "")
+    return f"Asked you first: {what}" if what else "Asked you first"
+
+
 def errand_runs(since=None, apps=None):
     """Errand runs from the journal, newest first, each with its steps."""
     apps = apps or {}
@@ -182,7 +191,7 @@ def errand_runs(since=None, apps=None):
             if what:
                 r["steps"].append({"time": ts, "what": what, "kind": "tool"})
         elif ev == "waiting":
-            r["steps"].append({"time": ts, "what": e.get("MESSAGE") or "Waited for you", "kind": "ask"})
+            r["steps"].append({"time": ts, "what": asked_step(e.get("MESSAGE") or ""), "kind": "ask"})
         elif ev in ENDS:
             r["end"], r["status"], r["summary"] = ts, ENDS[ev], e.get("DEMESNE_SUMMARY") or ""
     now = time.time()

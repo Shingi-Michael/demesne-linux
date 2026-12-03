@@ -104,7 +104,7 @@ class LedgerWithErrands(unittest.TestCase):
         self.assertEqual(r["status"], "done")
         self.assertEqual([s["what"] for s in r["steps"]], [
             "Changed report.md", "Ran ls -la", "Opened Text Editor", "Typed 11 characters",
-            "Waiting for you: send the report", "Clicked Send"])
+            "Asked you first: send the report", "Clicked Send"])
         self.assertEqual(r["files"], [str(self.work / "report.md")])
 
     def test_errand_that_changed_nothing_has_its_own_entry(self):
