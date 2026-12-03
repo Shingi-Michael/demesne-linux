@@ -2,8 +2,10 @@
 # Demesne's glass dock (design "A · Slim capsule", design/dock in the project
 # files): one slim floating capsule in the same glass as the top bar's
 # islands, with the d mark (opens the composer), then the pinned apps drawn as
-# line icons, then a hairline and your agents as planets (demesne-dock). Glass = a see-through panel that COSMIC blurs, with a
-# hairline rim. These are COSMIC's system defaults (owned by cosmic-panel,
+# line icons. The dock is apps only: what the agent is doing lives in the top
+# bar's middle island (its Activity sheet), and the window it works in carries
+# its light, so the planets that used to sit here are gone. Glass = a
+# see-through panel that COSMIC blurs, with a hairline rim. These are COSMIC's system defaults (owned by cosmic-panel,
 # cosmic-applets and cosmic-settings), so demesne-themes re-runs this from an
 # RPM trigger whenever those are installed or updated. A user's own changes in
 # ~/.config/cosmic still win.
@@ -22,7 +24,7 @@ put() {
 }
 
 K="$D/com.system76.CosmicPanel.Dock/v1"
-put "$K/plugins_center" 'Some(["org.demesne.ComposerButton", "com.system76.CosmicAppList", "org.demesne.AgentPlanets"])'
+put "$K/plugins_center" 'Some(["org.demesne.ComposerButton", "com.system76.CosmicAppList"])'
 put "$K/anchor_gap" 'true'
 put "$K/expand_to_edges" 'false'
 put "$K/background" 'ThemeDefault'
