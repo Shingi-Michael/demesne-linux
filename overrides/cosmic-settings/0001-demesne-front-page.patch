@@ -315,7 +315,7 @@ new file mode 100644
 index 0000000..31c220d
 --- /dev/null
 +++ b/cosmic-settings/src/pages/demesne/mod.rs
-@@ -0,0 +1,985 @@
+@@ -0,0 +1,996 @@
 +// Copyright 2026 Demesne Developers
 +// SPDX-License-Identifier: GPL-3.0-only
 +
@@ -729,7 +729,7 @@ index 0000000..31c220d
 +            }
 +        }
 +        "demesne-composer" => "Super".into(),
-+        "demesne-trust" if info.installed => "Sandbox on".into(),
++        "demesne-trust" if info.installed => "Agents sandboxed".into(),
 +        "demesne-ledger" if info.installed => format!("{} today", info.today),
 +        _ => String::new(),
 +    }
@@ -838,7 +838,8 @@ index 0000000..31c220d
 +                        ..Default::default()
 +                    }
 +                }));
-+            let sandbox = container(text::caption("Sandboxed"))
++            // Demesne itself runs as the person, unsandboxed; what is true is that it asks.
++            let sandbox = container(text::caption("Asks first"))
 +                .padding([3, 10])
 +                .class(cosmic::theme::Container::custom(|theme| {
 +                    let c = theme.cosmic();
@@ -1169,8 +1170,18 @@ index 0000000..31c220d
 +                            settings::item_row(vec![
 +                                icon::from_name("security-high-symbolic").size(16).icon().into(),
 +                                two_line(
-+                                    "Every agent runs in the sandbox".into(),
-+                                    "It sees only its project folder, reaches only the sites its charter lists, and can't use sudo".into(),
++                                    "Agents you add run in the sandbox".into(),
++                                    "Each sees only its project folder, reaches only the sites its charter lists, and can't use sudo".into(),
++                                ),
++                            ])
++                            .align_y(Alignment::Center),
++                        )
++                        .add(
++                            settings::item_row(vec![
++                                icon::from_name("dialog-question-symbolic").size(16).icon().into(),
++                                two_line(
++                                    "Demesne itself asks first".into(),
++                                    "It runs as you, not in the sandbox. It asks before it changes a file or runs a command, and the Ledger can undo what it did".into(),
 +                                ),
 +                            ])
 +                            .align_y(Alignment::Center),
