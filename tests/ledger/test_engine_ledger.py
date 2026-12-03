@@ -142,6 +142,21 @@ class LedgerFromEngine(unittest.TestCase):
         self.assertEqual(r["files"], [str(self.work / "notes/list.txt"), str(self.work / "new.txt")])
         self.assertEqual(r["end"] - r["start"], 40)
 
+    def test_title_is_what_was_asked(self):
+        sys.path.insert(0, str(REPO / "tests" / "ledger"))
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("demesne_ledger", str(LEDGER))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("demesne_ledger", loader))
+        loader.exec_module(mod)
+        self.assertEqual(mod.asked("This is an errand: someone set it up to run on its own.\n\n"
+                                   "Errand: Sort my Downloads\nIt runs: every weekday at 7.\n\nDo it."),
+                         "Errand: Sort my Downloads")
+        self.assertEqual(mod.asked("Tidy this folder.\n\n<using-apps>\nYou can use apps\n</using-apps>"
+                                   "\n\n<target>\nFiles window\n</target>"), "Tidy this folder.")
+        long = mod.asked("word " * 60)
+        self.assertTrue(long.endswith("word…") and len(long) <= 101)
+
     def test_agent_filter(self):
         self.assertEqual(len(json.loads(self.ledger("--json", "--agent", "demesne").stdout)), 2)
         self.assertEqual(json.loads(self.ledger("--json", "--agent", "claude").stdout), [])

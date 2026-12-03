@@ -22,6 +22,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -160,6 +161,20 @@ def since_seconds(when):
     return 0
 
 
+def asked(content, limit=100):
+    """What the person asked, without what Demesne wrapped round it.
+
+    The composer appends context for the model in <tags> (the window pointed
+    at, how to use apps) and an errand's ask sits on its "Errand:" line.
+    """
+    errand = re.search(r"^Errand: (.+)$", content, re.M) if content.startswith("This is an errand") else None
+    text = "Errand: " + errand.group(1) if errand else re.sub(r"<([a-z][a-z-]*)>.*?(?:</\1>|\Z)", " ", content, flags=re.S)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
+    return text
+
+
 def engine_id(session, turn):
     return f"engine.{session}.{turn}"
 
@@ -233,7 +248,7 @@ def engine_sessions(since=None):
             rows.append({
                 "session": engine_id(s["id"], t["id"]), "agent": ENGINE_AGENT, "start": start, "end": end,
                 "project": root, "exit": "0", "files": live, "allowed": {}, "blocked": {}, "tools": [],
-                "title": " ".join((t.get("content") or "").split())[:120],
+                "title": asked(t.get("content") or ""),
                 "undone": [os.path.join(root, p) for p, _op, reverted in known["changes"] if reverted],
             })
     rows.sort(key=lambda r: r["start"] or 0, reverse=True)
