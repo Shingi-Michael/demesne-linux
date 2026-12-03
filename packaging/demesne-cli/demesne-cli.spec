@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        10
+Release:        11
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,11 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Thu Dec 03 2026 Demesne Developers - 0.1-11
+- demesne agent ps also lists Demesne's own running turns (what the composer
+  or an errand is doing right now, from the engine), and demesne agent stop
+  cancels one. They can be stopped, not paused
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-10
 - The Ledger now lists Demesne's own work, not only agents run in the Keep:
   every ask (from the composer, an errand, the top bar) that changed files is

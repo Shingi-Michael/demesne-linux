@@ -26,7 +26,7 @@ class Agents(Adw.ApplicationWindow):
         header.pack_start(stop_all)
         self.running = Adw.PreferencesGroup(title="Running now")
         self.available = Adw.PreferencesGroup(title="Agents", description="What each agent's charter allows. "
-                                              "Change it with “demesne charter edit <agent>”.")
+                                              "Change it with “demesne charter edit &lt;agent&gt;”.")
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                        margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
         page.append(self.running)
@@ -54,15 +54,23 @@ class Agents(Adw.ApplicationWindow):
         except ValueError:
             sessions = []
         if not sessions:
-            r = Adw.ActionRow(title="No agents running", subtitle="Press Super+Shift+D to start your default agent.")
+            r = Adw.ActionRow(title="Nothing running",
+                              subtitle="Press Super to ask Demesne, or Super+Shift+D to start your default agent.")
             self.running.add(r)
             self.running_rows.append(r)
         for s in sessions:
             since = datetime.datetime.fromtimestamp(s["started"]).strftime("%H:%M")
             hosts = ", ".join(s["hosts"]) if s["hosts"] else "no network"
-            r = Adw.ActionRow(title=f"{ui.AGENTS.get(s['agent'], (s['agent'],))[0]} · since {since}",
-                              subtitle=f"{s['project']}\nCan reach: {hosts}")
-            r.add_prefix(ui.badge(s["agent"], 36))
+            own = bool(s.get("engine"))   # Demesne's own turn, from the composer or an errand
+            if own:
+                what = f"“{s['title']}”\n" if s.get("title") else ""
+                r = Adw.ActionRow(title=f"Demesne · since {since}",
+                                  subtitle=GLib.markup_escape_text(what + s["project"]))
+                r.add_prefix(ui.mark(36))
+            else:
+                r = Adw.ActionRow(title=f"{ui.AGENTS.get(s['agent'], (s['agent'],))[0]} · since {since}",
+                                  subtitle=f"{s['project']}\nCan reach: {hosts}")
+                r.add_prefix(ui.badge(s["agent"], 36))
             pause = Gtk.ToggleButton(icon_name="media-playback-pause-symbolic", valign=Gtk.Align.CENTER,
                                      tooltip_text="Pause / resume")
             pause.connect("toggled", lambda b, sid=s["session"]: ui.run(
@@ -70,7 +78,8 @@ class Agents(Adw.ApplicationWindow):
             stop = Gtk.Button(icon_name="process-stop-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Stop")
             stop.add_css_class("destructive-action")
             stop.connect("clicked", lambda *_, sid=s["session"]: self.stop(sid))
-            r.add_suffix(pause)
+            if not own:
+                r.add_suffix(pause)
             r.add_suffix(stop)
             self.running.add(r)
             self.running_rows.append(r)
@@ -78,7 +87,7 @@ class Agents(Adw.ApplicationWindow):
 
     def stop(self, sid):
         ui.run("demesne", "agent", "stop", sid)
-        self.toasts.add_toast(Adw.Toast(title="Agent stopped. Its changes are in the Ledger, with an Undo."))
+        self.toasts.add_toast(Adw.Toast(title="Stopped. What it changed is in the Ledger, with an Undo."))
         self.refresh()
 
     def stop_all(self):

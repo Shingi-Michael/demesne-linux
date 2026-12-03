@@ -169,6 +169,14 @@ def processes():
 
 
 def sessions():
+    """What is running: agents in the Keep and Demesne's own turns in the engine,
+    as `demesne agent ps` lists them. Without the command, the Keep's own files."""
+    try:
+        out = subprocess.run(["demesne", "agent", "ps", "--json"], capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            return [s for s in json.loads(out.stdout) if isinstance(s, dict) and "session" in s]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
     out = []
     for f in sorted(SESSIONS.glob("*.json")) if SESSIONS.is_dir() else []:
         try:
@@ -279,7 +287,7 @@ def group(procs, sess):
     owner = {}
     agents = []
     for s in sess:
-        sid, root = s["session"], int(s["pid"])
+        sid, root = s["session"], int(s.get("pid") or 0)
         mine, todo = set(), [root]
         while todo:
             x = todo.pop()
@@ -294,6 +302,7 @@ def group(procs, sess):
         paused = bool(ps) and all(p["state"] == "T" for p in ps)
         frz = read(f"/sys/fs/cgroup{ps[0]['cgroup']}/cgroup.freeze").strip() if ps else ""
         agents.append(dict(session=sid, agent=s.get("agent", "agent"), project=s.get("project", ""),
+                           engine=bool(s.get("engine")), title=s.get("title", ""),
                            started=s.get("started", 0), procs=ps, paused=paused or frz == "1",
                            cpu=sum(p["cpu"] for p in ps), rss=sum(p["rss"] for p in ps)))
     apps, system = {}, dict(cpu=0.0, rss=0, n=0)
@@ -634,9 +643,17 @@ class Monitor(Gtk.ApplicationWindow):
             s.append(Planet())
             t.append(lbl(f"Agents are using {agent_cpu:.0f}% of the processor", "t"))
             doing = what(top["procs"][0]) if top["procs"] else "working"
-            t.append(lbl(f"Most of it is {title(top['agent'])}, running {doing} · started {ago(top['started'])}", "s"))
+            if top["engine"]:   # Demesne's own turn: say what it was asked, not the engine's process name
+                doing = f"working on “{top['title']}”" if top["title"] else "working"
+                t.append(lbl(f"Most of it is Demesne, {doing} · started {ago(top['started'])}", "s"))
+            else:
+                t.append(lbl(f"Most of it is {title(top['agent'])}, running {doing} · started {ago(top['started'])}", "s"))
             s.append(t)
-            s.append(pill("Pause all", cb=lambda: [self.control(a["session"], "pause") for a in live]))
+            can_pause = [a for a in live if not a["engine"]]   # a turn in the engine stops, it doesn't pause
+            if can_pause:
+                s.append(pill("Pause all", cb=lambda: [self.control(a["session"], "pause") for a in can_pause]))
+            else:
+                s.append(pill("Stop", cb=lambda: [self.control(a["session"], "stop") for a in live]))
         else:
             s.add_css_class("paused")
             s.append(Planet(amber=True))
@@ -671,6 +688,9 @@ class Monitor(Gtk.ApplicationWindow):
                          cb=lambda s=sid, p=a["paused"]: self.control(s, "resume" if p else "pause")),
                     pill(icon="media-playback-stop-symbolic", tip="Stop", cls="icon",
                          cb=lambda s=sid: self.control(s, "stop"))]
+            if a["engine"]:   # Demesne's own turn: named by what was asked; it stops, it doesn't pause
+                sub = f"working on “{a['title']}”" if a["title"] else "working"
+                acts = acts[1:]
             nb = name_box(title(a["agent"]), sub, Planet(amber=a["paused"]), bold=True)
             r = row(nb, a["cpu"], a["rss"], short_path(a["project"]), acts,
                     cls="tall " + ("paused" if a["paused"] else "agent"), bar=a["cpu"])
