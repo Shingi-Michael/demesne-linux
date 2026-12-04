@@ -1010,8 +1010,10 @@ class Composer(Gtk.Application):
     def _engine_error(self, e):
         self.last_error = str(e)
         if e.code == "offline":
+            # The live stream dropped: ask properly, so systemd's view, the
+            # model label and the pill all follow.
             self.engine_online = False
-            self._update_cards()
+            self.refresh_engine()
         self._show_error(str(e))
 
     def refresh_engine(self):
@@ -1076,7 +1078,10 @@ class Composer(Gtk.Application):
             if not self.window.get_visible():
                 self._engine_watch = None
                 return False
-            if self.engine_online and not getattr(self, "_engine_looking", False):
+            if not self.engine_online:
+                if not getattr(self, "_engine_retry", None):
+                    self.refresh_engine()
+            elif not getattr(self, "_engine_looking", False):
                 self._engine_looking = True
 
                 def work():
