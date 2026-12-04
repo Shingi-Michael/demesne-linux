@@ -16,6 +16,7 @@ import math
 import subprocess
 import os
 import pathlib
+import re
 import sys
 import threading
 
@@ -411,7 +412,12 @@ def short_path(path):
 
 def chat_title(c, n):
     """A chat's name, cut to n characters."""
-    t = " ".join((c.get("title") or "").split()) or "New chat"
+    t = " ".join((c.get("title") or "").split())
+    if not t or t == "New session":  # the engine's default: name it by its first ask
+        first = next((x.get("content") for x in c.get("turns") or [] if isinstance(x, dict) and x.get("content")), "")
+        errand = re.search(r"^Errand: (.+)$", first, re.M) if first.startswith("This is an errand") else None
+        t = errand.group(1) if errand else re.sub(r"<([a-z][a-z-]*)>.*?(?:</\1>|\Z)", " ", first, flags=re.S)
+        t = " ".join(t.split()) or "New chat"
     return t if len(t) <= n else t[:n - 1].rstrip() + "\u2026"
 
 
@@ -809,6 +815,8 @@ class Composer(Gtk.Application):
 
     def hide(self):
         self.picker.set_reveal_child(False)
+        if getattr(self, "all_chats", None):
+            self.all_chats.set_active(False)
         self.window.set_visible(False)
         self._notice_off("engine")
         self._reload_if_idle()
@@ -859,7 +867,7 @@ class Composer(Gtk.Application):
         gap = Gtk.Box()
         gap.set_hexpand(True)
         self.strip.append(gap)
-        self.all_chats = Gtk.MenuButton(label="All chats")
+        self.all_chats = Gtk.ToggleButton(label="All chats")
         self.all_chats.add_css_class("flat-dm")
         self.all_chats.set_can_focus(False)
         self.all_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=6, margin_bottom=6,
@@ -868,12 +876,15 @@ class Composer(Gtk.Application):
         all_scroll.set_propagate_natural_height(True)
         all_scroll.set_max_content_height(360)
         all_scroll.set_child(self.all_list)
-        pop = Gtk.Popover()
-        pop.set_child(all_scroll)
-        self.all_chats.set_popover(pop)
+        # An inline list, not a popover: a popover takes focus from the
+        # composer, which then hides itself.
+        self.all_reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.all_reveal.set_child(all_scroll)
+        self.all_chats.connect("toggled", lambda b: self.all_reveal.set_reveal_child(b.get_active()))
         self.strip.append(self.all_chats)
         strip_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         strip_wrap.append(self.strip)
+        strip_wrap.append(self.all_reveal)
         hair = Gtk.Box()
         hair.add_css_class("hair-top")
         strip_wrap.append(hair)
@@ -1779,7 +1790,7 @@ class Composer(Gtk.Application):
 
     def switch_chat(self, session_id):
         """Open an earlier chat from the strip or the list."""
-        self.all_chats.popdown()
+        self.all_chats.set_active(False)
         if session_id == self.session_id:
             return
         self._clear_chat()
@@ -1815,10 +1826,11 @@ class Composer(Gtk.Application):
             b = Gtk.Button()
             b.add_css_class("chat-row")
             b.set_child(row)
-            b.set_size_request(360, -1)
             b.connect("clicked", lambda *_x, sid=c["id"]: self.switch_chat(sid))
             self.all_list.append(b)
         self.all_chats.set_visible(len(chats) > 3)
+        if len(chats) <= 3:
+            self.all_chats.set_active(False)
         self.strip_wrap.set_visible(bool(chats))
 
     def _clear_chat(self):
