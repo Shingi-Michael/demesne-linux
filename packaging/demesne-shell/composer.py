@@ -117,6 +117,7 @@ window.dm-layer {{ background: transparent; color: {PAPER};
 .chat-chip.on label {{ color: {STRONG}; }}
 .chat-row {{ border-radius: 8px; padding: 6px 10px; background: none; box-shadow: none; border: none; }}
 .chat-row:hover {{ background: rgba(255,255,255,0.06); }}
+.chat-row.on {{ background: rgba(143,176,251,0.14); }}
 .notice.glass {{ border-radius: 999px; margin: 0 18px 0 18px; padding: 7px 8px 7px 16px; }}
 .notice button.act {{ border-radius: 999px; min-height: 0; padding: 4px 12px; background: rgba(255,255,255,0.09);
   border: none; box-shadow: none; }}
@@ -1438,7 +1439,8 @@ class Composer(Gtk.Application):
                     self.response.add_css_class("failed")
             elif self.turn_id:
                 self._turn_foot(kind)
-            if kind == "turn.completed" and self.changes:
+            # Not for an old turn replayed when a chat is reopened.
+            if kind == "turn.completed" and self.changes and time.time() - self._ev_time < 120:
                 n = len({t for _, t in self.changes})
                 self._notice("changes", f'{n} file{"s" if n != 1 else ""} changed', BLUE, "Undo", self._undo, secs=8)
             if self._apps_done():
@@ -1825,6 +1827,9 @@ class Composer(Gtk.Application):
             row.append(label(chat_where(c), "small", "muted"))
             b = Gtk.Button()
             b.add_css_class("chat-row")
+            if c["id"] == self.session_id:
+                b.add_css_class("on")
+            b.set_can_focus(False)
             b.set_child(row)
             b.connect("clicked", lambda *_x, sid=c["id"]: self.switch_chat(sid))
             self.all_list.append(b)
