@@ -875,6 +875,7 @@ class Composer(Gtk.Application):
                                 margin_start=6, margin_end=6)
         all_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         all_scroll.set_propagate_natural_height(True)
+        all_scroll.set_kinetic_scrolling(False)
         all_scroll.set_max_content_height(360)
         all_scroll.set_child(self.all_list)
         # An inline list, not a popover: a popover takes focus from the
@@ -1831,7 +1832,12 @@ class Composer(Gtk.Application):
                 b.add_css_class("on")
             b.set_can_focus(False)
             b.set_child(row)
-            b.connect("clicked", lambda *_x, sid=c["id"]: self.switch_chat(sid))
+            # Act on the press: in the scrolled list the release could be
+            # lost, so a first click on a row did nothing.
+            press = Gtk.GestureClick()
+            press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            press.connect("pressed", lambda *_x, sid=c["id"]: GLib.idle_add(lambda: self.switch_chat(sid) or False))
+            b.add_controller(press)
             self.all_list.append(b)
         self.all_chats.set_visible(len(chats) > 3)
         if len(chats) <= 3:
