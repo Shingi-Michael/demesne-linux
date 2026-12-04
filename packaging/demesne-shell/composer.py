@@ -16,6 +16,7 @@ import math
 import subprocess
 import os
 import pathlib
+import re
 import sys
 import threading
 
@@ -109,6 +110,14 @@ window.dm-layer {{ background: transparent; color: {PAPER};
               0 18px 40px -16px rgba(0,0,0,0.85);
   margin: 0 18px 18px 18px;
 }}
+.chat-chip {{ border-radius: 999px; padding: 3px 12px; min-height: 0; background: none; box-shadow: none;
+  border: 1px solid rgba(255,255,255,0.10); }}
+.chat-chip label {{ font-size: 12px; color: {SEC}; }}
+.chat-chip.on {{ background: rgba(143,176,251,0.16); border-color: rgba(143,176,251,0.5); }}
+.chat-chip.on label {{ color: {STRONG}; }}
+.chat-row {{ border-radius: 8px; padding: 6px 10px; background: none; box-shadow: none; border: none; }}
+.chat-row:hover {{ background: rgba(255,255,255,0.06); }}
+.chat-row.on {{ background: rgba(143,176,251,0.14); }}
 .notice.glass {{ border-radius: 999px; margin: 0 18px 0 18px; padding: 7px 8px 7px 16px; }}
 .notice button.act {{ border-radius: 999px; min-height: 0; padding: 4px 12px; background: rgba(255,255,255,0.09);
   border: none; box-shadow: none; }}
@@ -400,6 +409,47 @@ def short_path(path):
     path = str(path)
     home = str(HOME)
     return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
+def chat_title(c, n):
+    """A chat's name, cut to n characters."""
+    t = " ".join((c.get("title") or "").split())
+    if not t or t == "New session":  # the engine's default: name it by its first ask
+        first = next((x.get("content") for x in c.get("turns") or [] if isinstance(x, dict) and x.get("content")), "")
+        errand = re.search(r"^Errand: (.+)$", first, re.M) if first.startswith("This is an errand") else None
+        t = errand.group(1) if errand else re.sub(r"<([a-z][a-z-]*)>.*?(?:</\1>|\Z)", " ", first, flags=re.S)
+        t = " ".join(t.split()) or "New chat"
+    return t if len(t) <= n else t[:n - 1].rstrip() + "\u2026"
+
+
+def ago(stamp):
+    """'now', '5 min', '2 h', 'yesterday', '3 days' from an ISO time."""
+    import datetime as dt
+    try:
+        then = dt.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=dt.timezone.utc)
+    s = (dt.datetime.now(dt.timezone.utc) - then).total_seconds()
+    if s < 90:
+        return "now"
+    if s < 3600:
+        return f"{int(s // 60)} min"
+    if s < 86400:
+        return f"{int(s // 3600)} h"
+    if s < 2 * 86400:
+        return "yesterday"
+    return f"{int(s // 86400)} days"
+
+
+def chat_where(c):
+    """'Projects · 2 h': the chat's folder and when it last moved."""
+    root = (c.get("workspace") or {}).get("root")
+    folder = pathlib.Path(root).name if root else ""
+    if root and short_path(root) == "~":
+        folder = "Home"
+    return " \u00b7 ".join(x for x in (folder, ago(c.get("updatedAt"))) if x)
 
 
 def tool_target(name, arguments):
@@ -729,6 +779,7 @@ class Composer(Gtk.Application):
             self._update_cards()
             self._follow(session_id, replay=True)
             self.show()
+            self._refresh_chats()
         self._bg(lambda: engine.session(session_id), done)
 
     def toggle(self):
@@ -746,6 +797,7 @@ class Composer(Gtk.Application):
         self.input.grab_focus()
         self._update_cards()
         self._watch_engine()
+        self._refresh_chats()
 
     def _on_active(self, window, _pspec):
         if window.is_active():
@@ -764,6 +816,8 @@ class Composer(Gtk.Application):
 
     def hide(self):
         self.picker.set_reveal_child(False)
+        if getattr(self, "all_chats", None):
+            self.all_chats.set_active(False)
         self.window.set_visible(False)
         self._notice_off("engine")
         self._reload_if_idle()
@@ -806,6 +860,39 @@ class Composer(Gtk.Application):
         self.rim.set_margin_bottom(18)
         halo.add_overlay(self.rim)
         outer.append(halo)
+
+        # The last few chats, one click away; "All chats" lists the rest.
+        self.strip = Gtk.Box(spacing=8, margin_top=10, margin_bottom=10, margin_start=14, margin_end=14)
+        self.strip_chips = Gtk.Box(spacing=8)
+        self.strip.append(self.strip_chips)
+        gap = Gtk.Box()
+        gap.set_hexpand(True)
+        self.strip.append(gap)
+        self.all_chats = Gtk.ToggleButton(label="All chats")
+        self.all_chats.add_css_class("flat-dm")
+        self.all_chats.set_can_focus(False)
+        self.all_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=6, margin_bottom=6,
+                                margin_start=6, margin_end=6)
+        all_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        all_scroll.set_propagate_natural_height(True)
+        all_scroll.set_kinetic_scrolling(False)
+        all_scroll.set_max_content_height(360)
+        all_scroll.set_child(self.all_list)
+        # An inline list, not a popover: a popover takes focus from the
+        # composer, which then hides itself.
+        self.all_reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.all_reveal.set_child(all_scroll)
+        self.all_chats.connect("toggled", lambda b: self.all_reveal.set_reveal_child(b.get_active()))
+        self.strip.append(self.all_chats)
+        strip_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        strip_wrap.append(self.strip)
+        strip_wrap.append(self.all_reveal)
+        hair = Gtk.Box()
+        hair.add_css_class("hair-top")
+        strip_wrap.append(hair)
+        self.strip_wrap = strip_wrap
+        strip_wrap.set_visible(False)
+        panel.append(strip_wrap)
 
         self.convo_reveal = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -1353,7 +1440,8 @@ class Composer(Gtk.Application):
                     self.response.add_css_class("failed")
             elif self.turn_id:
                 self._turn_foot(kind)
-            if kind == "turn.completed" and self.changes:
+            # Not for an old turn replayed when a chat is reopened.
+            if kind == "turn.completed" and self.changes and time.time() - self._ev_time < 120:
                 n = len({t for _, t in self.changes})
                 self._notice("changes", f'{n} file{"s" if n != 1 else ""} changed', BLUE, "Undo", self._undo, secs=8)
             if self._apps_done():
@@ -1361,6 +1449,7 @@ class Composer(Gtk.Application):
             elif self.window.get_visible():
                 self.refresh_engine()
             GLib.idle_add(lambda: self._reload_if_idle() or False)
+            self._refresh_chats()
         elif kind == "turn.reverted":
             self.changes = []
             self._notice_off("changes")
@@ -1697,11 +1786,69 @@ class Composer(Gtk.Application):
         dialog.select_folder(None, None, done)
 
     def new_chat(self):
+        self.state.get("sessions", {}).pop(str(self.workspace), None)
+        self._clear_chat()
+        self._refresh_chats()
+        self._update_context()
+
+    def switch_chat(self, session_id):
+        """Open an earlier chat from the strip or the list."""
+        self.all_chats.set_active(False)
+        if session_id == self.session_id:
+            return
+        self._clear_chat()
+        self.open_session(session_id)
+
+    def _refresh_chats(self):
+        if not getattr(self, "strip", None):
+            return
+        self._bg(engine.sessions, self._fill_chats, fail=lambda _e: None)
+
+    def _fill_chats(self, listed):
+        chats = [c for c in listed if isinstance(c, dict) and c.get("id") and not c.get("archivedAt")
+                 and c.get("turns", [None])]  # no empty chats
+        chats.sort(key=lambda c: c.get("updatedAt") or "", reverse=True)
+        for box in (self.strip_chips, self.all_list):
+            while (child := box.get_first_child()):
+                box.remove(child)
+        for c in chats[:3]:
+            b = Gtk.Button(label=chat_title(c, 28))
+            b.add_css_class("chat-chip")
+            if c["id"] == self.session_id:
+                b.add_css_class("on")
+            b.set_can_focus(False)
+            b.set_tooltip_text(chat_where(c))
+            b.connect("clicked", lambda *_x, sid=c["id"]: self.switch_chat(sid))
+            self.strip_chips.append(b)
+        for c in chats[:30]:
+            row = Gtk.Box(spacing=16)
+            name = label(chat_title(c, 44), "small", "paper", ellipsize=True)
+            name.set_hexpand(True)
+            row.append(name)
+            row.append(label(chat_where(c), "small", "muted"))
+            b = Gtk.Button()
+            b.add_css_class("chat-row")
+            if c["id"] == self.session_id:
+                b.add_css_class("on")
+            b.set_can_focus(False)
+            b.set_child(row)
+            # Act on the press: in the scrolled list the release could be
+            # lost, so a first click on a row did nothing.
+            press = Gtk.GestureClick()
+            press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            press.connect("pressed", lambda *_x, sid=c["id"]: GLib.idle_add(lambda: self.switch_chat(sid) or False))
+            b.add_controller(press)
+            self.all_list.append(b)
+        self.all_chats.set_visible(len(chats) > 3)
+        if len(chats) <= 3:
+            self.all_chats.set_active(False)
+        self.strip_wrap.set_visible(bool(chats))
+
+    def _clear_chat(self):
         if self.stream:
             self.stream.stop()
             self.stream = None
         self.session_id = None
-        self.state.get("sessions", {}).pop(str(self.workspace), None)
         self.changes, self.used, self.turn_id = [], 0, None
         self._save_state()
         while (child := self.convo.get_first_child()):

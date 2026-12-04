@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer.
 Name:           demesne-shell
 Version:        0.1
-Release:        29
+Release:        30
 Summary:        The Demesne composer, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -89,6 +89,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Fri Dec 04 2026 Demesne Developers - 0.1-30
+- Your last three chats sit as small chips along the top of the composer.
+  Click one to go back to it, folder and all; the one you are in is lit.
+  All chats lists the rest. New chat and each finished turn refresh the strip.
+
 * Fri Dec 04 2026 Demesne Developers - 0.1-29
 - No more cards on the right edge. One slim pill at the top right shows only
   when something needs you: the engine is down while you use the composer,

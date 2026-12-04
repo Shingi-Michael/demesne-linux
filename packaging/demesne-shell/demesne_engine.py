@@ -74,6 +74,11 @@ def create_session(workspace, title=None):
     return request("/v1/sessions", body)["session"]
 
 
+def sessions():
+    """Chats, newest first: id, title, workspace, updatedAt."""
+    return request("/v1/sessions").get("sessions", [])
+
+
 def session(session_id):
     return request(f"/v1/sessions/{session_id}")
 
