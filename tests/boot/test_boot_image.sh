@@ -38,12 +38,21 @@ exit 0
 S
 chmod +x "$t"/bin/*
 export PATH="$t/bin:$PATH" DEMESNE_KERNEL=9.9 DEMESNE_BOOT_AS_ROOT=1 DEMESNE_BOOT_ESP="$t/esp" \
-       DEMESNE_BOOT_STATE="$t/state" DEMESNE_BOOT_MODULES="$t/mod" DEMESNE_BOOT_SELECTED="$t/selected"
+       DEMESNE_BOOT_STATE="$t/state" DEMESNE_BOOT_MODULES="$t/mod" DEMESNE_BOOT_SELECTED="$t/selected" \
+       DEMESNE_BOOT_KCONF="$t/kconf" DEMESNE_BOOT_CMDLINE="$t/running"
+echo "initrd=\\x.img systemd.firstboot=no quiet splash console=hvc0 console=tty0" > "$t/running"
 selected() { printf '\006\000\000\000' > "$t/selected"; printf '%s' "$1" | iconv -t UTF-16LE >> "$t/selected"; }
 
 out=$("$tool" build "$t/scratch" 2>&1)
 check "build writes only into the folder given" '[ -s "$t/scratch/EFI/Linux/demesne-desktop-9.9.efi" ] && [ "$(cat "$t/esp/EFI/Linux/demesne-desktop-9.9.efi")" = old ]'
 check "build says the splash is in it" 'echo "$out" | grep -q "boot splash is in it"'
+check "the command line is written down with serial consoles ignored" \
+      '[ "$(cat "$t/kconf/cmdline")" = "systemd.firstboot=no quiet splash console=hvc0 console=tty0 plymouth.ignore-serial-consoles" ]'
+"$tool" build "$t/scratch" >/dev/null 2>&1
+check "a second build does not add the word twice" '[ "$(grep -o ignore-serial "$t/kconf/cmdline" | wc -l)" = 1 ]'
+echo "root=/dev/x quiet" > "$t/kconf/cmdline"; "$tool" build "$t/scratch" >/dev/null 2>&1
+check "a command line with no splash is left alone" '[ "$(cat "$t/kconf/cmdline")" = "root=/dev/x quiet" ]'
+rm -f "$t/kconf/cmdline"
 
 out=$("$tool" try 2>&1)
 check "try adds a second entry" '[ -s "$t/esp/EFI/Linux/demesne-try.efi" ]'
