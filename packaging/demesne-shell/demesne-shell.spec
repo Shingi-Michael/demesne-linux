@@ -1,9 +1,9 @@
 # The Demesne shell: what the OS adds on top of COSMIC so Demesne's agent
-# harness is part of the desktop. First the composer and its cards.
+# harness is part of the desktop. First the composer.
 Name:           demesne-shell
 Version:        0.1
-Release:        28
-Summary:        The Demesne composer and cards, over any app
+Release:        29
+Summary:        The Demesne composer, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
@@ -32,9 +32,9 @@ Recommends:     jetbrains-mono-fonts
 Press Super anywhere and the composer comes up over whatever is open: say what
 to do, pick Ask, Auto or Plan, the folder it works in, the model and how hard
 it thinks, and watch the context ring. The turn runs in place above the input
-and asks there before it changes anything. While the composer is open, cards
-on the right edge show the environment, context, changes (with Undo) and your
-agents. Esc, Super or a click on another window puts it away; the turn keeps
+and asks there before it changes anything. Nothing else stays on screen: a
+slim pill at the top right shows only when something needs you, then fades.
+Esc, Super or a click on another window puts it away; the turn keeps
 running.
 
 Super + . points at anything: the screen dims, whatever is under the pointer
@@ -89,6 +89,12 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Fri Dec 04 2026 Demesne Developers - 0.1-29
+- No more cards on the right edge. One slim pill at the top right shows only
+  when something needs you: the engine is down while you use the composer,
+  context is 85% full (Compact), or a task changed files (Undo). It fades
+  after a few seconds and holds while the pointer is on it.
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-28
 - Engine client: a chat can be made with a name; a stream that is stopped ends
   quietly (no "Exception in thread" on the terminal).
