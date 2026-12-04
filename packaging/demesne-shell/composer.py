@@ -2,8 +2,9 @@
 
 A glass bar at the bottom of the screen, over whatever is open. It talks to
 the Demesne engine (the agent harness's daemon), so chats, models, tools and
-permissions are the same as in the Demesne app. While it is open the cards sit
-on the right edge: Environment, Context, Changes and Agents. A turn runs in
+permissions are the same as in the Demesne app. Nothing else stays on screen:
+one slim pill at the top right shows only when something needs you (the
+engine stopped, context nearly full, a task changed files) and fades. A turn runs in
 place above the input, and asks for permission there. Esc closes it; the turn
 keeps running.
 
@@ -56,6 +57,8 @@ STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / 
 INK, SURF, RAISED, RULE = "#08090D", "#0E1016", "#181B23", "#1F2330"
 PAPER, STRONG, SEC, MUTED = "#DCDEE2", "#E8EBF4", "#B3B7BD", "#80858C"
 BLUE, AMBER, GREEN, RED, EDGE = "#8FB0FB", "#E7B96A", "#71C994", "#EF8B8B", "#333949"
+# Context this full (percent) gets the pill once, with a way to make room.
+NEARLY_FULL = 85
 HAIR = "rgba(255,255,255,0.09)"
 
 P = dict(
@@ -106,7 +109,10 @@ window.dm-layer {{ background: transparent; color: {PAPER};
               0 18px 40px -16px rgba(0,0,0,0.85);
   margin: 0 18px 18px 18px;
 }}
-.card.glass {{ border-radius: 14px; margin: 0 18px 0 18px; }}
+.notice.glass {{ border-radius: 999px; margin: 0 18px 0 18px; padding: 7px 8px 7px 16px; }}
+.notice button.act {{ border-radius: 999px; min-height: 0; padding: 4px 12px; background: rgba(255,255,255,0.09);
+  border: none; box-shadow: none; }}
+.notice button.act label {{ font-size: 12px; color: {STRONG}; }}
 window.blurred .glass {{
   backdrop-filter: blur(24px);
   background-image: radial-gradient(circle at 0% 0%, rgba(255,255,255,0.10), transparent 60%),
@@ -134,7 +140,6 @@ label.sec {{ color: {SEC}; }}
 .ask-row {{ border: 1px solid {AMBER}; border-radius: 10px; background: rgba(8,9,13,0.55); padding: 10px 14px; font-size: 13px; }}
 .ask-row button label {{ font-size: 13px; }}
 .error-row {{ border: 1px solid {RED}; border-radius: 10px; background: rgba(8,9,13,0.55); padding: 10px 14px; font-size: 13px; }}
-.card-title {{ font-size: 13px; font-weight: 600; color: {STRONG}; }}
 label.amber {{ color: {AMBER}; }} label.green {{ color: {GREEN}; }} label.red {{ color: {RED}; }} label.blue {{ color: {BLUE}; }}
 .search {{ border: 1px solid #425072; border-radius: 10px; background: rgba(8,9,13,0.5); min-height: 36px; padding: 0 10px; color: {STRONG}; }}
 .search text {{ background: transparent; color: {STRONG}; }}
@@ -545,45 +550,29 @@ class Rim(Gtk.DrawingArea):
             strokes(lambda f: 1.0 if min(f, 1 - f) < 0.025 else 0.0, RED, 2)
 
 
-class Card(Gtk.Box):
-    def __init__(self, title, icon):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL)
-        self.add_css_class("glass")
-        self.add_css_class("card")
-        head = Gtk.Box(spacing=10, margin_top=10, margin_bottom=10, margin_start=14, margin_end=14)
-        head.append(svg_icon(icon, 15))
-        head.append(label(title, "card-title"))
-        head.get_last_child().set_hexpand(True)
-        self.summary = label("", "small", "muted", xalign=1)
-        head.append(self.summary)
-        self.append(head)
-        self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.append(self.rows)
+class Notice(Gtk.Box):
+    """The one pill that shows when something needs you: a dot, a few words
+    and at most one thing to do about it."""
 
-    def set(self, summary, rows):
-        """rows: (key, value, dot colour or None, value class or None, on_click or None)."""
-        self.summary.set_label(summary)
-        while (child := self.rows.get_first_child()):
-            self.rows.remove(child)
-        for key, value, dot_color, value_class, on_click in rows:
-            row = Gtk.Box(spacing=10, margin_start=14, margin_end=14)
-            row.set_margin_top(8)
-            row.set_margin_bottom(8)
-            if dot_color:
-                row.append(dot(dot_color, 7))
-            k = label(key, "small", "sec", ellipsize=True)
-            k.set_hexpand(True)
-            row.append(k)
-            v = label(value, "small", value_class or "paper", xalign=1, ellipsize=True)
-            v.set_max_width_chars(22)
-            if on_click:
-                row.append(flat_button(v, on_click))
-            else:
-                row.append(v)
-            wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            wrap.add_css_class("hair-top")
-            wrap.append(row)
-            self.rows.append(wrap)
+    def __init__(self):
+        super().__init__(spacing=10)
+        self.add_css_class("glass")
+        self.add_css_class("notice")
+        self.set_size_request(300, -1)
+
+    def set(self, text, color, action_label=None, action=None):
+        while (child := self.get_first_child()):
+            self.remove(child)
+        self.append(dot(color, 7))
+        words = label(text, "small", "paper", ellipsize=True)
+        words.set_hexpand(True)
+        self.append(words)
+        if action:
+            b = Gtk.Button(label=action_label)
+            b.add_css_class("act")
+            b.set_can_focus(False)
+            b.connect("clicked", lambda *_: action())
+            self.append(b)
 
 
 class Composer(Gtk.Application):
@@ -753,31 +742,30 @@ class Composer(Gtk.Application):
             self._place(None)
         self.refresh_engine()
         self.window.set_visible(True)
-        self.cards_window.set_visible(True)
         self.window.present()
         self.input.grab_focus()
+        self._update_cards()
+        self._watch_engine()
 
     def _on_active(self, window, _pspec):
         if window.is_active():
             self._was_active = True
         elif getattr(self, "_was_active", False) and window.get_visible():
             self._was_active = False
-            # Leave the cards up while a turn runs or asks you something.
             GLib.timeout_add(120, self._away)
 
     def _away(self):
         if not self.window.is_active() and self.window.get_visible():
             self.picker.set_reveal_child(False)
             self.window.set_visible(False)
-            if not (self.working or self.ask) or getattr(self, "using_apps", False):
-                self.cards_window.set_visible(False)
+            self._notice_off("engine")
             self._reload_if_idle()
         return False
 
     def hide(self):
         self.picker.set_reveal_child(False)
         self.window.set_visible(False)
-        self.cards_window.set_visible(False)
+        self._notice_off("engine")
         self._reload_if_idle()
 
     # ---- building ------------------------------------------------------
@@ -897,20 +885,24 @@ class Composer(Gtk.Application):
         keys.connect("key-pressed", self._key)
         self.window.add_controller(keys)
 
-        self.cards_window = Gtk.Window(application=self, title="Cards")
+        # No cards: the facts live in Settings, the Ledger and the middle
+        # island. One pill at the top right shows only what needs you.
+        self.cards_window = Gtk.Window(application=self, title="Notice")
         self.cards_window.add_css_class("dm-layer")
         gtk_layer(self.cards_window, Layer.Layer.TOP, {Layer.Edge.TOP, Layer.Edge.RIGHT},
                   {Layer.Edge.TOP: 0}, Layer.KeyboardMode.NONE)
-        cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=16, margin_bottom=28)
-        cards.set_size_request(292 + 36, -1)
-        self.cards_window.set_child(cards)
-        self.card_env = Card("Environment", "pc")
-        self.card_ctx = Card("Context", "cube")
-        self.card_chg = Card("Changes", "undo")
-        self.card_agents = Card("Agents", "people")
-        for c in (self.card_env, self.card_ctx, self.card_chg, self.card_agents):
-            cards.append(c)
-        self.card_chg.set_visible(False)
+        holder = Gtk.Box(margin_top=12, margin_bottom=24)
+        self.notice = Notice()
+        holder.append(self.notice)
+        self.cards_window.set_child(holder)
+        self.notice_key = None
+        self.notice_timer = None
+        self.notice_secs = 0
+        self.ctx_warned = False
+        hover = Gtk.EventControllerMotion()
+        hover.connect("enter", lambda *_: self._notice_hold())
+        hover.connect("leave", lambda *_: self._notice_fade(3))
+        self.cards_window.add_controller(hover)
 
         self._build_glow()
 
@@ -1018,8 +1010,10 @@ class Composer(Gtk.Application):
     def _engine_error(self, e):
         self.last_error = str(e)
         if e.code == "offline":
+            # The live stream dropped: ask properly, so systemd's view, the
+            # model label and the pill all follow.
             self.engine_online = False
-            self._update_cards()
+            self.refresh_engine()
         self._show_error(str(e))
 
     def refresh_engine(self):
@@ -1073,6 +1067,38 @@ class Composer(Gtk.Application):
                 self.refresh_engine()
             return False
         self._engine_retry = GLib.timeout_add(2000, again)
+
+    def _watch_engine(self):
+        """While the composer is open and the engine looks up, look every 4 s,
+        so an engine that stops now shows at once instead of on the next open."""
+        if getattr(self, "_engine_watch", None):
+            return
+
+        def look():
+            if not self.window.get_visible():
+                self._engine_watch = None
+                return False
+            if not self.engine_online:
+                if not getattr(self, "_engine_retry", None):
+                    self.refresh_engine()
+            elif not getattr(self, "_engine_looking", False):
+                self._engine_looking = True
+
+                def work():
+                    try:
+                        engine.status()
+                        ok = True
+                    except engine.EngineError:
+                        ok = False
+                    GLib.idle_add(lambda: done(ok) and False)
+
+                def done(ok):
+                    self._engine_looking = False
+                    if not ok and self.engine_online:
+                        self.refresh_engine()
+                threading.Thread(target=work, daemon=True).start()
+            return True
+        self._engine_watch = GLib.timeout_add_seconds(4, look)
 
     def _engine_unit_state(self):
         """What systemd says about the engine: activating, failed, inactive..."""
@@ -1327,15 +1353,17 @@ class Composer(Gtk.Application):
                     self.response.add_css_class("failed")
             elif self.turn_id:
                 self._turn_foot(kind)
+            if kind == "turn.completed" and self.changes:
+                n = len({t for _, t in self.changes})
+                self._notice("changes", f'{n} file{"s" if n != 1 else ""} changed', BLUE, "Undo", self._undo, secs=8)
             if self._apps_done():
                 self.show()  # back with the result after using apps
             elif self.window.get_visible():
                 self.refresh_engine()
-            else:  # put away mid-turn: the cards go once it is done
-                self.cards_window.set_visible(False)
             GLib.idle_add(lambda: self._reload_if_idle() or False)
         elif kind == "turn.reverted":
             self.changes = []
+            self._notice_off("changes")
             self._update_cards()
         self._write_pulse()
         return False
@@ -1455,7 +1483,6 @@ class Composer(Gtk.Application):
             if pulse_running():
                 self.picker.set_reveal_child(False)
                 self.window.set_visible(False)
-                self.cards_window.set_visible(False)
         self._write_pulse()
 
     def _apps_done(self):
@@ -1919,67 +1946,65 @@ class Composer(Gtk.Application):
         self.pct_label.set_label(f"{pct}%")
         self._update_cards()
 
-    # ---- cards ---------------------------------------------------------
-    def _engine_row(self):
-        if self.engine_online:
-            return ("Engine", "running", GREEN, None, None)
-        problem = getattr(self, "engine_problem", None)
-        unit = getattr(self, "engine_unit", None)
-        if problem:
-            return ("Engine", problem, RED, None, self.restart_engine)
-        if unit == "activating":
-            return ("Engine", "starting", AMBER, None, None)
-        if unit in ("failed", "inactive", "deactivating"):
-            return ("Engine", "stopped · start it", RED, "blue", self.restart_engine)
-        return ("Engine", "not answering · restart", AMBER, "blue", self.restart_engine)
+    # ---- the one pill ----------------------------------------------------
+    def _notice(self, key, text, color, action_label=None, action=None, secs=6):
+        """Show the pill. secs=0 keeps it until the problem is gone."""
+        if not getattr(self, "cards_window", None):
+            return
+        self.notice_key = key
+        self.notice.set(text, color, action_label, action)
+        self.cards_window.set_visible(True)
+        self.notice_secs = secs
+        self._notice_fade(secs)
+
+    def _notice_hold(self):
+        if self.notice_timer:
+            GLib.source_remove(self.notice_timer)
+            self.notice_timer = None
+
+    def _notice_fade(self, secs):
+        self._notice_hold()
+        if self.notice_key and self.notice_secs and secs:
+            key = self.notice_key
+            self.notice_timer = GLib.timeout_add_seconds(secs, lambda: self._notice_off(key, timer=True))
+
+    def _notice_off(self, key=None, timer=False):
+        if key and self.notice_key != key:
+            return False
+        if timer:
+            self.notice_timer = None
+        else:
+            self._notice_hold()
+        self.notice_key = None
+        if getattr(self, "cards_window", None):
+            self.cards_window.set_visible(False)
+        return False
 
     def _update_cards(self):
-        mode = self.mode
-        changes = {"ask": ("ask first", None), "auto": ("no asking", "amber"), "plan": ("plan only", "blue")}[mode]
-        env = [("Folder", short_path(self.workspace), None, None, self.choose_folder),
-               ("May touch", "this folder only", None, None, None),
-               ("Changes", changes[0], None, changes[1], None),
-               ("Undo", "every task", None, "green", None),
-               self._engine_row()]
-        if getattr(self, "heartbeat", False):
-            env.append(("Heartbeat", "on", GREEN, None, None))
-        self.card_env.set("This computer", env)
+        """Only what needs you shows: the engine down while you use the
+        composer, and context nearly full. Changes show when a task ends."""
+        if not getattr(self, "cards_window", None):
+            return
+        unit = getattr(self, "engine_unit", None)
+        problem = getattr(self, "engine_problem", None)
+        if self.engine_online or unit == "activating" or not self.window.get_visible():
+            self._notice_off("engine")
+        elif problem:
+            self._notice("engine", f"Engine: {problem}", RED, "Restart", self.restart_engine, secs=0)
+        elif unit in ("failed", "inactive", "deactivating"):
+            self._notice("engine", "The engine is stopped", RED, "Start it", self.restart_engine, secs=0)
+        elif unit:
+            self._notice("engine", "The engine is not answering", AMBER, "Restart", self.restart_engine, secs=0)
 
         pct = round(100 * self.used / self.capacity) if self.capacity else 0
-        ctx = [("Used", f"{self.used:,} tokens", None, None, None),
-               ("Window", f"{self.capacity:,}" if self.capacity else "–", None, None, None),
-               ("Kept free", f"{100 - pct}%", None, None, None)]
-        if self.session_id and pct >= 10:
-            ctx.append(("Compact now", "↵", None, "blue", lambda: self._bg(lambda: engine.compact(self.session_id))))
-        self.card_ctx.set(f"{pct}% used", ctx)
-
-        if self.changes:
-            moved = sum(1 for n, _ in self.changes if n == "move_path")
-            edited = sum(1 for n, _ in self.changes if n in ("edit_file", "write_file"))
-            deleted = sum(1 for n, _ in self.changes if n == "delete_path")
-            rows = []
-            if edited:
-                rows.append(("Edited or written", str(edited), None, None, None))
-            if moved:
-                rows.append(("Moved", str(moved), None, None, None))
-            if deleted:
-                rows.append(("Deleted", str(deleted), None, "red", None))
-            rows.append(("Put back what this changed", "Undo", None, "blue", self._undo))
-            self.card_chg.set(f"{len(self.changes)} changed", rows)
-            self.card_chg.set_visible(True)
-        else:
-            self.card_chg.set_visible(False)
-
-        agents = [("Demesne · " + short_path(self.workspace).split("/")[-1],
-                   "working" if self.working else "ready",
-                   AMBER if self.working else GREEN, "amber" if self.working else "green", None)]
-        for a in getattr(self, "housed", [])[:4]:
-            name = a.get("name") or a.get("agent") or "agent"
-            st = a.get("status") or a.get("state") or "asleep"
-            color = {"working": AMBER, "running": AMBER, "ready": GREEN, "asks": RED}.get(st, EDGE)
-            agents.append((str(name), str(st), color, None, None))
-        busy = sum(1 for r in agents if r[2] == AMBER)
-        self.card_agents.set(f"{busy} working" if busy else "all ready", agents)
+        if pct < NEARLY_FULL:
+            self.ctx_warned = False
+            self._notice_off("context")
+        elif self.session_id and not self.ctx_warned and self.notice_key != "engine":
+            self.ctx_warned = True
+            self._notice("context", f"Context is {pct}% full", AMBER, "Compact",
+                         lambda: (self._notice_off("context"),
+                                  self._bg(lambda: engine.compact(self.session_id))))
 
     # ---- point at anything ---------------------------------------------
     # demesne-point (Super + .) hands over what Mike pointed at: the composer
@@ -2002,7 +2027,6 @@ class Composer(Gtk.Application):
             self.targets = []
         self._fill_chips()
         self.window.set_visible(True)
-        self.cards_window.set_visible(True)
         self._place(self.targets)
         self.refresh_engine()
         self.window.present()
@@ -2131,8 +2155,19 @@ class Composer(Gtk.Application):
         self.glow_window.set_visible(on)
 
     def _undo(self):
+        self._notice_off("changes")
+
+        n = len({t for _, t in self.changes})
+
         def done(_r):
             self.changes = []
+            if n:
+                note = Gtk.Label(xalign=0)
+                note.add_css_class("turn-foot")
+                note.set_label(f'Undone: {n} file{"s" if n != 1 else ""} put back')
+                note.set_margin_start(30)
+                self.convo.append(note)
+                self._scroll_down()
             self._update_cards()
         self._bg(lambda: engine.undo(self.session_id), done)
 

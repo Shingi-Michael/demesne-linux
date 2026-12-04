@@ -103,7 +103,7 @@ Rules:
 | Workspaces overview | The sky map (patched cosmic-workspaces): workspaces always in a row of rounded thumbnails under the top bar (thin blue ring on the current one), windows spread out over the desktop dimmed to 55% and blurred, plain icon + semibold titles. A glass shelf where the dock was lists agents from the engine; an ask is one slim 44 px pill above it (planet, who, what, Deny, Allow; Enter allows). |
 | Agent ask | One look everywhere: the slim pill (design/ask). Neutral glass, one line: planet, agent name, "wants to …", Deny as text, Allow as a blue pill. The reason and "Always allow" open from the name. Amber only marks that something waits (middle island, a 1 px hairline on the asking window, "Waiting for you"). |
 | Dock | The glass capsule: the d mark (the composer), app icons, agents as planets. |
-| Composer and cards | Glass over anything on Super; cards on the right edge. |
+| Composer | Glass over anything on Super; one pill at the top right only when something needs you. |
 | Notifications | Cards like the composer's (patched cosmic-notifications): 340 px, 12 px corners, the app on a header row over a hairline, the summary in semibold. Top right, under the bar. |
 | Settings | Milky Way Night and Dawn are theme bundles in Appearance, with their wallpapers. Corners 10 to 12 px, a quiet 1 px focus outline instead of a thick accent one. |
 | Files | Demesne folders (night-blue with a hairline rim, a blue line glyph for special folders) and file types (a dark page, a glyph in the type's colour, a short label). |
