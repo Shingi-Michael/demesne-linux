@@ -745,6 +745,7 @@ class Composer(Gtk.Application):
         self.window.present()
         self.input.grab_focus()
         self._update_cards()
+        self._watch_engine()
 
     def _on_active(self, window, _pspec):
         if window.is_active():
@@ -1064,6 +1065,35 @@ class Composer(Gtk.Application):
                 self.refresh_engine()
             return False
         self._engine_retry = GLib.timeout_add(2000, again)
+
+    def _watch_engine(self):
+        """While the composer is open and the engine looks up, look every 4 s,
+        so an engine that stops now shows at once instead of on the next open."""
+        if getattr(self, "_engine_watch", None):
+            return
+
+        def look():
+            if not self.window.get_visible():
+                self._engine_watch = None
+                return False
+            if self.engine_online and not getattr(self, "_engine_looking", False):
+                self._engine_looking = True
+
+                def work():
+                    try:
+                        engine.status()
+                        ok = True
+                    except engine.EngineError:
+                        ok = False
+                    GLib.idle_add(lambda: done(ok) and False)
+
+                def done(ok):
+                    self._engine_looking = False
+                    if not ok and self.engine_online:
+                        self.refresh_engine()
+                threading.Thread(target=work, daemon=True).start()
+            return True
+        self._engine_watch = GLib.timeout_add_seconds(4, look)
 
     def _engine_unit_state(self):
         """What systemd says about the engine: activating, failed, inactive..."""
@@ -2122,8 +2152,17 @@ class Composer(Gtk.Application):
     def _undo(self):
         self._notice_off("changes")
 
+        n = len({t for _, t in self.changes})
+
         def done(_r):
             self.changes = []
+            if n:
+                note = Gtk.Label(xalign=0)
+                note.add_css_class("turn-foot")
+                note.set_label(f'Undone: {n} file{"s" if n != 1 else ""} put back')
+                note.set_margin_start(30)
+                self.convo.append(note)
+                self._scroll_down()
             self._update_cards()
         self._bg(lambda: engine.undo(self.session_id), done)
 

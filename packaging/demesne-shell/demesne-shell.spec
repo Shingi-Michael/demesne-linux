@@ -93,7 +93,8 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 - No more cards on the right edge. One slim pill at the top right shows only
   when something needs you: the engine is down while you use the composer,
   context is 85% full (Compact), or a task changed files (Undo). It fades
-  after a few seconds and holds while the pointer is on it.
+  after a few seconds and holds while the pointer is on it. The chat says
+  when a task's files were put back.
 
 * Thu Dec 03 2026 Demesne Developers - 0.1-28
 - Engine client: a chat can be made with a name; a stream that is stopped ends
