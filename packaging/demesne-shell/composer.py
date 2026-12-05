@@ -425,14 +425,23 @@ def step_miss(message):
     return "didn't work"
 
 
+def asked_text(content):
+    """What was asked, without what Demesne wrapped round it: an errand's
+    instructions become "Errand: <its task>", <tags> of context go."""
+    content = content or ""
+    if content.startswith("This is an errand"):
+        m = re.search(r"^Errand: (.+)$", content, re.M)
+        if m:
+            return "Errand: " + m.group(1).strip()
+    return re.sub(r"<([a-z][a-z-]*)>.*?(?:</\1>|\Z)", " ", content, flags=re.S).strip()
+
+
 def chat_title(c, n):
     """A chat's name, cut to n characters."""
     t = " ".join((c.get("title") or "").split())
     if not t or t == "New session":  # the engine's default: name it by its first ask
         first = next((x.get("content") for x in c.get("turns") or [] if isinstance(x, dict) and x.get("content")), "")
-        errand = re.search(r"^Errand: (.+)$", first, re.M) if first.startswith("This is an errand") else None
-        t = errand.group(1) if errand else re.sub(r"<([a-z][a-z-]*)>.*?(?:</\1>|\Z)", " ", first, flags=re.S)
-        t = " ".join(t.split()) or "New chat"
+        t = " ".join(asked_text(first).split()) or "New chat"
     return t if len(t) <= n else t[:n - 1].rstrip() + "\u2026"
 
 
@@ -984,7 +993,7 @@ class Composer(Gtk.Application):
         rowwrap.add_css_class("hair-top")
         rowwrap.append(row)
         panel.append(rowwrap)
-        row.append(flat_button(svg_icon("plus", 15, SEC, 2), self.new_chat, "New chat"))
+        row.append(flat_button(svg_icon("plus", 15, SEC, 2), self.new_chat, "New chat (Ctrl+N)"))
         row.append(flat_button(svg_icon("target", 15, SEC, 1.8), self.point, "Point at something (Super + .)"))
         self.mode_label = label("", "mode")
         row.append(flat_button(self.mode_label, self.next_mode, "Ask, Auto or Plan (Shift+Tab)"))
@@ -1539,6 +1548,8 @@ class Composer(Gtk.Application):
         while (child := self.convo.get_first_child()):
             self.convo.remove(child)
         content, pointed = split_target_context(content)
+        if content.startswith("This is an errand"):
+            content = asked_text(content)  # not the errand runner's instructions
         bubble = label(content, "bubble", wrap=True)
         bubble.set_halign(Gtk.Align.END)
         bubble.set_max_width_chars(60)
@@ -1766,9 +1777,16 @@ class Composer(Gtk.Application):
     # ---- controls ------------------------------------------------------
     def _key(self, _ctl, keyval, _code, state):
         shift = state & Gdk.ModifierType.SHIFT_MASK
+        if keyval in (Gdk.KEY_n, Gdk.KEY_N) and state & Gdk.ModifierType.CONTROL_MASK:
+            if not self.working:
+                self.new_chat()
+                self.input.grab_focus()
+            return True
         if keyval == Gdk.KEY_Escape:
             if self.ask:
                 self._decide(self.ask[0], "deny")
+            elif self.all_chats.get_active():
+                self.all_chats.set_active(False)
             elif self.picker.get_reveal_child():
                 self.picker.set_reveal_child(False)
             else:
