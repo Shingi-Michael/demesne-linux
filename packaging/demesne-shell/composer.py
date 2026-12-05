@@ -411,6 +411,20 @@ def short_path(path):
     return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
 
 
+def step_miss(message):
+    """A failed step in a few grey words: 'not there' for a missing file."""
+    m = (message or "").lower()
+    if any(k in m for k in ("no such file", "not found", "enoent", "does not exist", "doesn't exist", "not exist")):
+        return "not there"
+    if any(k in m for k in ("already exists", "eexist")):
+        return "already there"
+    if any(k in m for k in ("permission denied", "eacces", "not permitted")):
+        return "not allowed"
+    if "timed out" in m or "timeout" in m:
+        return "took too long"
+    return "didn't work"
+
+
 def chat_title(c, n):
     """A chat's name, cut to n characters."""
     t = " ".join((c.get("title") or "").split())
@@ -1623,8 +1637,11 @@ class Composer(Gtk.Application):
                 self.changes.append((name, target))
                 self._update_cards()
         elif kind == "tool.call_failed":
-            result.set_markup(f'<span foreground="{RED}">failed</span> {took}')
-            result.set_tooltip_text(p.get("message", ""))
+            # A step that misses is normal work (the agent looks, finds nothing,
+            # goes on), so it is grey; red is kept for a task that failed.
+            msg = p.get("message") or p.get("error") or ""
+            result.set_markup(f'<span foreground="{MUTED}">{step_miss(msg)}</span>')
+            result.set_tooltip_text(msg)
         elif kind == "tool.call_denied":
             result.set_markup(f'<span foreground="{AMBER}">denied</span>')
         else:

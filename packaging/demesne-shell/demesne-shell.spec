@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer.
 Name:           demesne-shell
 Version:        0.1
-Release:        31
+Release:        32
 Summary:        The Demesne composer, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -90,6 +90,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-32
+- A step that misses (a file that isn't there) says so in grey ("not there",
+  "already there", "not allowed") instead of a red "failed". Red is kept
+  for a task that really failed.
+
 * Sat Dec 05 2026 Demesne Developers - 0.1-31
 - Super opens the composer in milliseconds: it asks the running composer
   over D-Bus instead of starting Python and GTK first. At login the composer

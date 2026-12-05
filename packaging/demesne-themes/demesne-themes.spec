@@ -2,7 +2,7 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        19
+Release:        20
 Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -157,6 +157,11 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.3-20
+- Terminal: no line under a command that changed files; the next prompt
+  shows a small grey "3 changed · undo" at its right end instead. A failed
+  command's line is shorter ("✕ Failed · why").
+
 * Thu Dec 03 2026 Demesne Developers - 0.3-19
 - Dock: Agents is no longer pinned (agents are set up in Settings)
 
