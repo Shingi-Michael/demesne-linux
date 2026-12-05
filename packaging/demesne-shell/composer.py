@@ -41,6 +41,18 @@ try:
     import errands  # noqa: E402
 except ImportError:
     errands = None
+# The theme Demesne's own windows wear (demesne-themes): Milky Way Night's
+# colours swapped for a dark theme's, such as Graphite. Night without it.
+for _p in ("/usr/share/demesne/python",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demesne-themes")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.append(_p)
+try:
+    import demesne_theme as theme  # noqa: E402
+except ImportError:
+    theme = None
+tint = theme.tint if theme else (lambda *c: c[0] if len(c) == 1 else c)
+retint = theme.retint if theme else (lambda css: css)
 import time  # noqa: E402
 import subprocess  # noqa: E402
 
@@ -61,6 +73,8 @@ BLUE, AMBER, GREEN, RED, EDGE = "#8FB0FB", "#E7B96A", "#71C994", "#EF8B8B", "#33
 # Context this full (percent) gets the pill once, with a way to make room.
 NEARLY_FULL = 85
 HAIR = "rgba(255,255,255,0.09)"
+INK, SURF, RAISED, RULE, PAPER, STRONG, SEC, MUTED, EDGE = tint(INK, SURF, RAISED, RULE, PAPER, STRONG, SEC,
+                                                                MUTED, EDGE)
 
 P = dict(
     folder="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
@@ -300,10 +314,10 @@ class ThinkTrack(Gtk.DrawingArea):
         cr.stroke()
         for i in range(len(self.levels)):
             x = self._x(i, w)
-            cr.set_source_rgb(*rgb("#1B1E27"))
+            cr.set_source_rgb(*rgb(tint("#1B1E27")))
             cr.arc(x, cy, 7, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgb(*rgb(BLUE if i <= self.index else "#565D75"))
+            cr.set_source_rgb(*rgb(BLUE if i <= self.index else tint("#565D75")))
             cr.arc(x, cy, 5, 0, 2 * math.pi)
             cr.fill()
 
@@ -783,6 +797,10 @@ class Composer(Gtk.Application):
         self._reload_if_idle()
         return False
 
+    def _theme_changed(self):
+        self._stale = True
+        self._reload_if_idle()
+
     def _reload_if_idle(self):
         if not getattr(self, "_stale", False) or self.working or self.ask:
             return
@@ -872,9 +890,12 @@ class Composer(Gtk.Application):
     # ---- building ------------------------------------------------------
     def _build(self):
         provider = Gtk.CssProvider()
-        provider.load_from_string(CSS + md.css(MD_COLORS))
+        provider.load_from_string(retint(CSS + md.css(MD_COLORS)))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if theme:
+            # Another theme: start again in its colours, as after an update.
+            theme.watch(self._theme_changed)
         self.window = Gtk.Window(application=self, title="Composer")
         self.window.add_css_class("dm-layer")
         self.window.set_default_size(796, -1)

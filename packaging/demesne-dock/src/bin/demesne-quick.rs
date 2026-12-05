@@ -158,6 +158,8 @@ struct Sys {
     battery: Option<(u8, bool)>,
     focus: bool,
     dark: bool,
+    /// The dark look is Graphite (its #181818 background), not Milky Way Night.
+    graphite: bool,
 }
 
 fn cosmic_config(path: &str) -> std::path::PathBuf {
@@ -180,6 +182,7 @@ fn write_flag(path: &str, value: bool) {
 
 const FOCUS: &str = "com.system76.CosmicNotifications/v1/do_not_disturb";
 const DARK: &str = "com.system76.CosmicTheme.Mode/v1/is_dark";
+const DARK_BG: &str = "com.system76.CosmicTheme.Dark.Builder/v2/bg_color";
 
 fn wifi_list(rescan: bool) -> Vec<Net> {
     let rescan = if rescan { "auto" } else { "no" };
@@ -272,6 +275,10 @@ fn load_sys(with_networks: bool) -> Sys {
     }
     s.focus = read_flag(FOCUS, false);
     s.dark = read_flag(DARK, true);
+    s.graphite = std::fs::read_to_string(cosmic_config(DARK_BG))
+        // Settings writes Some("#181818FF"); `demesne theme set`, Some((red: 0.0941, ...)).
+        .map(|c| c.to_uppercase().contains("#181818") || c.matches("0.0941").count() >= 3)
+        .unwrap_or(false);
     s
 }
 
@@ -907,6 +914,7 @@ impl Quick {
             battery: Some((84, false)),
             focus: false,
             dark: true,
+            graphite: false,
         };
         let t = now();
         let note = |app: &str, icon: &str, summary: &str, body: &str, ago: f64| Note { app: app.into(), icon: icon.into(), summary: summary.into(), body: body.into(), at: t - ago };
@@ -981,7 +989,7 @@ impl Quick {
         let look_tile = tile(
             if s.dark { "weather-clear-night-symbolic" } else { "weather-clear-symbolic" },
             "Appearance",
-            if s.dark { "Night".into() } else { "Dawn".into() },
+            if !s.dark { "Dawn".into() } else if s.graphite { "Graphite".into() } else { "Night".into() },
             !s.dark,
             Some(Message::Dark(!s.dark)),
             Message::Run("cosmic-settings", &["appearance"]),
