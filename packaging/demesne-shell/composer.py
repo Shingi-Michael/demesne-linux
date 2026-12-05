@@ -629,6 +629,11 @@ class Composer(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.demesne.Composer",
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        # Super calls this action over D-Bus (see demesne-composer), so a key
+        # press does not start a second Python with GTK just to say "toggle".
+        toggle = Gio.SimpleAction.new("toggle", None)
+        toggle.connect("activate", lambda *_a: (self._first_run(), self.toggle()))
+        self.add_action(toggle)
         self.window = None
         self.state = self._load_state()
         self.mode = self.state.get("mode", "ask")
@@ -659,18 +664,15 @@ class Composer(Gtk.Application):
     # ---- lifecycle -----------------------------------------------------
     def do_command_line(self, cmdline):
         args = cmdline.get_arguments()[1:]
-        first = self.window is None
-        if first:
-            self._build()
-        if first:
-            self._watch_self()
-            draft = os.environ.pop("DEMESNE_COMPOSER_DRAFT", "")
-            if draft:
-                self.input.get_buffer().set_text(draft)
-        if "--background" in args and first:
+        first = self._first_run()
+        if "--background" in args:
+            # At login. If Super was pressed first, that press already started
+            # the composer and showed it: this must not toggle it away again.
             self.hold()
             if "--show" in args:
                 self.show()
+            elif first:
+                GLib.idle_add(self._warm_up)
         elif "--hide" in args:
             self.hide()
         elif "--model" in args or "--providers" in args:
@@ -705,6 +707,28 @@ class Composer(Gtk.Application):
         else:
             self.toggle()
         return 0
+
+    def _first_run(self):
+        """Build the window once. True the first time."""
+        if self.window is not None:
+            return False
+        self._build()
+        self._watch_self()
+        draft = os.environ.pop("DEMESNE_COMPOSER_DRAFT", "")
+        if draft:
+            self.input.get_buffer().set_text(draft)
+        return True
+
+    def _warm_up(self):
+        """Do the slow first-time work at login, not on the first Super press:
+        realizing the window sets up its renderer (GL), styles and fonts."""
+        try:
+            self.window.realize()
+            self.cards_window.realize()
+        except (AttributeError, GLib.Error):
+            pass
+        self._bg(engine.sessions, self._fill_chats, fail=lambda _e: None)
+        return False
 
     # ---- updating itself ---------------------------------------------------
     # `demesne update` replaces these files under the running composer. It
