@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer.
 Name:           demesne-shell
 Version:        0.1
-Release:        33
+Release:        34
 Summary:        The Demesne composer, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -25,6 +25,8 @@ Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       xdg-utils
+# The theme its windows wear (demesne_theme.py); Night without it.
+Requires:       demesne-themes >= 0.3-21
 Recommends:     demesne-automation >= 0.1-6
 Recommends:     rsms-inter-fonts
 Recommends:     jetbrains-mono-fonts
@@ -90,6 +92,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-34
+- Composer, Point and the screenshot Lens wear the current theme: in Graphite
+  their glass and greys are neutral, blue stays the accent. The composer
+  starts again in the new colours when the theme changes (once idle).
+
 * Sat Dec 05 2026 Demesne Developers - 0.1-33
 - Ctrl+N starts a new chat. Esc closes the All chats list first.
 - A reopened errand chat shows "Errand: <its task>" instead of the errand

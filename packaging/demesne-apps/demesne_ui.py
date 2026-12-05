@@ -27,6 +27,14 @@ AGENTS = {
 
 
 def current_theme():
+    try:  # demesne-themes: also knows a theme picked in Settings > Appearance
+        import sys
+        if "/usr/share/demesne/python" not in sys.path:
+            sys.path.append("/usr/share/demesne/python")
+        import demesne_theme
+        return demesne_theme.current()
+    except ImportError:
+        pass
     f = CONFIG / "theme"
     name = f.read_text().strip() if f.exists() else "milky-way-night"
     return {"heraldic-dark": "milky-way-night", "heraldic-light": "milky-way-dawn"}.get(name, name)

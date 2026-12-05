@@ -1,0 +1,77 @@
+# Demesne theme: data only. Graphite: a neutral dark with no blue in the
+# surfaces, like a coding harness's dark mode. Blue stays the accent, and
+# amber, green and red keep their meanings; only the greys change.
+# `demesne theme set graphite`, or Settings > Appearance > Graphite.
+name = "Graphite"
+mode = "dark"
+
+[colors]
+background  = "#181818"
+surface     = "#1F1F1F"
+raised      = "#2A2A2A"
+rule        = "#333333"
+foreground  = "#E6E6E6"
+muted       = "#949494"   # 4.5:1 or better on raised
+accent      = "#8FB0FB"   # electric, as in Milky Way
+secondary   = "#B4B4B4"
+info        = "#8FB0FB"
+destructive = "#EF8B8B"
+success     = "#71C994"
+warning     = "#E7B96A"
+
+[terminal]
+background = "#181818"
+foreground = "#E6E6E6"
+cursor     = "#8FB0FB"
+black   = "#2A2A2A"
+red     = "#EF8B8B"
+green   = "#71C994"
+yellow  = "#E7B96A"
+blue    = "#8FB0FB"
+magenta = "#B9A8F8"
+cyan    = "#86C9E8"
+white   = "#E6E6E6"
+bright_black   = "#949494"
+bright_red     = "#F4A6A6"
+bright_green   = "#93D4B3"
+bright_yellow  = "#ECC98F"
+bright_blue    = "#A9C4FF"
+bright_magenta = "#CBBEFA"
+bright_cyan    = "#A8D8EE"
+bright_white   = "#F2F2F2"
+
+[wallpaper]
+file = "wallpaper.png"   # flat #181818
+
+[plymouth]
+theme = "demesne-milky-way-night"
+
+# Demesne's own windows (composer, quick search, Point, the screenshot Lens,
+# System Monitor, "While you were away") are drawn in Milky Way Night's
+# colours. Each Night colour here is swapped for this theme's (demesne_theme.py),
+# in hex and in rgba(r,g,b,a). Blue, amber, green and red aren't listed: they stay.
+[shell]
+"#08090D" = "#181818"   # ink
+"#0E1016" = "#1F1F1F"   # surface
+"#181B23" = "#2A2A2A"   # raised
+"#1F2330" = "#333333"   # rule
+"#DCDEE2" = "#E6E6E6"   # paper
+"#E8EBF4" = "#F2F2F2"   # strong
+"#B3B7BD" = "#B4B4B4"   # secondary
+"#80858C" = "#949494"   # muted
+"#333949" = "#3D3D3D"   # edge (fields, the context ring)
+"#262A35" = "#2E2E2E"   # chips
+"#1B1E27" = "#262626"   # unlit step dots
+"#565D75" = "#5E5E5E"   # their outline
+"#13161D" = "#242424"   # Monitor's boxes
+"#11141A" = "#222222"   # Monitor's header row
+"#161B27" = "#262626"   # Monitor's agent strip, top
+"#12151C" = "#202020"   # and bottom
+"#2C2F3A" = "#2E2E2E"   # glass, top (rgba 44,47,58)
+"#101218" = "#1C1C1C"   # glass, bottom (rgba 16,18,24)
+"#3A3E4A" = "#3E3E3E"   # search glass, top (rgba 58,62,74)
+"#464B58" = "#4A4A4A"   # glass hover (rgba 70,75,88)
+"#1C1F28" = "#202020"   # Point's glass (rgba 28,31,40)
+"#1E212A" = "#262626"   # pills (rgba 30,33,42)
+"#343844" = "#383838"   # away glass, top (rgba 52,56,68)
+"#12141B" = "#1E1E1E"   # away glass, bottom (rgba 18,20,27)

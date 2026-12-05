@@ -1,6 +1,6 @@
 Name:           demesne-cli
 Version:        0.1
-Release:        14
+Release:        15
 Summary:        The demesne command: update, undo, agents in the Keep
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -71,6 +71,11 @@ install -m0644 %{_sourcedir}/charters/*.toml %{buildroot}%{_sysconfdir}/demesne/
 %config(noreplace) %{_sysconfdir}/demesne/charters/*.toml
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-15
+- demesne theme set graphite: the neutral dark theme. Setting a theme also
+  writes its computed COSMIC theme, so the switch shows at once.
+- The Steward's dark_mode keeps Graphite when you had it.
+
 * Wed Dec 02 2026 Demesne Developers - 0.1-14
 - demesne ledger: errand runs and what Demesne did in apps are entries too,
   each with its steps ("Ran ls -la", "Clicked Send"); an errand or a turn

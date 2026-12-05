@@ -18,6 +18,9 @@
 //! here needs privileges. Notifications are read by monitoring the session
 //! bus for Notify calls; cosmic-notifications still draws the toasts.
 
+#[path = "../look.rs"]
+mod look;
+
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::destroy_popup;
 use cosmic::iced::{self, window, Alignment, Background, Border, Color, Length, Rectangle, Subscription};
@@ -38,6 +41,7 @@ const STRONG: u32 = 0xE8EBF4;
 const WIDTH: f32 = 412.0;
 
 fn rgb(hex: u32) -> Color {
+    let hex = look::tint(hex);
     Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
@@ -158,6 +162,8 @@ struct Sys {
     battery: Option<(u8, bool)>,
     focus: bool,
     dark: bool,
+    /// The dark look is Graphite (its #181818 background), not Milky Way Night.
+    graphite: bool,
 }
 
 fn cosmic_config(path: &str) -> std::path::PathBuf {
@@ -272,6 +278,7 @@ fn load_sys(with_networks: bool) -> Sys {
     }
     s.focus = read_flag(FOCUS, false);
     s.dark = read_flag(DARK, true);
+    s.graphite = look::graphite();
     s
 }
 
@@ -907,6 +914,7 @@ impl Quick {
             battery: Some((84, false)),
             focus: false,
             dark: true,
+            graphite: false,
         };
         let t = now();
         let note = |app: &str, icon: &str, summary: &str, body: &str, ago: f64| Note { app: app.into(), icon: icon.into(), summary: summary.into(), body: body.into(), at: t - ago };
@@ -981,7 +989,7 @@ impl Quick {
         let look_tile = tile(
             if s.dark { "weather-clear-night-symbolic" } else { "weather-clear-symbolic" },
             "Appearance",
-            if s.dark { "Night".into() } else { "Dawn".into() },
+            if !s.dark { "Dawn".into() } else if s.graphite { "Graphite".into() } else { "Night".into() },
             !s.dark,
             Some(Message::Dark(!s.dark)),
             Message::Run("cosmic-settings", &["appearance"]),

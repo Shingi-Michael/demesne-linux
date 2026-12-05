@@ -34,6 +34,19 @@ except (ValueError, ImportError):
     Layer = None
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+# The theme Demesne's own windows wear (demesne-themes): Milky Way Night's
+# colours swapped for a dark theme's, such as Graphite. Night without it.
+for _p in ("/usr/share/demesne/python",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demesne-themes")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.append(_p)
+try:
+    import demesne_theme as theme  # noqa: E402
+except ImportError:
+    theme = None
+tint = theme.tint if theme else (lambda *c: c[0] if len(c) == 1 else c)
+retint = theme.retint if theme else (lambda css: css)
+
 HOME = pathlib.Path.home()
 STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne"
 STATE = STATE_DIR / "search.json"
@@ -108,6 +121,7 @@ switch:checked {{ background: {BLUE}; }}
 switch slider {{ min-width: 14px; min-height: 14px; border-radius: 7px; background: {PAPER}; border: none; box-shadow: none; }}
 switch:checked slider {{ background: {INK}; }}
 """
+INK, SURF, RAISED, RULE, PAPER, STRONG, SEC, MUTED = tint(INK, SURF, RAISED, RULE, PAPER, STRONG, SEC, MUTED)
 
 
 def svg_icon(name, size=20, color=SEC, width=1.7):
@@ -455,6 +469,12 @@ class Search(Gtk.Application):
         except GLib.Error:
             pass
 
+    def _theme_changed(self):
+        """Another theme: start again in its colours (now, unless it is open)."""
+        self._stale = True
+        if not self.window.get_visible():
+            self._reload_if_stale()
+
     def _reload_if_stale(self):
         if getattr(self, "_stale", False):
             sys.stdout.flush()
@@ -481,9 +501,11 @@ class Search(Gtk.Application):
     # ---- building --------------------------------------------------------
     def _build(self):
         provider = Gtk.CssProvider()
-        provider.load_from_string(CSS)
+        provider.load_from_string(retint(CSS))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if theme:
+            theme.watch(self._theme_changed)
         self.window = Gtk.Window(application=self, title="Search")
         self.window.add_css_class("dm-search")
         self.window.set_decorated(False)

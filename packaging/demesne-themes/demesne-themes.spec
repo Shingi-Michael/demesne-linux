@@ -2,8 +2,8 @@
 # `demesne theme set <name>` (demesne-cli) applies a theme.
 Name:           demesne-themes
 Version:        0.3
-Release:        20
-Summary:        Demesne themes: Milky Way Night and Milky Way Dawn
+Release:        21
+Summary:        Demesne themes: Milky Way Night, Milky Way Dawn and Graphite
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
@@ -15,6 +15,7 @@ Source2:        demesne-greeter-wallpaper.tmpfiles
 Source3:        demesne-apply-cosmic-dock
 Source4:        demesne-apply-cosmic-desktop
 Source5:        demesne-prompt.sh
+Source6:        demesne_theme.py
 
 Requires:       plymouth-plugin-script
 # The interface font of the Milky Way look (as in the Demesne app).
@@ -32,7 +33,8 @@ Obsoletes:      desktop-backgrounds-compat < 46
 Demesne's Milky Way themes, matching the Demesne app: the black of space,
 starlight text and a cool blue accent. Each theme is one data file
 (/usr/share/demesne/themes/<name>/theme.toml) with its wallpaper and a
-matching Plymouth boot splash. Milky Way Night is the default.
+matching Plymouth boot splash. Milky Way Night is the default; Graphite is
+a neutral dark with the same blue accent.
 
 %prep
 
@@ -40,10 +42,15 @@ matching Plymouth boot splash. Milky Way Night is the default.
 
 %install
 B=%{_sourcedir}/branding
-for t in milky-way-night milky-way-dawn; do
+for t in milky-way-night milky-way-dawn graphite; do
     d=%{buildroot}%{_datadir}/demesne/themes/$t
     install -Dm0644 %{_sourcedir}/themes/$t/theme.toml $d/theme.toml
 done
+# Graphite's wallpaper is one flat colour (PNG only: nothing points COSMIC's
+# .jxl defaults at it).
+d=%{buildroot}%{_datadir}/demesne/themes/graphite
+install -m0644 $B/wallpapers/demesne-graphite.png $d/wallpaper.png
+install -m0644 $B/wallpapers/demesne-graphite-blur.png $d/wallpaper-blur.png
 for v in night:dark dawn:light; do
     d=%{buildroot}%{_datadir}/demesne/themes/milky-way-${v%%:*}
     install -m0644 $B/wallpapers/demesne-${v#*:}.jxl $d/wallpaper.jxl
@@ -91,20 +98,25 @@ install -Dm0644 %{SOURCE2} %{buildroot}%{_tmpfilesdir}/demesne-greeter-wallpaper
 install -Dm0755 %{SOURCE3} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-dock
 install -Dm0755 %{SOURCE4} %{buildroot}%{_libexecdir}/demesne-apply-cosmic-desktop
 install -Dm0644 %{SOURCE5} %{buildroot}%{_sysconfdir}/profile.d/demesne-prompt.sh
+# The theme Demesne's own windows wear (composer, search, Point, Monitor).
+install -Dm0644 %{SOURCE6} %{buildroot}%{_datadir}/demesne/python/demesne_theme.py
 # Demesne app, folder and file icons; interface icons fall back to COSMIC's.
 install -d %{buildroot}%{_datadir}/icons
 cp -a %{_sourcedir}/icons/Demesne %{buildroot}%{_datadir}/icons/
 # COSMIC theme (computed + builder) that demesne-apply-cosmic-theme installs.
 install -d %{buildroot}%{_datadir}/demesne
 cp -a %{_sourcedir}/cosmic %{buildroot}%{_datadir}/demesne/
-# Milky Way Night and Dawn as COSMIC theme bundles, so Settings > Appearance
-# shows them by name (with the wallpaper) and can always go back to them.
-for v in night:Dark dawn:Light; do
-    slug=milky-way-${v%%:*}; mode=${v#*:}
+# Milky Way Night, Dawn and Graphite as COSMIC theme bundles, so Settings >
+# Appearance shows them by name (with the wallpaper) and can always go back to
+# them. Graphite's computed theme is only a bundle (cosmic-graphite/), never
+# the system default.
+for v in milky-way-night:cosmic:Dark milky-way-dawn:cosmic:Light graphite:cosmic-graphite:Dark; do
+    # (No ${v%%:*} here: RPM turns %% into %.)
+    IFS=: read -r slug src mode <<< "$v"
     b=%{buildroot}%{_datadir}/cosmic/com.system76.CosmicThemeBundle.$slug
     install -d $b.Theme $b.Builder $b.Background/v1
-    cp -a %{_sourcedir}/cosmic/com.system76.CosmicTheme.$mode/v2 $b.Theme/
-    cp -a %{_sourcedir}/cosmic/com.system76.CosmicTheme.$mode.Builder/v2 $b.Builder/
+    cp -a %{_sourcedir}/$src/com.system76.CosmicTheme.$mode/v2 $b.Theme/
+    cp -a %{_sourcedir}/$src/com.system76.CosmicTheme.$mode.Builder/v2 $b.Builder/
     cat > $b.Background/v1/all <<RON
 (
     output: "all",
@@ -153,10 +165,19 @@ gtk-update-icon-cache %{_datadir}/icons/Demesne &>/dev/null || :
 %{_libexecdir}/demesne-apply-cosmic-desktop
 %config(noreplace) %{_sysconfdir}/profile.d/demesne-prompt.sh
 %{_datadir}/cosmic/com.system76.CosmicThemeBundle.milky-way-*
+%{_datadir}/cosmic/com.system76.CosmicThemeBundle.graphite.*
+%dir %{_datadir}/demesne/python
+%{_datadir}/demesne/python/demesne_theme.py
 %{_datadir}/icons/Demesne
 %{_tmpfilesdir}/demesne-greeter-wallpaper.conf
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.3-21
+- Graphite: a neutral dark theme with Milky Way's blue accent, a flat
+  #181818 wallpaper and a Settings > Appearance bundle
+- demesne_theme.py: the theme Demesne's own windows wear (Night's colours
+  swapped for a dark theme's [shell] table), shared by the shell apps
+
 * Sat Dec 05 2026 Demesne Developers - 0.3-20
 - Terminal: no line under a command that changed files; the next prompt
   shows a small grey "3 changed · undo" at its right end instead. A failed
