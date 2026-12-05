@@ -1,4 +1,13 @@
 #!/bin/sh
+# Pressing Super runs this with no arguments. When the composer is already
+# running, ask it over D-Bus to toggle: that takes milliseconds, where
+# starting Python and GTK first took a second or more.
+if [ $# -eq 0 ] && command -v gdbus >/dev/null 2>&1; then
+    gdbus call --session --timeout 2 --dest org.demesne.Composer \
+        --object-path /org/demesne/Composer \
+        --method org.freedesktop.Application.ActivateAction toggle '[]' '{}' \
+        >/dev/null 2>&1 && exit 0
+fi
 # The composer is a layer-shell surface; GTK needs gtk4-layer-shell loaded
 # before libwayland-client, which from Python means preloading it.
 export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"

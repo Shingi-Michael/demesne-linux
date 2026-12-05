@@ -9,6 +9,7 @@ URL:            https://github.com/Shingi-Michael/demesne-linux
 BuildArch:      noarch
 
 Requires:       python3
+Requires:       /usr/bin/gdbus
 Requires:       python3-gobject
 Requires:       python3-cairo
 Requires:       python3dist(markdown-it-py)

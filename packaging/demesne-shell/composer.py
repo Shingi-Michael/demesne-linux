@@ -629,6 +629,11 @@ class Composer(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.demesne.Composer",
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        # Super calls this action over D-Bus (see demesne-composer), so a key
+        # press does not start a second Python with GTK just to say "toggle".
+        toggle = Gio.SimpleAction.new("toggle", None)
+        toggle.connect("activate", lambda *_a: self.window and self.toggle())
+        self.add_action(toggle)
         self.window = None
         self.state = self._load_state()
         self.mode = self.state.get("mode", "ask")
