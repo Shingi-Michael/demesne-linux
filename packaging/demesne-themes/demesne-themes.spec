@@ -111,7 +111,8 @@ cp -a %{_sourcedir}/cosmic %{buildroot}%{_datadir}/demesne/
 # them. Graphite's computed theme is only a bundle (cosmic-graphite/), never
 # the system default.
 for v in milky-way-night:cosmic:Dark milky-way-dawn:cosmic:Light graphite:cosmic-graphite:Dark; do
-    slug=${v%%:*}; rest=${v#*:}; src=${rest%%:*}; mode=${rest#*:}
+    # (No ${v%%:*} here: RPM turns %% into %.)
+    IFS=: read -r slug src mode <<< "$v"
     b=%{buildroot}%{_datadir}/cosmic/com.system76.CosmicThemeBundle.$slug
     install -d $b.Theme $b.Builder $b.Background/v1
     cp -a %{_sourcedir}/$src/com.system76.CosmicTheme.$mode/v2 $b.Theme/

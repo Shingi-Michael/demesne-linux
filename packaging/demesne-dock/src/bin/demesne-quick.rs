@@ -18,6 +18,9 @@
 //! here needs privileges. Notifications are read by monitoring the session
 //! bus for Notify calls; cosmic-notifications still draws the toasts.
 
+#[path = "../look.rs"]
+mod look;
+
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::destroy_popup;
 use cosmic::iced::{self, window, Alignment, Background, Border, Color, Length, Rectangle, Subscription};
@@ -38,6 +41,7 @@ const STRONG: u32 = 0xE8EBF4;
 const WIDTH: f32 = 412.0;
 
 fn rgb(hex: u32) -> Color {
+    let hex = look::tint(hex);
     Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
@@ -182,7 +186,6 @@ fn write_flag(path: &str, value: bool) {
 
 const FOCUS: &str = "com.system76.CosmicNotifications/v1/do_not_disturb";
 const DARK: &str = "com.system76.CosmicTheme.Mode/v1/is_dark";
-const DARK_BG: &str = "com.system76.CosmicTheme.Dark.Builder/v2/bg_color";
 
 fn wifi_list(rescan: bool) -> Vec<Net> {
     let rescan = if rescan { "auto" } else { "no" };
@@ -275,10 +278,7 @@ fn load_sys(with_networks: bool) -> Sys {
     }
     s.focus = read_flag(FOCUS, false);
     s.dark = read_flag(DARK, true);
-    s.graphite = std::fs::read_to_string(cosmic_config(DARK_BG))
-        // Settings writes Some("#181818FF"); `demesne theme set`, Some((red: 0.0941, ...)).
-        .map(|c| c.to_uppercase().contains("#181818") || c.matches("0.0941").count() >= 3)
-        .unwrap_or(false);
+    s.graphite = look::graphite();
     s
 }
 
