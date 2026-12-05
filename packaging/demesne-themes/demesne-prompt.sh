@@ -5,9 +5,11 @@
 # blue and grey, so they follow the theme.
 #
 # Under a command, one quiet line appears only when it helps:
-#   ✕ Failed after 12s  ·  Ask why                 (the command failed)
-#   ✓ Changed 3 files  ·  Show diff  ·  Undo       (it changed files in your home)
+#   ✕ Failed  ·  why                               (the command failed)
 #   ✓ Done in 4m 02s                               (it took a while)
+# When a command changed files in your home, nothing is printed under it: the
+# next prompt shows a small grey "3 changed · undo" at its right end, and it is
+# gone at the command after.
 # The actions are links (click them in COSMIC Terminal) and commands too:
 #   why        ask Demesne why the last command failed
 #   undo [N]   put back what the last (or Nth) command changed
@@ -95,8 +97,8 @@ __demesne_preexec() {
     return 0
 }
 
-__demesne_link() {   # OSC 8 link: text, url
-    printf '\e]8;;%s\e\\\e[34m%s\e[0m\e]8;;\e\\' "$2" "$1"
+__demesne_link() {   # OSC 8 link: text, url[, colour: blue, or 90 for grey]
+    printf '\e]8;;%s\e\\\e[%sm%s\e[0m\e]8;;\e\\' "$2" "${3:-34}" "$1"
 }
 
 __demesne_fmt() {
@@ -113,22 +115,22 @@ __demesne_precmd() {
     [[ -n "${__demesne_cmd:-}" ]] || return 0
     local cmd=$__demesne_cmd secs=$(( EPOCHSECONDS - ${__demesne_start:-$EPOCHSECONDS} ))
     __demesne_cmd=
-    local parts=() sep=$'  \e[90m·\e[0m  ' tok
+    local parts=() sep=$'  \e[90m·\e[0m  ' tok hint= hintw=0
     case "$cmd" in why|why\ *|undo|undo\ *|changes|changes\ *|ask\ *|clear|reset) ;;   # no line under these
     *)
         if (( code != 0 && code != 130 && code != 148 )); then
             tok=$("$__demesne_term" fail "$code" "$secs" "$PWD" "$cmd" 2>/dev/null)
-            parts+=($'\e[31m✕ Failed after '"$(__demesne_fmt "$secs")"$'\e[0m')
-            parts+=("$(__demesne_link 'Ask why' "demesne-term:why?t=$tok")")
+            local after=; (( secs >= 10 )) && after=" after $(__demesne_fmt "$secs")"
+            parts+=($'\e[31m✕ Failed'"$after"$'\e[0m')
+            parts+=("$(__demesne_link 'why' "demesne-term:why?t=$tok")")
         fi
         if [[ -n "${__demesne_pre:-}" ]]; then
             local id n
             read -r id tok n < <("$__demesne_term" post "$__demesne_pre" "$code" "$secs" "$PWD" "$cmd" 2>/dev/null)
             if [[ -n "${n:-}" ]]; then
-                local what="files"; (( n == 1 )) && what="file"
-                (( code == 0 )) && parts+=($'\e[32m✓ Changed '"$n $what"$'\e[0m') || parts+=($'\e[90mChanged '"$n $what"$'\e[0m')
-                parts+=("$(__demesne_link 'Show diff' "demesne-term:diff?id=$id&t=$tok")")
-                parts+=("$(__demesne_link 'Undo' "demesne-term:undo?id=$id&t=$tok")")
+                # No line for it: a quiet hint at the right end of the next prompt.
+                hint=$'\e[90m'"$n changed · "$'\e[0m'"$(__demesne_link 'undo' "demesne-term:undo?id=$id&t=$tok" 90)"
+                hintw=$(( ${#n} + 15 ))
             fi
         fi
         if (( ${#parts[@]} == 0 && code == 0 && secs >= 30 )); then
@@ -143,6 +145,11 @@ __demesne_precmd() {
     fi
     # a blank line before the next prompt keeps commands apart
     case "$cmd" in clear|reset) ;; *) printf '\n' ;; esac
+    # the hint is drawn first at the right end of the line; the prompt then
+    # draws over the start of the same line
+    if [[ -n "$hint" ]] && (( ${COLUMNS:-0} > hintw + 30 )); then
+        printf '\e[%dG%s\r' $(( COLUMNS - hintw )) "$hint"
+    fi
 }
 __demesne_arm() { __demesne_inprompt=; __demesne_armed=1; }
 
