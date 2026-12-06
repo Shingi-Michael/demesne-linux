@@ -2,7 +2,7 @@
 # harness is part of the desktop. First the composer.
 Name:           demesne-shell
 Version:        0.1
-Release:        34
+Release:        35
 Summary:        The Demesne composer, over any app
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -92,6 +92,11 @@ pkill -f /usr/share/demesne/shell/composer.py >/dev/null 2>&1 || :
 %{_sysconfdir}/xdg/autostart/demesne-composer.desktop
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-35
+- Apps started from the composer, Point and the screenshot Lens no longer
+  inherit the gtk4-layer-shell preload, which made GTK 3 apps such as the
+  Claude and ChatGPT desktop apps abort as they started.
+
 * Sat Dec 05 2026 Demesne Developers - 0.1-34
 - Composer, Point and the screenshot Lens wear the current theme: in Graphite
   their glass and greys are neutral, blue stays the accent. The composer

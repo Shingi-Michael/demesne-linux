@@ -15,6 +15,9 @@ The OS now wears the Demesne app's Milky Way look.
 - **Apps**: Welcome, Agents and Ledger use the new palette, hairline-divided
   lists and planet badges. The welcome is now "Welcome to your Demesne".
 - Release renamed from "Freehold" to "Milky Way".
+- **Claude and ChatGPT open from search**: apps started from quick search,
+  the composer or Point inherited a library meant only for Demesne's own
+  overlays, and GTK 3 apps such as these two crashed as they started.
 - **Errands say who they are**: when an errand has to ask first, the ask
   names the errand (it said "Working"). An errand's instructions use your own
   name, "tonight" said late at night reads "Tomorrow night", and a finished
