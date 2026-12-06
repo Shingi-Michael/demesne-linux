@@ -40,6 +40,11 @@ demesne-cli), so the app and the OS match exactly.
 | Citron | `#71C994` | `#166A3F` | Allowed, running |
 | Signal | `#EF8B8B` | `#B3302A` | Blocked, stop, remove |
 
+Graphite is a third, neutral dark theme: the same blue, amber, green and red
+over greys with no blue in them (Ink `#181818`, Surface `#1F1F1F`, Raised
+`#2A2A2A`, Rule `#333333`, Paper `#E6E6E6`, Secondary `#B4B4B4`, Muted
+`#949494`). Its wallpaper is the flat Ink.
+
 Rules:
 
 - Blue stays the accent. Pink only ever marks "where you are"; never use it in place of blue.
@@ -105,7 +110,7 @@ Rules:
 | Dock | The glass capsule: the d mark (the composer), app icons, agents as planets. |
 | Composer | Glass over anything on Super; one pill at the top right only when something needs you. |
 | Notifications | Cards like the composer's (patched cosmic-notifications): 340 px, 12 px corners, the app on a header row over a hairline, the summary in semibold. Top right, under the bar. |
-| Settings | Milky Way Night and Dawn are theme bundles in Appearance, with their wallpapers. Corners 10 to 12 px, a quiet 1 px focus outline instead of a thick accent one. |
+| Settings | Milky Way Night, Dawn and Graphite are theme bundles in Appearance, with their wallpapers. Corners 10 to 12 px, a quiet 1 px focus outline instead of a thick accent one. |
 | Files | Demesne folders (night-blue with a hairline rim, a blue line glyph for special folders) and file types (a dark page, a glyph in the type's colour, a short label). |
 | Terminal | Milky Way colours and JetBrains Mono 13 by default. |
 | Icons | Plain, familiar app icons: a rounded square (14 px corners at 64) in the app's own colour, lit softly from the top, with a simple white drawing; Text Editor and Calendar are white with a dark drawing. Blue folders with white glyphs, white file pages with a coloured glyph. All from `branding/icons.py`. Interface icons stay COSMIC's symbolic set. |
@@ -119,8 +124,12 @@ its wallpaper next to it. It holds colours for the interface and terminal,
 light or dark mode, the wallpaper file and the boot splash name.
 `demesne theme set <name>` applies it to COSMIC (accent, background, mode,
 wallpaper) and the terminal. Run with sudo, it also sets the boot splash.
-Themes can't run code. Shipped: `milky-way-night` (default) and `milky-way-dawn`
-(the 0.2 names `heraldic-dark` and `heraldic-light` still work).
+Themes can't run code. Shipped: `milky-way-night` (default), `milky-way-dawn`
+and `graphite` (the 0.2 names `heraldic-dark` and `heraldic-light` still work).
+Demesne's own windows (composer, search, Point, Monitor) are written in Night's
+colours; a dark theme's `[shell]` table swaps them for its own
+(`demesne_theme.py`), whether it was picked with `demesne theme set` or in
+Settings > Appearance.
 
 Brand assets (mark, wordmark, wallpapers, splash images, badges) are generated
 by `branding/generate.py`. See `branding/palette.md`.

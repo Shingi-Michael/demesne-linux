@@ -28,6 +28,19 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+# The theme Demesne's own windows wear (demesne-themes): Milky Way Night's
+# colours swapped for a dark theme's, such as Graphite. Night without it.
+for _p in ("/usr/share/demesne/python",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demesne-themes")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.append(_p)
+try:
+    import demesne_theme as theme  # noqa: E402
+except ImportError:
+    theme = None
+tint = theme.tint if theme else (lambda *c: c[0] if len(c) == 1 else c)
+retint = theme.retint if theme else (lambda css: css)
+
 HOME = pathlib.Path.home()
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne"
 SESSIONS = STATE / "sessions"
@@ -88,6 +101,8 @@ progressbar.share > trough > progress {{ border: none; box-shadow: none; min-hei
 progressbar.share.agent > trough > progress {{ background: {BRIGHT}; }}
 .status {{ min-height: 28px; padding: 0 16px; border-top: 1px solid rgba(255,255,255,.06); color: {MUTED}; font-size: 12px; }}
 """
+# CSS stays in Night (retint() at load); what the code draws with is the theme's.
+INK, SURF, RAISED, STRONG, PAPER, SEC, MUTED = tint(INK, SURF, RAISED, STRONG, PAPER, SEC, MUTED)
 
 
 def human(n):
@@ -845,9 +860,11 @@ class App(Gtk.Application):
         win = self.get_active_window()
         if not win:
             css = Gtk.CssProvider()
-            css.load_from_string(CSS)
+            css.load_from_string(retint(CSS))
             Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            if theme:
+                theme.watch(lambda: css.load_from_string(theme.retint(CSS)))
             win = Monitor(self, view)
         else:
             win.chip[view].set_active(True)

@@ -178,7 +178,7 @@ class Capture(Gtk.Application):
             self.hold()
             self.held = True
             provider = Gtk.CssProvider()
-            provider.load_from_string(CSS)
+            provider.load_from_string(point.retint(CSS))
             Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         if self.card:
@@ -644,7 +644,7 @@ class Capture(Gtk.Application):
         def draw_thumb(_a, cr, w, h):
             round_rect(cr, 0, 0, w, h, 9)
             cr.clip()
-            cr.set_source_rgba(*rgb("#0E1016"), 1)
+            cr.set_source_rgba(*rgb(point.tint("#0E1016")), 1)
             cr.paint()
             if pix is None:
                 return

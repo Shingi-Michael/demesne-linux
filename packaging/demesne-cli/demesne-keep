@@ -431,7 +431,12 @@ class Steward:
             return sh("demesne", "theme", "set", value)
         if name == "dark_mode":
             want = value.lower() in ("1", "true", "yes", "on", "dark")
-            return sh("demesne", "theme", "set", "milky-way-night" if want else "milky-way-dawn")
+            if not want:
+                return sh("demesne", "theme", "set", "milky-way-dawn")
+            # Back to the dark theme you had (Graphite stays Graphite).
+            f = HOME / ".config/demesne/theme"
+            cur = f.read_text().strip() if f.exists() else ""
+            return sh("demesne", "theme", "set", "graphite" if cur == "graphite" else "milky-way-night")
         if name == "wallpaper":
             p = pathlib.Path(value).expanduser()
             if not p.is_file() or not (p.is_relative_to(HOME / "Pictures") or p.is_relative_to("/usr/share/backgrounds")

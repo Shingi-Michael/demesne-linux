@@ -18,6 +18,8 @@
 
 #[path = "../engine.rs"]
 mod engine;
+#[path = "../look.rs"]
+mod look;
 
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::destroy_popup;
@@ -53,6 +55,7 @@ fn pill_button(bg: Color) -> widget::button::Style {
 }
 
 fn rgb(hex: u32) -> Color {
+    let hex = look::tint(hex);
     Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
@@ -754,7 +757,7 @@ impl cosmic::Application for Pulse {
             .width(Length::Fixed(ASK_WIDTH))
             .padding(14)
             .class(cosmic::theme::Container::custom(|_| widget::container::Style {
-                background: Some(Background::Color(Color::from_rgba8(30, 33, 42, 0.92))),
+                background: Some(Background::Color(rgba(0x1E212A, 0.92))),
                 border: Border { radius: 22.0.into(), width: 1.0, color: Color::from_rgba(1.0, 1.0, 1.0, 0.10) },
                 text_color: Some(rgb(STRONG)),
                 ..Default::default()

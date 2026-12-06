@@ -1,7 +1,7 @@
 # Demesne Automation: errands, work the computer does while you are away.
 Name:           demesne-automation
 Version:        0.1
-Release:        8
+Release:        9
 Summary:        Demesne errands: hand the computer work to do later or again and again
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -23,6 +23,8 @@ Requires:       python3-gobject
 Requires:       at-spi2-core
 Requires:       gtk4
 Requires:       gtk4-layer-shell
+# The theme its windows wear (demesne_theme.py); Night without it.
+Requires:       demesne-themes >= 0.3-21
 
 %description
 Type something with a when in it into the composer ("every weekday at 7,
@@ -69,6 +71,9 @@ install -Dm0644 $S/80-demesne-automation.conf %{buildroot}%{_datadir}/dnf5/libdn
 %{_datadir}/dnf5/libdnf.conf.d/80-demesne-automation.conf
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-9
+- "While you were away" wears the current theme (Graphite's greys).
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-8
 - Errands: the chat an errand runs in carries the errand's name, so an ask
   says which errand wants something (it said "Working"). The errand's

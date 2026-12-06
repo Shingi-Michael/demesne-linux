@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """demesne theme: apply a Demesne theme (data-only theme.toml).
 
-    demesne theme list
+    demesne theme list                # milky-way-night, milky-way-dawn, graphite
     demesne theme current
     demesne theme set <name>          # as you: COSMIC + terminal + wallpaper
     sudo demesne theme set <name>     # also the boot splash, for everyone
@@ -18,6 +18,7 @@ HOME = pathlib.Path.home()
 DIRS = [HOME / ".local/share/demesne/themes", pathlib.Path("/usr/share/demesne/themes")]
 COSMIC = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "cosmic"
 STATE = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "demesne" / "theme"
+BUNDLES = pathlib.Path("/usr/share/cosmic")
 DEFAULT = "milky-way-night"
 # Themes renamed in 0.3 (Milky Way): old names still work.
 ALIASES = {"heraldic-dark": "milky-way-night", "heraldic-light": "milky-way-dawn"}
@@ -85,6 +86,14 @@ def apply_cosmic(tdir, theme):
     write(builder, "v2", "warning", srgb(c["warning"]))
     write(builder, "v2", "text_tint", srgb(c["foreground"]))
     write(builder, "v2", "neutral_tint", srgb(c["muted"]))
+    # The computed theme too, from the theme's Settings bundle (demesne-themes),
+    # so a switch shows at once and matches what Settings > Appearance applies.
+    bundle = BUNDLES / f"com.system76.CosmicThemeBundle.{tdir.name}.Theme" / "v2"
+    if bundle.is_dir():
+        computed = "com.system76.CosmicTheme.Dark" if dark else "com.system76.CosmicTheme.Light"
+        for f in sorted(bundle.iterdir()):
+            if f.is_file():
+                write(computed, "v2", f.name, f.read_text())
     write("com.system76.CosmicTheme.Mode", "v1", "is_dark", "true" if dark else "false")
     write("com.system76.CosmicTheme.Mode", "v1", "auto_switch", "false")
     wp = tdir / theme.get("wallpaper", {}).get("file", "wallpaper.png")

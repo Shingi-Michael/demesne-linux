@@ -1,7 +1,7 @@
 # Demesne quick search: Super Space from anywhere, find anything or ask.
 Name:           demesne-search
 Version:        0.1
-Release:        5
+Release:        6
 Summary:        Demesne quick search on Super Space
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -11,6 +11,8 @@ Requires:       python3
 Requires:       python3-gobject
 Requires:       gtk4
 Requires:       gtk4-layer-shell
+# The theme its windows wear (demesne_theme.py); Night without it.
+Requires:       demesne-themes >= 0.3-21
 Recommends:     demesne-shell
 Recommends:     demesne-cli
 Recommends:     rsms-inter-fonts
@@ -39,6 +41,10 @@ install -Dm0644 $S/demesne-search-autostart.desktop %{buildroot}%{_sysconfdir}/x
 %{_sysconfdir}/xdg/autostart/demesne-search.desktop
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-6
+- Quick search wears the current theme (Graphite's neutral greys), and
+  starts again in the new colours when the theme changes.
+
 * Thu Dec 03 2026 Demesne Developers - 0.1-5
 - Finds Settings' Models & providers and Agents & trust pages
 

@@ -49,6 +49,8 @@ D_STROKE = "#F2F2F3"   # the d on dark
 DAWN_INK = "#F7F7FC"
 DAWN_TEXT = "#24283A"
 DAWN_ELECTRIC = "#3054C0"
+# Graphite (neutral dark): its flat wallpaper.
+GRAPHITE_INK = "#181818"
 
 
 def font(*names):
@@ -156,6 +158,9 @@ def wallpapers():
         # like the desktop's overview: small, because blur hides the detail anyway.
         soft = im.resize((1280, 800), Image.LANCZOS).filter(ImageFilter.GaussianBlur(16))
         ImageEnhance.Color(soft).enhance(1.1).save(WALL / f"{name}-blur.png", optimize=True)
+    # Graphite has no art: one flat colour, and the same for the lock screen.
+    Image.new("RGB", (W, H), GRAPHITE_INK).save(WALL / "demesne-graphite.png", optimize=True)
+    Image.new("RGB", (1280, 800), GRAPHITE_INK).save(WALL / "demesne-graphite-blur.png", optimize=True)
     for old in WALL.glob("*.svg"):
         old.unlink()
 

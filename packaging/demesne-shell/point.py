@@ -38,6 +38,19 @@ try:
 except (ValueError, ImportError):
     Atspi = None
 
+# The theme Demesne's own windows wear (demesne-themes): Milky Way Night's
+# colours swapped for a dark theme's, such as Graphite. Night without it.
+for _p in ("/usr/share/demesne/python",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demesne-themes")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.append(_p)
+try:
+    import demesne_theme as theme  # noqa: E402
+except ImportError:
+    theme = None
+tint = theme.tint if theme else (lambda *c: c[0] if len(c) == 1 else c)
+retint = theme.retint if theme else (lambda css: css)
+
 HOME = pathlib.Path.home()
 STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "demesne"
 TARGETS = STATE_DIR / "targets"
@@ -82,6 +95,7 @@ window.dm-point {{ background: transparent; font-family: "Inter", "Inter Variabl
 .pt-key {{ font-size: 11.5px; color: {SEC}; border: 1px solid rgba(255,255,255,0.16);
            border-radius: 6px; padding: 1px 6px; font-weight: 500; }}
 """
+INK, STRONG, SEC, MUTED = tint(INK, STRONG, SEC, MUTED)
 
 
 def rgb(hexs):
@@ -337,7 +351,7 @@ class Point(Gtk.Application):
     # ---- set up ----------------------------------------------------------
     def _activate(self, _app):
         provider = Gtk.CssProvider()
-        provider.load_from_string(CSS)
+        provider.load_from_string(retint(CSS))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.look = Look()

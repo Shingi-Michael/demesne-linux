@@ -30,6 +30,17 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import errands  # noqa: E402
 
+# The theme Demesne's own windows wear (demesne-themes): Milky Way Night's
+# colours swapped for a dark theme's, such as Graphite. Night without it.
+for _p in ("/usr/share/demesne/python",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demesne-themes")):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.append(_p)
+try:
+    import demesne_theme as theme  # noqa: E402
+except ImportError:
+    theme = None
+
 PAPER, STRONG, SEC, MUTED = "#DCDEE2", "#E8EBF4", "#B3B7BD", "#80858C"
 BLUE, AMBER, GREEN, RED = "#8FB0FB", "#E7B96A", "#71C994", "#EF8B8B"
 HAIR = "rgba(255,255,255,0.08)"
@@ -148,9 +159,11 @@ class Away(Gtk.Application):
 
     def _build(self):
         css = Gtk.CssProvider()
-        css.load_from_string(CSS)
+        css.load_from_string(theme.retint(CSS) if theme else CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if theme:
+            theme.watch(lambda: css.load_from_string(theme.retint(CSS)))
         self.window = Gtk.Window(application=self, title="While you were away")
         self.window.add_css_class("away")
         self.window.set_default_size(560, -1)
