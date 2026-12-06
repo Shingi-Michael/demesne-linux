@@ -655,17 +655,14 @@ impl cosmic::Application for Pulse {
             Some(t) if t.ask.is_some() => Some((rgba(AMBER, 0.10), rgba(AMBER, 0.55))),
             Some(_) => Some((rgba(BLUE, 0.06 + 0.06 * self.phase), rgba(BRIGHT, 0.20 + 0.55 * self.phase))),
         };
-        // While the sheet is open the pill never gets narrower (see held_width).
-        let content: Element<'_, Message> = match self.held_width.filter(|_| self.popup.is_some()) {
-            Some(w) => widget::column::with_children(vec![
-                content,
-                widget::Space::new().width(Length::Fixed((w - 20.0).max(0.0))).height(Length::Fixed(0.0)).into(),
-            ])
-            .align_x(Alignment::Center)
-            .into(),
-            None => content,
+        // While the sheet is open the pill keeps its width (see held_width).
+        let width = match self.held_width.filter(|_| self.popup.is_some()) {
+            Some(w) => Length::Fixed(w),
+            None => Length::Shrink,
         };
         let pill = widget::container(content)
+            .width(width)
+            .align_x(Alignment::Center)
             .height(Length::Fixed(height))
             .padding([0, 10])
             .align_y(Alignment::Center)
