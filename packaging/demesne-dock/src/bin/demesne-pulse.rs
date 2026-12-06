@@ -153,6 +153,11 @@ struct Pulse {
     started_at: Instant,
     /// The ask's reason and "Always allow", opened from the agent's name.
     details: bool,
+    /// The pill's width when the sheet opened. While the sheet is open the
+    /// pill keeps at least this width: when a Stop ends the work the pill
+    /// would shrink, the panel would re-centre it, and the sheet hanging
+    /// from it would jump sideways under the pointer.
+    held_width: Option<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -167,6 +172,8 @@ enum Message {
     ActivityLoaded(Activity),
     Stop(String),
     Undo(String),
+    /// A key while the sheet is open: true for Esc.
+    Key(bool),
     Open(Open),
     Rectangle(RectangleUpdate<u32>),
     CloseRequested(window::Id),
@@ -490,6 +497,7 @@ impl cosmic::Application for Pulse {
             phase: 0.0,
             started_at: Instant::now(),
             details: false,
+            held_width: None,
         };
         (app, refresh())
     }
@@ -504,6 +512,14 @@ impl cosmic::Application for Pulse {
             iced::time::every(Duration::from_secs(1)).map(|_| Message::Poll),
             rectangle_tracker_subscription(0).map(|e| Message::Rectangle(e.1)),
         ];
+        if self.popup.is_some() {
+            subs.push(iced::keyboard::listen().map(|e| {
+                Message::Key(matches!(
+                    e,
+                    iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }
+                ))
+            }));
+        }
         // The breathing light: ~20 frames a second, only while a turn runs.
         if working {
             subs.push(iced::time::every(Duration::from_millis(50)).map(|_| Message::Frame));
@@ -540,9 +556,14 @@ impl cosmic::Application for Pulse {
             }
             Message::Clicked => {
                 if let Some(p) = self.popup.take() {
+                    self.held_width = None;
                     return destroy_popup(p);
                 }
                 self.details = false;
+                self.held_width = Some(self.rectangle.width).filter(|w| *w > 1.0);
+                if std::env::var_os("DEMESNE_PULSE_DEBUG").is_some() {
+                    eprintln!("pulse: open sheet, rectangle {:?}, hold {:?}", self.rectangle, self.held_width);
+                }
                 return Task::batch([self.open_card(), refresh_activity()]);
             }
             Message::Decide(id, decision) => {
@@ -590,17 +611,31 @@ impl cosmic::Application for Pulse {
                     }
                 };
                 let _ = cmd.spawn();
+                self.held_width = None;
                 if let Some(p) = self.popup.take() {
                     return destroy_popup(p);
                 }
             }
             Message::Rectangle(u) => match u {
-                RectangleUpdate::Rectangle(r) => self.rectangle = r.1,
+                RectangleUpdate::Rectangle(r) => {
+                    if std::env::var_os("DEMESNE_PULSE_DEBUG").is_some() {
+                        eprintln!("pulse: rectangle {:?}", r.1);
+                    }
+                    self.rectangle = r.1
+                }
                 RectangleUpdate::Init(t) => self.tracker = Some(t),
             },
             Message::CloseRequested(id) => {
                 if self.popup == Some(id) {
                     self.popup = None;
+                    self.held_width = None;
+                }
+            }
+            Message::Key(false) => {}
+            Message::Key(true) => {
+                self.held_width = None;
+                if let Some(p) = self.popup.take() {
+                    return destroy_popup(p);
                 }
             }
             Message::Surface(action) => {
@@ -623,7 +658,14 @@ impl cosmic::Application for Pulse {
             Some(t) if t.ask.is_some() => Some((rgba(AMBER, 0.10), rgba(AMBER, 0.55))),
             Some(_) => Some((rgba(BLUE, 0.06 + 0.06 * self.phase), rgba(BRIGHT, 0.20 + 0.55 * self.phase))),
         };
+        // While the sheet is open the pill keeps its width (see held_width).
+        let width = match self.held_width.filter(|_| self.popup.is_some()) {
+            Some(w) => Length::Fixed(w),
+            None => Length::Shrink,
+        };
         let pill = widget::container(content)
+            .width(width)
+            .align_x(Alignment::Center)
             .height(Length::Fixed(height))
             .padding([0, 10])
             .align_y(Alignment::Center)
