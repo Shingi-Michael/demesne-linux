@@ -558,6 +558,9 @@ impl cosmic::Application for Pulse {
                 }
                 self.details = false;
                 self.held_width = Some(self.rectangle.width).filter(|w| *w > 1.0);
+                if std::env::var_os("DEMESNE_PULSE_DEBUG").is_some() {
+                    eprintln!("pulse: open sheet, rectangle {:?}, hold {:?}", self.rectangle, self.held_width);
+                }
                 return Task::batch([self.open_card(), refresh_activity()]);
             }
             Message::Decide(id, decision) => {
@@ -611,7 +614,12 @@ impl cosmic::Application for Pulse {
                 }
             }
             Message::Rectangle(u) => match u {
-                RectangleUpdate::Rectangle(r) => self.rectangle = r.1,
+                RectangleUpdate::Rectangle(r) => {
+                    if std::env::var_os("DEMESNE_PULSE_DEBUG").is_some() {
+                        eprintln!("pulse: rectangle {:?}", r.1);
+                    }
+                    self.rectangle = r.1
+                }
                 RectangleUpdate::Init(t) => self.tracker = Some(t),
             },
             Message::CloseRequested(id) => {
