@@ -34,6 +34,14 @@ except (ValueError, ImportError):
     Layer = None
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+# The wrapper preloads gtk4-layer-shell for this process, and it is loaded by
+# now. Anything started from here must not inherit it: it pulls GTK 4 into
+# GTK 3 apps (Claude, ChatGPT), which then abort as they start.
+PRELOAD = os.environ.pop("LD_PRELOAD", None)
+_others = [p for p in re.split(r"[ :]+", PRELOAD or "") if p and "libgtk4-layer-shell" not in p]
+if _others:
+    os.environ["LD_PRELOAD"] = ":".join(_others)
+
 # The theme Demesne's own windows wear (demesne-themes): Milky Way Night's
 # colours swapped for a dark theme's, such as Graphite. Night without it.
 for _p in ("/usr/share/demesne/python",
@@ -478,7 +486,9 @@ class Search(Gtk.Application):
     def _reload_if_stale(self):
         if getattr(self, "_stale", False):
             sys.stdout.flush()
-            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "--background"])
+            # The new one needs the preload back.
+            env = dict(os.environ, **({"LD_PRELOAD": PRELOAD} if PRELOAD else {}))
+            os.execve(sys.executable, [sys.executable, os.path.abspath(__file__), "--background"], env)
 
     def _load_state(self):
         try:

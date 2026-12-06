@@ -19,6 +19,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -31,6 +32,14 @@ gi.require_version("Gtk4LayerShell", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
+
+# The wrapper preloads gtk4-layer-shell for this process, and it is loaded by
+# now. Anything started from here must not inherit it: it pulls GTK 4 into
+# GTK 3 apps (Claude, ChatGPT), which then abort as they start.
+PRELOAD = os.environ.pop("LD_PRELOAD", None)
+_others = [p for p in re.split(r"[ :]+", PRELOAD or "") if p and "libgtk4-layer-shell" not in p]
+if _others:
+    os.environ["LD_PRELOAD"] = ":".join(_others)
 
 try:
     gi.require_version("Atspi", "2.0")

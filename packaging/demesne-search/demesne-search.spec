@@ -1,7 +1,7 @@
 # Demesne quick search: Super Space from anywhere, find anything or ask.
 Name:           demesne-search
 Version:        0.1
-Release:        6
+Release:        7
 Summary:        Demesne quick search on Super Space
 License:        MIT
 URL:            https://github.com/Shingi-Michael/demesne-linux
@@ -41,6 +41,11 @@ install -Dm0644 $S/demesne-search-autostart.desktop %{buildroot}%{_sysconfdir}/x
 %{_sysconfdir}/xdg/autostart/demesne-search.desktop
 
 %changelog
+* Sat Dec 05 2026 Demesne Developers - 0.1-7
+- Apps started from quick search no longer inherit the gtk4-layer-shell
+  preload, which made GTK 3 apps such as the Claude and ChatGPT desktop apps
+  abort as they started.
+
 * Sat Dec 05 2026 Demesne Developers - 0.1-6
 - Quick search wears the current theme (Graphite's neutral greys), and
   starts again in the new colours when the theme changes.
